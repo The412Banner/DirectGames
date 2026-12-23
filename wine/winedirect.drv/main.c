@@ -156,6 +156,7 @@ static const struct user_driver_funcs funcs =
     .pWindowPosChanged = direct_WindowPosChanged,
     .pClipClientSurfaces = direct_ClipClientSurfaces,
     .pVulkanInit = direct_VulkanInit,
+    .pOpenGLInit = direct_OpenGLInit,
 };
 
 static NTSTATUS unix_init( void *args )

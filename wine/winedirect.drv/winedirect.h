@@ -56,6 +56,11 @@ extern void direct_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alp
 extern BOOL direct_ClipClientSurfaces( HWND hwnd );
 extern struct client_surface *game_surface_create( HWND hwnd );
 
+/* opengl.c */
+struct opengl_funcs;
+struct opengl_driver_funcs;
+extern UINT direct_OpenGLInit( UINT version, const struct opengl_funcs *funcs, const struct opengl_driver_funcs **driver );
+
 /* pointer.c */
 extern void direct_SetCursor( HWND hwnd, HCURSOR cursor );
 extern BOOL direct_SetCursorPos( INT x, INT y );

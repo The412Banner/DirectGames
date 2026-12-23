@@ -32,7 +32,7 @@ END
   -Dgles1=disabled -Dgles2=disabled -Dglx=disabled -Dgbm=disabled -Dglvnd=disabled -Dllvm=disabled -Dxmlconfig=disabled \
   -Dexpat=disabled -Dzstd=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dandroid-libbacktrace=disabled -Dvideo-codecs= -Dtools= \
   -Dc_args="-Wno-error" -Dcpp_args="-Wno-error" -Dc_link_args="-Wl,-z,max-page-size=16384" -Dcpp_link_args="-Wl,-z,max-page-size=16384"
-E=$(ninja -C build -t targets all | sed -n 's/^\(src\/egl\/libEGL[^:]*\): c_LINKER.*/\1/p')
+E=$(ninja -C build -t targets all | grep -oE '^src/egl/libEGL\.so[0-9.]*:' | tr -d : | sort | tail -1)
 ninja -C build "$E"
 mkdir -p "$O/lib"
 cp -L "build/$E" "$O/lib/libEGL.so.1"

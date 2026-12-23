@@ -7,5 +7,6 @@ SOURCES = \
 	dllmain.c \
 	link.c \
 	main.c \
+	opengl.c \
 	pointer.c \
 	window.c
