@@ -1,5 +1,11 @@
 # Progress log
 
+## 2026-12-23 1:37 PM EST — FIRST GAME ON SCREEN (Odin 3, afa2a573, installed on the owner's yes)
+- Owner did the setup and added DiRT Showdown; it runs from our app with no X11 and no Wayland: 1280x720, 117.6 fps over 125 frames at the display (SurfaceFlinger --latency of our game layer; median 8.30 ms, slowest 16.60 ms), GPU 51 %, an audio stream open. One short read-only sample while the owner played, menu or race unknown, NOT a comparison with Bannerlator.
+- Game's Windows folder template: 58 MB (was 471 MB of copies).
+- CORRECTION to "no copy": our part never copies the frame, but on the Odin Android itself combines the layers on the GPU (HWC "CLIENT"), with our game layer rotated by 90 degrees (the panel is built upright). Whether Bannerlator gets the same treatment is not measured.
+- Bug: a program with an empty product name got the next entry as its name (Streets of Rage Remake). Fixed with a test, in the next build.
+
 ## 2026-12-23 1:33 PM EST — First APK staged (main, code afa2a573), NOT installed, NOT device-tested
 - App run 51406844617 green (unit tests included); winedirect run 51404639767 green, later driver fixes compiled on the device with tools/winedirect-local.sh and packed. Winedirect CI on afa2a573 or later has the same source: rebuild from CI before any public build.
 - APK: /sdcard/Download/DirectGames-afa2a573.apk, 81.6 MB, sha256 7ddd20aa (host == device), test key.

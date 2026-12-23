@@ -99,8 +99,11 @@ class ExeInfo private constructor(val is64: Boolean, val product: String?, val i
         fun versionText(data: ByteArray, key: String): String? {
             val want = (key + "\u0000").toByteArray(Charsets.UTF_16LE)
             var at = -1
-            for (i in 0..data.size - want.size step 2) if (want.indices.all { data[i + it] == want[it] }) { at = i + want.size; break }
+            for (i in 0..data.size - want.size step 2) if (want.indices.all { data[i + it] == want[it] }) { at = i; break }
             if (at < 0) return null
+            // The length of the text stands two numbers before the name; many programs leave it empty.
+            if (at >= 6 && data[at - 4].toInt() == 0 && data[at - 3].toInt() == 0) return null
+            at += want.size
             while (at + 1 < data.size && data[at].toInt() == 0 && data[at + 1].toInt() == 0) at += 2
             var end = at
             while (end + 1 < data.size && (data[end].toInt() != 0 || data[end + 1].toInt() != 0)) end += 2

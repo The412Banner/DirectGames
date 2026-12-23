@@ -94,8 +94,12 @@ class CoreTest {
     }
 
     @Test fun `version text is read`() {
-        val data = "xxProductName\u0000\u0000Showdown\u0000".toByteArray(Charsets.UTF_16LE)
+        val head = { length: Int -> "\u0040${length.toChar()}\u0001" }
+        val data = "${head(9)}ProductName\u0000\u0000Showdown\u0000".toByteArray(Charsets.UTF_16LE)
         assertEquals("Showdown", ExeInfo.versionText(data, "ProductName"))
         assertNull(ExeInfo.versionText(data, "Nothing"))
+        // Streets of Rage Remake: an empty product name followed by the next entry.
+        val empty = "${head(0)}ProductName\u0000\u00004\u0010\u0001ProductVersion\u0000".toByteArray(Charsets.UTF_16LE)
+        assertNull(ExeInfo.versionText(empty, "ProductName"))
     }
 }
