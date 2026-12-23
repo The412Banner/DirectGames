@@ -13,7 +13,7 @@ index 6f84c52..9702e19 100644
         *
         *    eglCreatePlatformWindowSurface fails when called with a <display>
 diff --git a/src/gallium/auxiliary/hud/hud_context.c b/src/gallium/auxiliary/hud/hud_context.c
-index 14315ae..c62c415 100644
+index 14315ae..24029e9 100644
 --- a/src/gallium/auxiliary/hud/hud_context.c
 +++ b/src/gallium/auxiliary/hud/hud_context.c
 @@ -34,6 +34,7 @@
@@ -24,10 +24,10 @@ index 14315ae..c62c415 100644
  #include <signal.h>
  #include <stdio.h>
  
-@@ -483,6 +484,23 @@ hud_prepare_vertices(struct hud_context *hud, struct vertex_queue *v,
-  * Draw the HUD to the texture \p tex.
-  * The texture is usually the back buffer being displayed.
-  */
+@@ -479,6 +480,23 @@ hud_prepare_vertices(struct hud_context *hud, struct vertex_queue *v,
+    v->buffer_size = stride * num_vertices;
+ }
+ 
 +/* DirectGames: the graph is there from the start and shown when the player wants it. Our Vulkan part
 + * hears that from the app. */
 +static bool
@@ -45,9 +45,9 @@ index 14315ae..c62c415 100644
 +   return wanted && wanted();
 +}
 +
- static void
- hud_draw_results(struct hud_context *hud, struct pipe_resource *tex)
- {
+ /**
+  * Draw the HUD to the texture \p tex.
+  * The texture is usually the back buffer being displayed.
 @@ -767,6 +785,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
  {
     struct pipe_context *pipe = cso ? cso->pipe : NULL;
