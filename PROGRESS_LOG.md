@@ -1,5 +1,12 @@
 # Progress log
 
+## 2026-12-23 3:33 PM EST — v0.5.0 (818c36be, app run 51429358973 green) with GAME VIDEOS, staged, NOT installed
+- `wine/winegstreamer/media.c`: our own Unix half of winegstreamer.dll on FFmpeg (decoders, picture and sound conversion), 43 KB; no GStreamer, no GLib. FFmpeg 8.0.1 cut down to what games use (`wine/ffmpeg.sh`, workflow ffmpeg.yml, run 51429569413): 4.5 MB installed instead of 17 MB. Wine reads files with winedmo (`DisableGstByteStreamHandler`=1). App package 107 -> about 110 MB.
+- Proof without a display (Odin): 1080p WMV2 + WMA through Media Foundation in 64-bit and 32-bit programs, about 6x real time as NV12, picture and colours looked at; Ninja Gaiden Sigma plays its first clip to the end (20 s) and goes on to the main intro at normal pace. In the app itself NOT tested.
+- Games already set up get it at their next start (registration, a few seconds, once). New games have it from the pattern.
+- Not there yet: the old DirectShow and Windows Media readers (`wg_parser`), so some games from before about 2010 still have no videos.
+- Owner's test of v0.4.0: controller works in Ninja Gaiden and Streets of Rage, Streets of Rage fills the height. Its FPS stayed 0 (frame count was missing): fixed here.
+
 ## 2026-12-23 3:11 PM EST — v0.4.0 (93e4f3de) INSTALLED on the owner's yes, app switched on again, first start SAFE
 - Full file lists of internal storage and SD card before and after the first start (which rebuilds the Windows pattern, the step that did the damage): nothing gone, twice.
 - Bug: a built-in part that only changed its name was not unpacked, then its old folder was removed ("Wine is missing"). Repaired on the device by hand, fixed in the code (name and folder count too). Needs a build before anybody else updates.
