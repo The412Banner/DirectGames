@@ -31,7 +31,9 @@ pub enum Event {
 pub struct Stats {
     pub processes: i32,
     pub games: i32,
+    /// Frames per second the game draws, and how many of them the display showed.
     pub fps: f32,
+    pub shown: f32,
     /// Averages of the slowest 1 %, 0.1 % and 0.01 % of the kept frames, in milliseconds.
     pub slow_ms: [f32; 3],
     pub frames: i64,
@@ -79,7 +81,11 @@ struct Chain {
     next_back: Instant,
     placed: Option<(Area, i32)>,
     live: bool,
+    /// When frames appeared on the display, and when the game finished them. Without vsync a game
+    /// may draw more than the display can show.
     times: VecDeque<u64>,
+    made: VecDeque<u64>,
+    began: Instant,
     /// Frames handed over whose time on screen is not known yet, oldest first.
     unread: VecDeque<OwnedFd>,
     frames: i64,
@@ -309,7 +315,7 @@ impl Engine {
                         self.chains.insert(id, Chain {
                             window: v[3], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
                             pending: VecDeque::new(), waiting: false, last: None, held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), unread: VecDeque::new(), frames: 0,
+                            placed: None, live: false, times: VecDeque::new(), made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
                     }
                     _ => return false,
@@ -332,6 +338,14 @@ impl Engine {
                 let b = v[0] as usize;
                 if b >= c.buffers.len() || c.held.contains(&b) || c.pending.iter().any(|f| f.buffer == b) { return false; }
                 c.frames += 1;
+                c.drawn(Instant::now());
+                // Without vsync only the newest frame counts. The one it replaces goes back at once,
+                // so the game never waits for the display and runs as fast as it can.
+                if v[1] == 0 {
+                    while c.pending.back().is_some_and(|f| !f.every) {
+                        if let Some(f) = c.pending.pop_back() { c.release(f.buffer, f.ready, self.limit); }
+                    }
+                }
                 c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0 });
                 self.pump(id);
             }
@@ -449,7 +463,7 @@ impl Engine {
     fn pump(&mut self, id: u64) {
         let Some(c) = self.chains.get(&id) else { return };
         let place = self.place_of(c);
-        let (limit, epoch, hz) = (self.limit, self.epoch, self.hz);
+        let (epoch, hz) = (self.epoch, self.hz);
         let Some(c) = self.chains.get_mut(&id) else { return };
         let Some(place) = place else {
             // Nothing to show it on: keep the game running at an easy pace.
@@ -457,9 +471,6 @@ impl Engine {
             return;
         };
         if c.waiting || c.pending.is_empty() { return; }
-        while c.pending.len() > 1 && !c.pending[0].every {
-            if let Some(f) = c.pending.pop_front() { c.held.push(f.buffer); c.release(f.buffer, f.ready, limit); }
-        }
         if c.layer.is_none() {
             c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
             c.epoch = epoch;
@@ -588,7 +599,8 @@ impl Engine {
         s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
         for c in self.chains.values_mut() { c.read_times(); }
         if let Some(c) = self.chains.values().max_by_key(|c| (c.live, c.times.back().copied(), c.frames)) {
-            (s.fps, s.slow_ms) = pace(&c.times);
+            (s.fps, s.slow_ms) = pace(&c.made);
+            s.shown = pace(&c.times).0;
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
         }
     }
@@ -609,6 +621,11 @@ impl Chain {
             None => now,
         };
         self.back.push_back((due, buffer, fence));
+    }
+
+    fn drawn(&mut self, now: Instant) {
+        self.made.push_back(1 + now.duration_since(self.began).as_nanos() as u64);
+        if self.made.len() > 10_000 { self.made.pop_front(); }
     }
 
     fn count(&mut self, appeared: Option<OwnedFd>) {

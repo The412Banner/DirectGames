@@ -169,6 +169,21 @@ static NTSTATUS unix_init( void *args )
     return STATUS_SUCCESS;
 }
 
+/* Wine's own desktop always starts at 60 Hz. Games take the current rate as their limit, so it is
+ * raised to what the screen can do. */
+static void use_full_rate(void)
+{
+    UINT hz = (welcome.v[2] + 500) / 1000;
+    DEVMODEW mode = { .dmSize = sizeof(mode) };
+
+    if (hz <= 60 || !NtUserEnumDisplaySettings( NULL, ENUM_CURRENT_SETTINGS, &mode, 0 )) return;
+    if (mode.dmDisplayFrequency >= hz) return;
+    mode.dmDisplayFrequency = hz;
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+    if (NtUserChangeDisplaySettings( NULL, &mode, 0, CDS_UPDATEREGISTRY, NULL ))
+        WARN( "the screen stays at 60 Hz for games\n" );
+}
+
 static NTSTATUS unix_listen( void *args )
 {
     HDESK current = 0;
@@ -182,6 +197,7 @@ static NTSTATUS unix_listen( void *args )
         {
             current = input_desktop;
             NtUserSwitchDesktop( current );
+            use_full_rate();
         }
         switch (msg.kind)
         {

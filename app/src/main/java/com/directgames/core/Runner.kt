@@ -18,19 +18,11 @@ class Runner private constructor(private val process: Process, private val env: 
         name.endsWith(".exe") && name !in helpers
     }
 
-    /** Which DirectX the game draws with, for the HUD. */
+    /** Which DirectX the game draws with, for the HUD: DXVK and VKD3D name it in the log. */
     fun engine(): String? {
-        val maps = processes(env.getValue("WINEPREFIX")).map { runCatching { File("/proc/$it/maps").readText() }.getOrDefault("") }
-        fun has(part: PartType, dll: String) = maps.any { "/components/${part.name.lowercase()}/" in it && "/$dll" in it && Regex("/components/${part.name.lowercase()}/[^\n]*/$dll").containsMatchIn(it) }
-        return when {
-            has(PartType.VKD3D, "d3d12core.dll") -> "D3D12"
-            has(PartType.DXVK, "d3d11.dll") -> "D3D11"
-            has(PartType.DXVK, "d3d10core.dll") -> "D3D10"
-            has(PartType.DXVK, "d3d8.dll") -> "D3D8"
-            has(PartType.DXVK, "d3d9.dll") -> "D3D9"
-            maps.any { "winevulkan" in it } -> "Vulkan"
-            else -> null
-        }
+        val text = runCatching { log.readText() }.getOrNull() ?: return null
+        return listOf("vkd3d-proton" to "D3D12", "D3D11InternalCreateDevice" to "D3D11", "D3D10" to "D3D10", "D3D8" to "D3D8", "D3D9" to "D3D9")
+            .map { (mark, name) -> text.lastIndexOf(mark) to name }.filter { it.first >= 0 }.maxByOrNull { it.first }?.second ?: "Vulkan"
     }
 
     /** The part that brings the file this start failed on. */
@@ -95,9 +87,9 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("FEX_HALFBARRIERTSOENABLED", "0")
                 put("FEX_X87REDUCEDPRECISION", "1")
                 put("FEX_MULTIBLOCK", "1")
-                put("DXVK_LOG_LEVEL", "warn")
+                put("DXVK_LOG_LEVEL", "info")
                 put("DXVK_LOG_PATH", "none")
-                put("VKD3D_DEBUG", "err")
+                put("VKD3D_DEBUG", "info")
                 // Certificates and time zone come from Android.
                 put("SSL_CERT_DIR", "/system/etc/security/cacerts")
                 put("TZ", java.util.TimeZone.getDefault().id)

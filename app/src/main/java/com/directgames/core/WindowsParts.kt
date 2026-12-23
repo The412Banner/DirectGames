@@ -16,7 +16,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     DIRECTMUSIC("DirectMusic", "directmusic", 337109L, "eb906732d14766641edfae0b2d722c36f4632de7fa321a5844037115b513b77e"),
     DIRECTPLAY("DirectPlay", "directplay", 429728L, "70eb81449230af66286f5b4d5922dca13057600c35d4cdfe91930e966c2386d9");
 
-    val dir get() = File(Paths.files, "windows-parts/")
+    val dir get() = File(Paths.files, "windows-parts/$id")
     val installed get() = File(dir, "ready").isFile
 
     /** File names in one of the two system folders. */
@@ -27,9 +27,9 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
 
     fun install(progress: (Float) -> Unit) {
         if (installed) return
-        val file = File(Paths.files, ".part")
+        val file = File(Paths.files, "$id.part")
         try {
-            Components.open("/.tzst").use { from -> file.outputStream().use { to ->
+            Components.open("$SOURCE/$id.tzst").use { from -> file.outputStream().use { to ->
                 val b = ByteArray(1 shl 16)
                 var done = 0L
                 while (true) { val n = from.read(b); if (n < 0) break; to.write(b, 0, n); done += n; progress(done.toFloat() / bytes) }

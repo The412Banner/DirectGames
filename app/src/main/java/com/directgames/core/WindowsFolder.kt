@@ -114,6 +114,9 @@ object WindowsFolder {
         }
         linkTranslator(dir, wine, translator)
         drives(dir)
+        // Without these Wine offers games 60 Hz only. (The first name is misleading: "Y" switches it off.)
+        val registry = File(dir, "user.reg")
+        if ("EmulateModeset" !in registry.readText()) registry.appendText("\n[Software\\\\Wine\\\\X11 Driver]\n\"EmulateModelist\"=\"Y\"\n\"EmulateModeset\"=\"N\"\n")
         return dir
     }
 

@@ -7,7 +7,7 @@ mod surface;
 mod swapchain;
 
 use ash::vk;
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
 
 macro_rules! log {
@@ -84,7 +84,14 @@ fn ours(name: &CStr) -> Option<Function> {
 pub unsafe extern "system" fn vkGetInstanceProcAddr(instance: vk::Instance, name: *const c_char) -> vk::PFN_vkVoidFunction {
     if name.is_null() { return None; }
     if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
-    (driver()?.gipa)(instance, name)
+    let gipa = driver()?.gipa;
+    gipa(instance, name).or_else(|| gipa(instance, core_name(CStr::from_ptr(name))?.as_ptr()))
+}
+
+/// Many functions were extensions first and are part of Vulkan now. Wine still asks for them by the
+/// old name, which a driver answers only when that extension was switched on.
+fn core_name(name: &CStr) -> Option<CString> {
+    CString::new(name.to_bytes().strip_suffix(b"KHR")?).ok()
 }
 
 /// # Safety
@@ -94,7 +101,8 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(device: vk::Device, name: *con
     if name.is_null() { return None; }
     if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
     let d = instance::device(device)?;
-    (d.instance.raw.fp_v1_0().get_device_proc_addr)(device, name)
+    let gdpa = d.instance.raw.fp_v1_0().get_device_proc_addr;
+    gdpa(device, name).or_else(|| gdpa(device, core_name(CStr::from_ptr(name))?.as_ptr()))
 }
 
 /// The usual Vulkan "ask for the count, then for the items" answer.
@@ -107,4 +115,15 @@ pub(crate) unsafe fn fill<T: Clone>(items: &[T], count: *mut u32, out: *mut T) -
     for (i, item) in items[..n].iter().enumerate() { out.add(i).write(item.clone()); }
     *count = n as u32;
     if n < items.len() { vk::Result::INCOMPLETE } else { vk::Result::SUCCESS }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_names_find_the_core_function() {
+        assert_eq!(core_name(c"vkGetPhysicalDeviceProperties2KHR").as_deref(), Some(c"vkGetPhysicalDeviceProperties2"));
+        assert_eq!(core_name(c"vkCreateInstance"), None);
+    }
 }

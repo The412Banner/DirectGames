@@ -137,7 +137,7 @@ private fun Grid(games: List<GameEntry>, onAdd: () -> Unit, onPlay: (GameEntry) 
 @Composable
 private fun Shelf(games: List<GameEntry>, front: GameEntry?, onFocus: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(games.isEmpty()) { runCatching { first.requestFocus() } }
+    FocusFirst(first, games.isEmpty())
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The title needs about 110 dp; on very low screens the shelf has the page to itself.
         val title = maxHeight > 230.dp

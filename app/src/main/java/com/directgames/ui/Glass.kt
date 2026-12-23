@@ -3,6 +3,7 @@ package com.directgames.ui
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.provider.Settings as SystemSettings
+import android.view.InputDevice
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -10,7 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,15 +36,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.directgames.play.Pads
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -149,21 +156,39 @@ fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Bo
     }
 }
 
+/** Puts the controller's focus on the first choice as soon as there is one. */
+@Composable
+fun FocusFirst(on: FocusRequester, key: Any?) {
+    val input = LocalInputModeManager.current
+    LaunchedEffect(key) {
+        // After a touch Android hides the focus until a button is pressed; with a controller
+        // attached it is wanted at once. Lists that are still loading get a few more tries.
+        if (InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) }) input.requestInputMode(InputMode.Keyboard)
+        repeat(20) {
+            if (runCatching { on.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            delay(80)
+        }
+    }
+}
+
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onClose).safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
+        val start = remember { FocusRequester() }
+        FocusFirst(start, title)
+        Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
             Column(
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {}
-                    .clip(RoundedCornerShape(24.dp)).background(Color(0xF2121828)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
+                // Taps on the panel itself must not close it.
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }
+                    .clip(RoundedCornerShape(24.dp)).background(Color(0xFF121828)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕") }
+                    Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                Column(Modifier.weight(1f, fill = false).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                Column(Modifier.weight(1f, fill = false).focusRequester(start).focusGroup().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }
         }

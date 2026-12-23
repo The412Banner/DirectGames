@@ -36,7 +36,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 } else {
                     Text(problem, textAlign = TextAlign.Center, color = Color.White)
                     val first = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+                    FocusFirst(first, Unit)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton("Back", main = true, focus = first) { a.finish() }
                         a.log?.let { log -> PillButton("Share log") { Logs.share(a, log) } }
@@ -47,7 +47,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
             val first = remember { FocusRequester() }
-            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            FocusFirst(first, Unit)
             Column(
                 Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 320.dp).background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

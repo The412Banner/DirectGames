@@ -168,12 +168,15 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
         Ok(l) => l,
         Err(e) => { log!("the app does not answer: {e}"); return vk::Result::ERROR_SURFACE_LOST_KHR; }
     };
-    let count = info.min_image_count.clamp(3, 8);
+    let every_frame = matches!(info.present_mode, vk::PresentModeKHR::FIFO | vk::PresentModeKHR::FIFO_RELAXED);
+    // Without vsync one buffer is on the display, one on its way there, one waiting, and the game
+    // draws into the rest: with fewer than five it would have to wait after all.
+    let count = info.min_image_count.clamp(if every_frame { 3 } else { 5 }, 8);
     let mut chain = Swapchain {
         device,
         link,
         images: Vec::new(),
-        every_frame: matches!(info.present_mode, vk::PresentModeKHR::FIFO | vk::PresentModeKHR::FIFO_RELAXED),
+        every_frame,
         state: Mutex::new(State { free: (0..count).map(|i| (i, None)).collect(), last_drawn: (0..count).map(|_| None).collect(), closed: false }),
     };
     for _ in 0..count {

@@ -90,6 +90,11 @@ pub unsafe extern "system" fn create_instance(info: *const vk::InstanceCreateInf
     let mut list: Vec<*const c_char> = names((*info).pp_enabled_extension_names, (*info).enabled_extension_count)
         .into_iter().filter(|n| !window_extension(n)).map(CStr::as_ptr).collect();
     let mut copy = *info;
+    // We need Vulkan 1.1 ourselves, and a driver hides those functions from a program that asks for
+    // 1.0 or names no version. Asking for more takes nothing away.
+    let mut app = (*info).p_application_info.as_ref().copied().unwrap_or_default();
+    app.api_version = app.api_version.max(vk::API_VERSION_1_1);
+    copy.p_application_info = &app;
     copy.pp_enabled_extension_names = list.as_mut_ptr();
     copy.enabled_extension_count = list.len() as u32;
     copy.enabled_layer_count = 0;
