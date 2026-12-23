@@ -145,12 +145,13 @@ fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = fals
 
 /** One line of a list: a title, and its value or a mark on the right. */
 @Composable
-fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.015f, focus, onLong = onLong, onClick = onClick)
             .background(if (chosen) Cyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        icon?.invoke()
         Text(title, Modifier.weight(1f), color = if (warn) MaterialTheme.colorScheme.error else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         if (chosen) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)

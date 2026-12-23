@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.directgames.R
 import com.directgames.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,7 +64,7 @@ fun ArtChooser(start: GameEntry, slot: Slot, onClose: () -> Unit, onChange: (Gam
                     Line("Automatic", chosen = slot !in start.ownArt) {
                         act { Artwork.file(start, slot).delete(); Library.change(start.id) { it.copy(ownArt = it.ownArt - slot, artDate = 0) }?.let { Artwork.find(it) } }
                     }
-                    Line("📁 From this phone") { local = true }
+                    Line("From this phone", icon = { Drawn(R.drawable.folder) }) { local = true }
                     if (slot != Slot.COVER) Line("None", chosen = slot in start.ownArt && !Artwork.file(start, slot).isFile) {
                         act { Artwork.file(start, slot).delete(); Library.change(start.id) { it.copy(ownArt = it.ownArt + slot, artDate = System.currentTimeMillis()) } }
                     }
@@ -122,7 +123,7 @@ fun ClipChooser(game: GameEntry, onClose: () -> Unit, onChoose: (String?) -> Uni
     Sheet("Preview", onClose) {
         Line("Automatic", chosen = game.clip == null) { onChoose(null) }
         Line("None", chosen = game.clip == "") { onChoose("") }
-        Line("📁 From this phone") { local = true }
+        Line("From this phone", icon = { Drawn(R.drawable.folder) }) { local = true }
         val l = list
         if (l == null) Wait() else for (c in l) Line(c.title, chosen = c.url == game.clip) { onChoose(c.url) }
     }

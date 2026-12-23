@@ -257,4 +257,11 @@ class CoreTest {
         assertEquals(mapOf("A" to "1") to listOf("-x", "B=2"), Runner.startOptions("A=1 -x B=2"))
         assertEquals(mapOf("A" to "1", "B" to "x y"), Runner.variables("A=1\n  B=x y \nnonsense\n=3"))
     }
+
+    @Test fun `storages are called what they are`() {
+        assertEquals("Internal storage", com.directgames.ui.storageName(false, "Internal shared storage"))
+        assertEquals("SD card", com.directgames.ui.storageName(true, "android"))
+        assertEquals("USB drive", com.directgames.ui.storageName(true, "SanDisk USB drive"))
+        assertEquals("android", com.directgames.ui.storageName(true, "android", twice = true))
+    }
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.directgames.MainActivity
+import com.directgames.R
 import com.directgames.core.*
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
@@ -107,7 +108,7 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
             }
         }
         else -> Sheet(t.title, { if (start == null) type = null else onClose() }) {
-            Line("📁 From this phone") { local = true }
+            Line("From this phone", icon = { Drawn(R.drawable.folder) }) { local = true }
             for (r in Repo.of(t)) Line(r.title) { repo = r }
         }
     }
