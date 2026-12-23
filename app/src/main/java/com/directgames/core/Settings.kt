@@ -35,6 +35,44 @@ object Settings {
         get() = data.optBoolean("hudLocked")
         set(v) = set("hudLocked", v)
 
+    var hudScale: Int
+        get() = data.optInt("hudScale", 80)
+        set(v) = set("hudScale", v)
+
+    var hudOpacity: Int
+        get() = data.optInt("hudOpacity", 80)
+        set(v) = set("hudOpacity", v)
+
+    /** The parts of the HUD the user took away. */
+    var hudHidden: Set<String>
+        get() = data.optString("hudHidden").split(' ').filter { it.isNotEmpty() }.toSet()
+        set(v) = set("hudHidden", v.joinToString(" ").ifEmpty { null })
+
+    /** Strength of vibration in percent. */
+    var vibration: Int
+        get() = data.optInt("vibration", 100)
+        set(v) = set("vibration", v)
+
+    /** How far a stick must move before it counts, in percent. */
+    var deadZone: Int
+        get() = data.optInt("deadZone")
+        set(v) = set("deadZone", v)
+
+    /** A and B, X and Y change places. */
+    var swapButtons: Boolean
+        get() = data.optBoolean("swapButtons")
+        set(v) = set("swapButtons", v)
+
+    /** The screen moves the pointer like a laptop's touchpad. */
+    var touchpad: Boolean
+        get() = data.optBoolean("touchpad")
+        set(v) = set("touchpad", v)
+
+    /** Pointer speed in percent, wherever movement counts and not position. */
+    var pointerSpeed: Int
+        get() = data.optInt("pointerSpeed", 120)
+        set(v) = set("pointerSpeed", v)
+
     var hudPlace: Pair<Float, Float>?
         get() = if (data.has("hudX")) data.optDouble("hudX").toFloat() to data.optDouble("hudY").toFloat() else null
         set(v) { set("hudX", v?.first?.toDouble()); set("hudY", v?.second?.toDouble()) }

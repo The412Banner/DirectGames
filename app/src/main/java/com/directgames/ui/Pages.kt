@@ -245,12 +245,14 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = null) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, vsync = 0, shape = 0, graph = false, parts = emptyMap(), sync = null, windowsParts = null) } }
                     Line("Remove", warn = true) { open = "remove" }
                 }
                 1 -> {
                     Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
                     Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
+                    Line("Vsync", GameEntry.VSYNC[game.vsync]) { keep { it.copy(vsync = (it.vsync + 1) % 3) } }
+                    Line("Shape", GameEntry.SHAPES[game.shape]) { keep { it.copy(shape = (it.shape + 1) % 3) } }
                     for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D)) Line(t.title, part(t)) { open = t.name }
                 }
                 2 -> {

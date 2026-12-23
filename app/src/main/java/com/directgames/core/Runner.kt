@@ -93,6 +93,12 @@ class Runner private constructor(private val process: Process, private val env: 
                 // OpenGL games: our own OpenGL (wine/opengl), with its work on a second core.
                 put("WINE_USE_EGL", "1")
                 put("mesa_glthread", "true")
+                // Its frame graph; our Vulkan part tells it when to show.
+                put("GALLIUM_HUD", ".x16.y120fps")
+                put("GALLIUM_HUD_SCALE", "2")
+                // Many games read controllers through SDL. Its own raw way gets nothing under Wine in
+                // some of them (Balatro); this leads it to XInput, our direct way.
+                put("SDL_JOYSTICK_RAWINPUT", "0")
                 put("DXVK_LOG_LEVEL", "info")
                 put("DXVK_LOG_PATH", "none")
                 put("VKD3D_DEBUG", "info")

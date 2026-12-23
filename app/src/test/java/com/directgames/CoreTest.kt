@@ -264,4 +264,11 @@ class CoreTest {
         assertEquals("USB drive", com.directgames.ui.storageName(true, "SanDisk USB drive"))
         assertEquals("android", com.directgames.ui.storageName(true, "android", twice = true))
     }
+
+    @Test fun `an engine's name is not a game's`() {
+        for (n in listOf("LÖVE", "love", "Godot Engine", "Adobe Flash Player 32")) assertTrue(n, GameNames.isEngine(n))
+        for (n in listOf("Balatro", "Lovely Planet", "Godotfather", "Gloverdose")) assertFalse(n, GameNames.isEngine(n))
+        val exe = File(temp.newFolder("Games", "Balatro"), "Balatro.exe").apply { writeText("x") }
+        assertEquals("Balatro", GameNames.known(exe, "LÖVE").names.first())
+    }
 }

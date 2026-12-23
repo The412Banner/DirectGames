@@ -1,22 +1,27 @@
 package com.directgames.ui
 
-import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.directgames.core.GameEntry
 import com.directgames.core.Logs
+import com.directgames.core.Settings
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
 
@@ -46,19 +51,67 @@ fun GameOverlay(a: GameActivity) = AppTheme {
         }
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
-            val first = remember { FocusRequester() }
-            FocusFirst(first, Unit)
+            var tab by rememberSaveable { mutableIntStateOf(0) }
+            // Settings are no Compose state; this redraws the lines after a change.
+            var version by remember { mutableIntStateOf(0) }
+            val list = remember { FocusRequester() }
+            val names = listOf("Game", "Picture", "HUD", "Controls")
+            FocusFirst(list, tab)
             Column(
-                Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 320.dp).background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp).verticalScroll(rememberScrollState()),
+                Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 380.dp).fillMaxWidth()
+                    .onPreviewKeyEvent { e ->
+                        val step = shoulder(e)
+                        if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) tab = (tab + step + names.size) % names.size
+                        step != 0
+                    }
+                    .background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(game?.name ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, modifier = Modifier.padding(6.dp))
-                Line("Resume", focus = first) { a.menu = false }
-                Line("Frame limit", if (a.limit == 0) "Off" else "${a.limit}") { val steps = listOf(0, 30, 40, 60, 90, 120); a.choose(steps[(steps.indexOf(a.limit) + 1) % steps.size]) }
-                Line("HUD", Hud.name(a.hudSize)) { a.nextHud() }
-                Line("Keyboard") { a.keyboard() }
-                Line("Quit game", warn = true) { a.quit() }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(game?.name ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                    Box(Modifier.size(48.dp).choice(RoundedCornerShape(50)) { a.menu = false }, contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
+                }
+                TabRow(names, tab) { tab = it }
+                key(tab) {
+                    Column(Modifier.weight(1f, fill = false).focusRequester(list).focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        key(version) {
+                            when (tab) {
+                                0 -> {
+                                    Line("Resume") { a.menu = false }
+                                    Line("Keyboard") { a.keyboard() }
+                                    Line("Quit game", warn = true) { a.quit() }
+                                }
+                                1 -> {
+                                    Line("Frame limit", if (a.limit == 0) "Off" else "${a.limit}") { a.choose(next(a.limit, 0, 30, 40, 60, 90, 120)) }
+                                    Line("Vsync", GameEntry.VSYNC[game?.vsync ?: 0]) { a.vsync(((game?.vsync ?: 0) + 1) % 3) }
+                                    Line("Shape", GameEntry.SHAPES[game?.shape ?: 0]) { a.shape(((game?.shape ?: 0) + 1) % 3) }
+                                    if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
+                                }
+                                2 -> {
+                                    Line("Style", Hud.name(a.hudSize)) { a.nextHud() }
+                                    if (a.hudSize != Hud.OFF) {
+                                        fun changed() { a.redrawHud(); version++ }
+                                        Line("Size", "${Settings.hudScale} %") { Settings.hudScale = next(Settings.hudScale, 60, 80, 100, 120, 140); changed() }
+                                        Line("Opacity", "${Settings.hudOpacity} %") { Settings.hudOpacity = next(Settings.hudOpacity, 20, 40, 60, 80, 100); changed() }
+                                        Line("Locked in place", onOff(Settings.hudLocked)) { Settings.hudLocked = !Settings.hudLocked; changed() }
+                                        for (item in Hud.items.keys) Line(item, onOff(item !in Settings.hudHidden)) { Settings.hudHidden = Settings.hudHidden.let { if (item in it) it - item else it + item }; changed() }
+                                    }
+                                }
+                                else -> {
+                                    Line("Vibration", if (Settings.vibration == 0) "Off" else "${Settings.vibration} %") { Settings.vibration = next(Settings.vibration, 0, 50, 75, 100); version++ }
+                                    Line("Stick dead zone", if (Settings.deadZone == 0) "Off" else "${Settings.deadZone} %") { Settings.deadZone = next(Settings.deadZone, 0, 5, 10, 15, 20); version++ }
+                                    Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; version++ }
+                                    Line("Touch", if (Settings.touchpad) "Touchpad" else "Direct") { Settings.touchpad = !Settings.touchpad; version++ }
+                                    Line("Pointer speed", "${Settings.pointerSpeed} %") { Settings.pointerSpeed = next(Settings.pointerSpeed, 60, 90, 120, 160, 200); version++ }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+/** The value after [now], starting over after the last. */
+private fun next(now: Int, vararg steps: Int) = steps[(steps.indexOf(now) + 1) % steps.size]

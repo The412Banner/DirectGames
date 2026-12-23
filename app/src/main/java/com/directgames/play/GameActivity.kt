@@ -85,7 +85,10 @@ class GameActivity : ComponentActivity() {
         val (w, h) = Runner.size(entry).split('x').map { it.toInt() }
         val hz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
         if (!Screen.start(Runner.SOCKET, w, h, hz)) { problem = "The screen could not be started"; loading = false; return }
-        choose(entry.limit ?: Settings.limit)
+        limit = entry.limit ?: Settings.limit
+        Screen.limit(limit.toFloat())
+        Screen.shape(entry.shape)
+        Screen.options(entry.vsync, entry.graph)
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
         thread(name = "game") { play(entry) }
         ui.post(tick)
@@ -119,7 +122,7 @@ class GameActivity : ComponentActivity() {
                 val s = Screen.stats()
                 val early = System.currentTimeMillis() - began < 8_000
                 quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
-                if (engine == null && s.games > 0) engine = r.engine()
+                if (engine == null && s.games > 0) engine = if (s.openGl) "OpenGL" else r.engine()
             }
             val shown = Screen.stats().frames > 0
             val why = r.reason()
@@ -147,6 +150,7 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
+            if (openGl != s.openGl) { openGl = s.openGl; engine = null }
             if (loading && !ending && (s.games > 0 || s.windows) && !preparing(s)) { loading = false; step = ""; hud?.holder?.visibility = View.VISIBLE }
             engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
             if (relative != s.relative) {
@@ -176,7 +180,20 @@ class GameActivity : ComponentActivity() {
         return busy
     }
 
-    fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()) }
+    /** Everything chosen in the menu counts at once and stays with the game. */
+    private fun keep(how: (GameEntry) -> GameEntry) {
+        val now = game?.let(how) ?: return
+        game = now
+        thread { Library.change(now.id, how) }
+    }
+
+    fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()); keep { it.copy(limit = fps) } }
+    fun vsync(v: Int) { keep { it.copy(vsync = v) }; game?.let { Screen.options(it.vsync, it.graph) } }
+    fun graph(on: Boolean) { keep { it.copy(graph = on) }; game?.let { Screen.options(it.vsync, it.graph) } }
+    fun shape(v: Int) { keep { it.copy(shape = v) }; Screen.shape(v) }
+
+    /** The running game draws with OpenGL. */
+    var openGl by mutableStateOf(false); private set
     private var shownEngine: String? = null
 
     fun nextHud() {
@@ -184,6 +201,8 @@ class GameActivity : ComponentActivity() {
         Settings.hud = hudSize
         hud?.apply()
     }
+
+    fun redrawHud() = hud?.apply()
 
     fun keyboard() {
         menu = false
@@ -281,6 +300,8 @@ class GameActivity : ComponentActivity() {
     private var downAt = 0L
     private var held = false
     private var two = false
+    /** This touch moves the pointer instead of placing it. */
+    private var pad = false
 
     private fun to(x: Float, y: Float) = Screen.pointer(Screen.MOVE or Screen.ABSOLUTE, x, y, 0)
 
@@ -289,16 +310,18 @@ class GameActivity : ComponentActivity() {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downAt = e.eventTime; two = false
-                if (!relative) { to(e.x, e.y); Screen.pointer(Screen.LEFT_DOWN, 0f, 0f, 0); held = true }
+                pad = relative || Settings.touchpad
+                if (!pad) { to(e.x, e.y); Screen.pointer(Screen.LEFT_DOWN, 0f, 0f, 0); held = true }
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
                 two = true
                 if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (relative) {
+                if (pad) {
                     // Whole steps only, the rest is kept for the next event.
-                    val dx = ((e.x - lastX) * 1.2f).toInt(); val dy = ((e.y - lastY) * 1.2f).toInt()
+                    val speed = Settings.pointerSpeed / 100f
+                    val dx = ((e.x - lastX) * speed).toInt(); val dy = ((e.y - lastY) * speed).toInt()
                     if (dx != 0) lastX = e.x
                     if (dy != 0) lastY = e.y
                     if (dx != 0 || dy != 0) Screen.pointer(Screen.MOVE, dx.toFloat(), dy.toFloat(), 0)

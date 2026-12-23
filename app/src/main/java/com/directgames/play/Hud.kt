@@ -43,14 +43,26 @@ class Hud(context: Context, gpu: String, wine: String) {
         val size = Settings.hud
         view.visibility = if (size == OFF) android.view.View.GONE else android.view.View.VISIBLE
         if (size != OFF) view.applyConfig(
-            "hudStyle=fusion,hudEnabled=1,hudSize=$size,hudLocked=${if (Settings.hudLocked) 1 else 0},hudScale=80,showFPS=1,showFPSGraph=1,showCPUUsage=1,showCPULoad=1,showGPULoad=1,showGpuTemp=1," +
-                "showRAM=1,showVram=1,showPower=1,showTemp=1,showBatteryTemp=1,showBattery=1,showEngine=1,showRenderer=1,showGpuModel=1,showLow001=1,fpsDecimal=1,showPerCore=1,showSwap=1,showNet=1," +
-                "showResolution=1,showProton=1,showWrapper=0,showDxVer=1,showSession=1,showClock=1,hudOutline=40,hudOutlineAccent=1,hudOpacity=80"
+            "hudStyle=fusion,hudEnabled=1,hudSize=$size,hudLocked=${if (Settings.hudLocked) 1 else 0},hudScale=${Settings.hudScale},showFPS=1,showLow001=1,fpsDecimal=1,showWrapper=0,hudOutline=40,hudOutlineAccent=1,hudOpacity=${Settings.hudOpacity}," +
+                items.entries.joinToString(",") { (name, keys) -> keys.split(' ').joinToString(",") { "$it=${if (name in Settings.hudHidden) 0 else 1}" } }
         )
     }
 
     companion object {
         const val OFF = "off"
+
+        /** What can be shown or hidden, with FusionHUD's own names for it. */
+        val items = linkedMapOf(
+            "Graph" to "showFPSGraph",
+            "Processor" to "showCPUUsage showCPULoad showPerCore",
+            "Graphics" to "showGPULoad showGpuModel",
+            "Memory" to "showRAM showVram showSwap",
+            "Temperatures" to "showTemp showGpuTemp showBatteryTemp",
+            "Power" to "showPower showBattery",
+            "Network" to "showNet",
+            "Clock" to "showClock showSession",
+            "Details" to "showEngine showRenderer showResolution showProton showDxVer",
+        )
         val sizes = listOf(OFF) + FusionSize.entries.map { it.token }
         fun name(token: String) = if (token == OFF) "Off" else FusionSize.from(token).label
     }

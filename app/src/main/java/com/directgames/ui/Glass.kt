@@ -189,7 +189,7 @@ fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: B
 }
 
 /** The controller's shoulder buttons inside a panel: -1 for the tab before, 1 for the one after. */
-private fun shoulder(e: KeyEvent): Int = when (e.key) {
+fun shoulder(e: KeyEvent): Int = when (e.key) {
     Key.ButtonL1, Key.ButtonL2 -> -1
     Key.ButtonR1, Key.ButtonR2 -> 1
     else -> 0

@@ -14,6 +14,10 @@ object Screen {
     @JvmStatic external fun text(unit: Int)
     @JvmStatic external fun close()
     @JvmStatic external fun limit(fps: Float)
+    /** 0 = whole picture, 1 = stretched, 2 = filling the display. */
+    @JvmStatic external fun shape(shape: Int)
+    /** Vsync: 0 = as the game wants, 1 = on, 2 = off. [graph]: OpenGL's own frame graph. */
+    @JvmStatic external fun options(vsync: Int, graph: Boolean)
     @JvmStatic external fun stats(out: FloatArray)
 
     /** Windows' own numbers for mouse and keyboard events. */
@@ -45,7 +49,8 @@ object Screen {
         /** Shaders being built at the moment, and built since the start. */
         val building get() = v[13].toInt()
         val built get() = v[14].toInt()
+        val openGl get() = v[15] == 1f
     }
 
-    fun stats() = Stats(FloatArray(15).also { stats(it) })
+    fun stats() = Stats(FloatArray(16).also { stats(it) })
 }

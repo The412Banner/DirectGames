@@ -8,6 +8,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.directgames.core.Paths
+import com.directgames.core.Settings
 import com.winlator.star.inputcontrols.BannerinWriter
 import java.io.File
 import java.net.DatagramPacket
@@ -80,8 +81,23 @@ class Pads(private val context: Context) {
     private fun publish(n: Int) {
         val p = places[n]
         val a = p.axes
-        BannerinWriter.nativePublish(n, p.buttons, a[0], a[1], a[2], a[3], a[4], a[5], p.keys or p.hat)
+        val (lx, ly) = calm(a[0], a[1])
+        val (rx, ry) = calm(a[2], a[3])
+        BannerinWriter.nativePublish(n, if (Settings.swapButtons) swapped(p.buttons) else p.buttons, lx, ly, rx, ry, a[4], a[5], p.keys or p.hat)
     }
+
+    /** A stick near its middle counts as let go; beyond that it still reaches everything. */
+    private fun calm(x: Float, y: Float): Pair<Float, Float> {
+        val zone = Settings.deadZone / 100f
+        val far = kotlin.math.hypot(x, y)
+        if (zone <= 0f) return x to y
+        if (far <= zone) return 0f to 0f
+        val k = ((far - zone) / (1f - zone)).coerceAtMost(1f) / far
+        return x * k to y * k
+    }
+
+    /** A with B and X with Y. */
+    private fun swapped(b: Int) = (b and 0xf.inv()) or ((b and 0x5) shl 1) or ((b and 0xa) shr 1)
 
     fun key(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -168,7 +184,9 @@ class Pads(private val context: Context) {
 
     private fun effect(power: Int, ms: Int) = VibrationEffect.createOneShot(ms.coerceIn(20, 10_000).toLong(), (power / 257).coerceIn(1, 255))
 
-    private fun vibrate(n: Int, strong: Int, weak: Int, ms: Int) {
+    private fun vibrate(n: Int, fullStrong: Int, fullWeak: Int, ms: Int) {
+        val strong = fullStrong * Settings.vibration / 100
+        val weak = fullWeak * Settings.vibration / 100
         val p = places[n]
         val device = p.device?.let { InputDevice.getDevice(it) }
         val stop = strong < 512 && weak < 512

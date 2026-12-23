@@ -31,6 +31,10 @@ data class GameEntry(
     val ownArt: Set<Slot> = emptySet(),
     /** The preview: null finds one, empty is none, else a link or a file. */
     val clip: String? = null,
+    /** Chosen while playing: vsync (0 = as the game wants, 1 = on, 2 = off), the picture's shape, OpenGL's frame graph. */
+    val vsync: Int = 0,
+    val shape: Int = 0,
+    val graph: Boolean = false,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
@@ -44,6 +48,8 @@ data class GameEntry(
         /** Picture sizes offered in the options. */
         val SIZES = listOf("854x480", "960x540", "1280x720", "1600x900", "1920x1080")
         const val DEFAULT_SIZE = "1280x720"
+        val VSYNC = listOf("Game's choice", "On", "Off")
+        val SHAPES = listOf("Whole", "Stretched", "Fill screen")
     }
 }
 
@@ -57,7 +63,7 @@ object Library {
         val parts = o.optJSONObject("parts") ?: JSONObject()
         val exe = File(o.getString("exe"))
         // Versions before 0.4 could read a name wrongly.
-        val name = o.getString("name").let { n -> if (n.any { it < ' ' } || n.endsWith("ProductVersion")) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
+        val name = o.getString("name").let { n -> if (n.any { it < ' ' } || n.endsWith("ProductVersion") || GameNames.isEngine(n)) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
         return GameEntry(
             o.getString("id"), name, o.getString("exe"), o.optString("arguments"), o.optLong("played"),
             o.optString("size").ifEmpty { null }, if (o.has("limit")) o.getInt("limit") else null,
@@ -68,6 +74,7 @@ object Library {
             o.optString("title").ifEmpty { null }, o.optInt("steam").takeIf { it > 0 }, o.optInt("grid").takeIf { it > 0 }, o.optLong("artDate"),
             o.optString("ownArt").split(' ').mapNotNull { n -> Slot.entries.firstOrNull { it.name == n } }.toSet(),
             if (o.has("clip")) o.getString("clip") else null,
+            o.optInt("vsync").coerceIn(0, 2), o.optInt("shape").coerceIn(0, 2), o.optBoolean("graph"),
         )
     }
 
@@ -78,6 +85,7 @@ object Library {
                 .apply { if (g.variables.isNotEmpty()) put("variables", g.variables); g.size?.let { put("size", it) }; g.limit?.let { put("limit", it) }; g.sync?.let { put("sync", it) }; g.saveFolder?.let { put("saveFolder", it) } }
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
+                .apply { if (g.vsync != 0) put("vsync", g.vsync); if (g.shape != 0) put("shape", g.shape); if (g.graph) put("graph", true) }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )
