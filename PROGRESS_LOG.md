@@ -1,5 +1,11 @@
 # Progress log
 
+## 2026-12-23 2:49 PM EST — DATA LOSS: DirectGames v0.2.0 emptied the Odin's /sdcard at 2:00:07 PM (app disabled)
+- Cause (proven): after the update to v0.2.0 the app rebuilt its Windows pattern: `makeTemplate` -> Kotlin `deleteRecursively()`, which follows links; the old pattern's `dosdevices/d:` pointed to /storage/emulated/0. 160.9 GB, 10,515 listed files gone (Jedi Survivor 139.65 GB, Download 18 GB, screenshots, recordings). The SD card lost nothing (53,856 of 53,856 listed files present). v0.3.1 has the same fault: `com.directgames` is DISABLED on the Odin and must stay so until a fixed version is installed.
+- Fix: `Wipe.folder` (never follows links, only inside the app's own files) replaces every recursive delete; the pattern keeps no drive but C:; two tests (links to outside survive; no other recursive delete in the source). NOT built or device-tested yet.
+- Lesson: this exact fault (drive link + recursive delete) already cost data on 11-16 in another project. Any code that deletes a Wine folder gets the link test BEFORE its first install.
+- List of lost files: /root/archive/odin-wipe-20261223 (local only).
+
 ## 2026-12-23 2:31 PM EST — v0.3.1 (e7f7c883, run 51419024962 green, staged sha 8568aaf2, NOT installed): crash fix (v0.3.0 installed 2:26 PM, crashed on Add game)
 - v0.3.0 stopped when a game was added or the library was read: Android's pattern library refuses a lone `}`; Java on a PC accepts it, so the unit tests passed. Fixed.
 - New check `tools/patterns/check.sh`: compiles every pattern of the app with Android's own library on the device (33 patterns, 0 bad; it reports the old mistake when put back). Run it before every install that touches a pattern.

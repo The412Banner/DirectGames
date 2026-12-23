@@ -100,7 +100,7 @@ object Library {
     @Synchronized fun remove(game: GameEntry, deleteSaves: Boolean) {
         save(load().filter { it.id != game.id })
         listOf(game.cover, game.art, game.logo, game.icon).forEach { it.delete() }
-        if (deleteSaves) game.folder.deleteRecursively()
+        if (deleteSaves) Wipe.folder(game.folder)
     }
 }
 

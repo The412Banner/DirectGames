@@ -222,4 +222,30 @@ class CoreTest {
         assertFalse(ScreenSizes.apply(f))
         assertEquals(500, f.length())
     }
+
+    @Test fun `deleting never leaves the folder`() {
+        val outside = temp.newFolder("sdcard").also { File(it, "photo.jpg").writeText("dear"); File(it, "more").mkdirs(); File(it, "more/film.mp4").writeText("dearer") }
+        val home = temp.newFolder("files")
+        val dir = File(home, "windows/dosdevices").apply { mkdirs() }
+        File(home, "windows/file").writeText("x")
+        java.nio.file.Files.createSymbolicLink(File(dir, "d:").toPath(), outside.toPath())
+        java.nio.file.Files.createSymbolicLink(File(dir, "z:").toPath(), File("/").toPath())
+        java.nio.file.Files.createSymbolicLink(File(dir, "gone").toPath(), File("/nowhere").toPath())
+        Wipe.folder(File(home, "windows"), home)
+        assertFalse(File(home, "windows").exists())
+        assertEquals("dear", File(outside, "photo.jpg").readText())
+        assertEquals("dearer", File(outside, "more/film.mp4").readText())
+        // A folder that is itself a link: only the link goes.
+        java.nio.file.Files.createSymbolicLink(File(home, "link").toPath(), outside.toPath())
+        Wipe.folder(File(home, "link"), home)
+        assertTrue(File(outside, "photo.jpg").isFile && !File(home, "link").exists())
+        for (wrong in listOf(outside, home, File(home, "../sdcard"))) assertThrows(IllegalArgumentException::class.java) { Wipe.folder(wrong, home) }
+        assertTrue(File(outside, "photo.jpg").isFile)
+    }
+
+    @Test fun `nothing else deletes folders`() {
+        val sources = File("src/main/java").walkTopDown().filter { it.extension == "kt" && it.name != "Wipe.kt" }.toList()
+        assertTrue(sources.size > 10)
+        for (f in sources) assertFalse(f.name, "deleteRecursively" in f.readText())
+    }
 }

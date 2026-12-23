@@ -35,7 +35,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
                 while (true) { val n = from.read(b); if (n < 0) break; to.write(b, 0, n); done += n; progress(done.toFloat() / bytes) }
             } }
             if (Components.sha256(file) != sha256) throw IOException("The download is damaged")
-            dir.deleteRecursively()
+            Wipe.folder(dir)
             file.inputStream().use { Archive.unpack(it, dir) }
             File(dir, "ready").writeText("1")
         } finally { file.delete() }

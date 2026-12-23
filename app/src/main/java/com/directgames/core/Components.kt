@@ -62,7 +62,7 @@ object Components {
     const val PHONE_DRIVER = "Phone's own"
 
     fun remove(part: Part) {
-        if (!part.ours) part.dir.deleteRecursively()
+        if (!part.ours) Wipe.folder(part.dir)
     }
 
     // ---- first start
@@ -81,7 +81,7 @@ object Components {
             val file = e.getString("file")
             val type = e.optString("type")
             val target = if (type.isEmpty()) File(Paths.files, e.getString("dir")) else folder(PartType.valueOf(type), e.getString("name"))
-            target.deleteRecursively()
+            Wipe.folder(target)
             context.assets.open("base/$file").use { Archive.unpack(it, target) { n -> progress((done + n).toFloat() / total) } }
             if (type.isNotEmpty()) writeInfo(target, e.getString("name"), ours = true, mali = e.optBoolean("mali"))
             done += e.getLong("bytes")
@@ -89,7 +89,7 @@ object Components {
         }
         // Parts an earlier version brought under another name.
         val names = all.mapNotNull { it.optString("name").ifEmpty { null } }
-        list().filter { it.ours && it.name !in names }.forEach { it.dir.deleteRecursively() }
+        list().filter { it.ours && it.name !in names }.forEach { Wipe.folder(it.dir) }
         for (wine in list(PartType.WINE)) {
             // A Wine the user added gets our newest display part too.
             if (wine.ours) ScreenSizes.apply(File(wine.dir, "lib/wine/aarch64-unix/win32u.so")) else runCatching { addDisplayPart(wine.dir) }
@@ -142,7 +142,7 @@ object Components {
 
     /** Installs any package we know. Nothing changes when the file turns out to be unusable. */
     fun install(input: InputStream, fallbackName: String, wanted: PartType, progress: (Long) -> Unit = {}): Part {
-        val temp = File(Paths.files, "import").apply { deleteRecursively() }
+        val temp = File(Paths.files, "import").also { Wipe.folder(it) }
         try {
             Archive.unpack(input, temp, progress)
             val root = rootOf(temp)
@@ -151,14 +151,14 @@ object Components {
             check(type, root)
             val target = folder(type, name)
             if (list(type).any { it.ours && it.dir == target }) throw Archive.Bad("Already part of the app")
-            target.deleteRecursively()
+            Wipe.folder(target)
             target.parentFile?.mkdirs()
             if (!root.renameTo(target)) throw IOException("Not enough space")
             if (type == PartType.WINE) makeRunnable(target)
             writeInfo(target, name, ours = false, mali = false)
             return Part(type, name, target, ours = false, forMali = false)
         } finally {
-            temp.deleteRecursively()
+            Wipe.folder(temp)
         }
     }
 

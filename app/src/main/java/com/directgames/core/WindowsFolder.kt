@@ -20,7 +20,7 @@ object WindowsFolder {
         // Another build of the same Wine needs a new pattern.
         val mark = wine.dir.name + " " + File(wine.dir, "lib/wine/aarch64-unix/ntdll.so").length() + " " + File(wine.dir, "lib/wine/aarch64-unix/win32u.so").length()
         if (File(dir, "ready").takeIf { it.isFile }?.readText() == mark) return
-        dir.deleteRecursively()
+        Wipe.folder(dir)
         val windows = File(dir, "drive_c/windows")
         File(windows, "system32").mkdirs()
         linkTranslator(dir, wine, translator)
@@ -32,6 +32,8 @@ object WindowsFolder {
         if (!p.waitFor(120, TimeUnit.SECONDS)) { p.destroyForcibly(); throw java.io.IOException("Wine did not start") }
         Runner.server(env, wine, "-w").waitFor(30, TimeUnit.SECONDS)
         if (!File(dir, "system.reg").isFile) throw java.io.IOException("Wine did not start")
+        // Wine makes drives into the phone's storage by itself; the pattern keeps none.
+        File(dir, "dosdevices").listFiles().orEmpty().filter { it.name != "c:" }.forEach { it.delete() }
         share(File(windows, "system32"), File(wine.dir, "lib/wine/aarch64-windows"))
         share(File(windows, "syswow64"), File(wine.dir, "lib/wine/i386-windows"))
         for (d in listOf("system32", "syswow64")) share(File(windows, d), File(wine.dir, "share/wine/nls"))
@@ -83,7 +85,7 @@ object WindowsFolder {
         val dir = File(game.folder, "windows")
         val usedWine = File(game.folder, "wine.txt")
         if (!File(dir, "system.reg").isFile) {
-            dir.deleteRecursively()
+            Wipe.folder(dir)
             copy(template(wine), dir)
         } else if (usedWine.takeIf { it.isFile }?.readText() != wine.dir.name) {
             // Another Wine: its files are linked in, the game's own files and saves stay.
