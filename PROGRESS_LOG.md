@@ -1,5 +1,10 @@
 # Progress log
 
+## 2026-12-23 6:43 PM EST — v0.7.3 (branch feat/opengl, building): DiRT Showdown quit at its start
+- Owner on v0.7.2: DiRT goes straight back to the library. Reproduced without a display as soon as a controller is there.
+- Cause: a Wine bug, not ours and not new in 0.7. For 32-bit games `wow64_NtUserGetRawInputDeviceList` writes as many entries as the game says it has room for, not as many as there are; DiRT gives bytes there, so its stack is overwritten and it jumps to address 0. It asks only when DirectInput shows a controller, which ours do since v0.4.0. The benchmark's start option skips that part of the game, so the comparison ran.
+- Fix from newer Wine (one line), built with our display part as wow64win.dll. Games link to Wine's copy, so all get it.
+
 ## 2026-12-23 5:17 PM EST — v0.7.2 (a363a79a, run 51451341812 green, staged sha 5c2461c9, NOT installed): controller in Balatro, in-game menu with tabs and live choices
 - Owner on v0.7.1: Balatro runs, but no controller, and the start screen says "LÖVE". Wishes: OpenGL frame graph and vsync switch, shown by themselves for OpenGL games, in the game's side menu, with tabs, as much as possible live.
 - Controller: Balatro reads it through SDL 2.28, whose raw input way finds the pad but gets no buttons (reproduced with a small program of ours on Balatro's own engine; a plain SDL program does get them, why is open). SDL_JOYSTICK_RAWINPUT=0 leads SDL to XInput, our direct way: Balatro's intro skips and its menu marks buttons.
