@@ -1,5 +1,11 @@
 # Progress log
 
+## 2026-12-23 1:57 PM EST — v0.2.0 built (app run 51411887908, tests green), staged, NOT installed, NOT device-tested
+- New: Direct controller from Bannerlator (XInput + DirectInput + vibration, files from BL 3.5.0-pre2), FusionHUD v1.2, save manager (automatic backups, restore, import), Windows components (found from the game's files, downloaded and switched on by themselves; retry once when a file is missing), Run installer, sync choice (esync / ntsync / Wine server), phone keyboard, add component = kind -> community repos or a local file.
+- Owner's DiRT save copied from Bannerlator (19 files identical; backup Download/DirectGames-backup/dirt-20261223-134002).
+- "Why was it 36 fps?" NOT PROVEN. In the same session our layer reached the display at 117.6 fps for one second. The screenshot was on the first visit to a new screen without any shader cache (173 ms hitches). Also our counter could skip frames whose fence was still open: fixed. To settle: second run with a warm cache, then the same benchmark in Bannerlator.
+- Builds: app 3:40 min -> native libraries kept by source hash, shrinking only for releases, configuration cache; Wine tree kept whole between winedirect builds. First run still filled the caches; the gain shows from the next build on.
+
 ## 2026-12-23 1:37 PM EST — FIRST GAME ON SCREEN (Odin 3, afa2a573, installed on the owner's yes)
 - Owner did the setup and added DiRT Showdown; it runs from our app with no X11 and no Wayland: 1280x720, 117.6 fps over 125 frames at the display (SurfaceFlinger --latency of our game layer; median 8.30 ms, slowest 16.60 ms), GPU 51 %, an audio stream open. One short read-only sample while the owner played, menu or race unknown, NOT a comparison with Bannerlator.
 - Game's Windows folder template: 58 MB (was 471 MB of copies).
