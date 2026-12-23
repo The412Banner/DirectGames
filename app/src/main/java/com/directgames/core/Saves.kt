@@ -102,7 +102,8 @@ object Saves {
                 e to base?.let { Archive.place(it, e.name.substringAfter('/')) }
             }.toList()
             if (plan.isEmpty()) throw Archive.Bad("The backup is empty")
-            files(windows, extra).values.forEach { it.delete() }
+            // Only inside the game's own Windows. In a folder of the user nothing is ever deleted.
+            files(windows, null).values.forEach { it.delete() }
             for ((e, f) in plan) {
                 if (f == null) continue
                 f.parentFile?.mkdirs()
