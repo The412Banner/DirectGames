@@ -1,0 +1,37 @@
+package com.directgames
+
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableIntStateOf
+import com.directgames.ui.AppTheme
+import com.directgames.ui.Home
+
+class MainActivity : ComponentActivity() {
+    /** The chosen page: games, components, settings. */
+    val page = mutableIntStateOf(0)
+    /** Goes up every time the app comes back, so that lists are read again. */
+    val visits = mutableIntStateOf(0)
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        enableEdgeToEdge()
+        setContent { AppTheme { Home(this) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        visits.intValue++
+    }
+
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        when (code) {
+            KeyEvent.KEYCODE_BUTTON_L1 -> page.intValue = (page.intValue + 2) % 3
+            KeyEvent.KEYCODE_BUTTON_R1 -> page.intValue = (page.intValue + 1) % 3
+            else -> return super.onKeyDown(code, e)
+        }
+        return true
+    }
+}

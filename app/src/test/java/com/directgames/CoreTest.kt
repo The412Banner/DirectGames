@@ -1,0 +1,101 @@
+package com.directgames
+
+import com.directgames.core.*
+import com.directgames.play.Keys
+import com.github.luben.zstd.ZstdOutputStream
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+class CoreTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private fun tar(vararg files: Pair<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        for ((name, data) in files) {
+            val h = ByteArray(512)
+            name.toByteArray().copyInto(h)
+            "0000755".toByteArray().copyInto(h, 100)
+            "%011o".format(data.size).toByteArray().copyInto(h, 124)
+            h[156] = '0'.code.toByte()
+            out.write(h); out.write(data); out.write(ByteArray((512 - data.size % 512) % 512))
+        }
+        out.write(ByteArray(1024))
+        return ByteArrayOutputStream().also { z -> ZstdOutputStream(z).use { it.write(out.toByteArray()) } }.toByteArray()
+    }
+
+    @Test fun `packages unpack byte for byte`() {
+        val a = ByteArray(1000) { it.toByte() }
+        Archive.unpack(tar("x/a.bin" to a, "./b.bin" to ByteArray(512) { 7 }, "empty" to ByteArray(0)).inputStream(), temp.root)
+        assertArrayEquals(a, File(temp.root, "x/a.bin").readBytes())
+        assertEquals(512, File(temp.root, "b.bin").length())
+        assertTrue(File(temp.root, "empty").isFile)
+    }
+
+    @Test fun `packages cannot write outside their folder`() {
+        val dir = temp.newFolder("in")
+        assertThrows(Archive.Bad::class.java) { Archive.unpack(tar("../evil" to ByteArray(3)).inputStream(), dir) }
+        assertFalse(File(temp.root, "evil").exists())
+        assertEquals(File(dir, "etc/x"), Archive.place(dir, "/etc/x"))
+    }
+
+    @Test fun `other files are refused`() {
+        assertThrows(Archive.Bad::class.java) { Archive.unpack("hello there".byteInputStream(), temp.root) }
+        assertThrows(Archive.Bad::class.java) { Archive.unpack(ByteArray(0).inputStream(), temp.root) }
+    }
+
+    @Test fun `community packages are recognised`() {
+        File(temp.root, "profile.json").writeText("""{"type":"DXVK","versionName":"2.4.1","versionCode":0}""")
+        assertEquals(PartType.DXVK to "2.4.1", Components.recognise(temp.root, "x"))
+        File(temp.root, "profile.json").writeText("""{"type":"Box64","versionName":"1"}""")
+        assertThrows(Archive.Bad::class.java) { Components.recognise(temp.root, "x") }
+        File(temp.root, "profile.json").delete()
+        assertThrows(Archive.Bad::class.java) { Components.recognise(temp.root, "x") }
+        File(temp.root, "meta.json").writeText("""{"name":"Turnip","libraryName":"a.so"}""")
+        assertEquals(PartType.DRIVER to "Turnip", Components.recognise(temp.root, "x"))
+    }
+
+    @Test fun `phones get the right parts`() {
+        assertTrue(Phone("Adreno (TM) 830").wantsTurnip)
+        assertEquals(830, Phone("Adreno (TM) 830").model)
+        assertFalse(Phone("Adreno (TM) 512").wantsTurnip)
+        assertEquals(Phone.Family.MALI, Phone("Mali-G57 MC2").family)
+        assertEquals(925, Phone("Immortalis-G925 MC12").model)
+        assertTrue(Phone("Mali-G57 MC2").wantsOldDxvk)
+        assertFalse(Phone("Xclipse 940").wantsTurnip)
+    }
+
+    private fun game(path: String, size: Int) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeBytes(ByteArray(size)) }
+
+    @Test fun `the game is found among its helpers`() {
+        game("DiRT Showdown/showdown.exe", 5000); game("DiRT Showdown/support/vcredist_x86.exe", 90000); game("DiRT Showdown/unins000.exe", 800)
+        game("Big Game/launcher.exe", 90000); game("Big Game/bin/x64/BigGame.exe", 60000)
+        game("Unreal One/UnrealOne/Binaries/Win64/UnrealOne-Win64-Shipping.exe", 9000); game("Unreal One/Engine/Extras/Redist/en-us/UE4PrereqSetup_x64.exe", 90000)
+        game("Only Tools/setup.exe", 100); File(temp.root, "Empty").mkdirs()
+        val found = GameFinder.find(temp.root).associate { it.name to it.exe.name }
+        assertEquals(mapOf("DiRT Showdown" to "showdown.exe", "Big Game" to "BigGame.exe", "Unreal One" to "UnrealOne-Win64-Shipping.exe"), found)
+        assertEquals("showdown.exe", GameFinder.find(File(temp.root, "DiRT Showdown")).single().exe.name)
+    }
+
+    @Test fun `start options keep quoted parts`() {
+        assertEquals(listOf("-a", "b c", "-d"), Runner.split("""-a "b c"  -d"""))
+        assertEquals(emptyList<String>(), Runner.split("  "))
+    }
+
+    @Test fun `keys match a PC keyboard`() {
+        assertEquals(0x1e, Keys.scan(android.view.KeyEvent.KEYCODE_A))
+        assertEquals(0x2c, Keys.scan(android.view.KeyEvent.KEYCODE_Z))
+        assertEquals(0x11, Keys.scan(android.view.KeyEvent.KEYCODE_W))
+        assertEquals(0x148, Keys.scan(android.view.KeyEvent.KEYCODE_DPAD_UP))
+        assertEquals(0x0b, Keys.scan(android.view.KeyEvent.KEYCODE_0))
+    }
+
+    @Test fun `version text is read`() {
+        val data = "xxProductName\u0000\u0000Showdown\u0000".toByteArray(Charsets.UTF_16LE)
+        assertEquals("Showdown", ExeInfo.versionText(data, "ProductName"))
+        assertNull(ExeInfo.versionText(data, "Nothing"))
+    }
+}

@@ -3,3 +3,5 @@ build/
 .gradle/
 *.apk
 *.log
+app/src/main/jniLibs/
+app/src/main/assets/

@@ -26,8 +26,11 @@ jobs:
           repository: ${{ env.WINE_REPO }}
           ref: ${{ env.WINE_COMMIT }}
           path: wine
+          submodules: recursive
       - name: Packages
         run: |
+          # The mirror runners pick by default is sometimes very slow.
+          [ -f /etc/apt/apt-mirrors.txt ] && echo "http://azure.archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt
           sudo dpkg --add-architecture i386
           sudo apt-get update -q
           sudo apt-get install -yq flex bison gettext autoconf automake libtool pkg-config ccache gcc-multilib g++-multilib \

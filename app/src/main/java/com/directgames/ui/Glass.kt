@@ -1,0 +1,171 @@
+package com.directgames.ui
+
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.provider.Settings as SystemSettings
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+val Night = Color(0xFF0B0F1A)
+val Cyan = Color(0xFF22D3EE)
+val Indigo = Color(0xFF6366F1)
+
+@Composable
+fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
+    colorScheme = darkColorScheme(
+        primary = Cyan, onPrimary = Color(0xFF00252C), secondary = Indigo, onSecondary = Color.White, background = Night, onBackground = Color.White,
+        surface = Color(0xFF131A2A), onSurface = Color.White, onSurfaceVariant = Color(0xFFB6C2D9), outline = Color(0x40FFFFFF), error = Color(0xFFFF8A8A),
+    ),
+    content = content,
+)
+
+/** True unless Android's animations are switched off. */
+@Composable
+fun moving(): Boolean {
+    val c = LocalContext.current
+    return remember { SystemSettings.Global.getFloat(c.contentResolver, SystemSettings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
+}
+
+/** A sheet of glass: light from above, a bright edge. */
+fun Modifier.glass(shape: Shape = RoundedCornerShape(20.dp), strength: Float = 1f) = this
+    .clip(shape)
+    .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f * strength), Color.White.copy(alpha = 0.06f * strength))))
+    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.16f)), start = Offset.Zero, end = Offset.Infinite), shape)
+
+/** Anything that can be chosen: grows a little and glows while the controller is on it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.choice(shape: Shape = RoundedCornerShape(14.dp), grow: Float = 1.03f, focus: FocusRequester? = null, onFocus: () -> Unit = {}, onLong: (() -> Unit)? = null, enabled: Boolean = true, onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val size by animateFloatAsState(if (focused) grow else 1f, if (moving()) tween(140) else snap(), label = "size")
+    LaunchedEffect(focused) { if (focused) onFocus() }
+    return this
+        .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+        .scale(size)
+        .clip(shape)
+        .then(if (focused) Modifier.border(2.5.dp, Brush.linearGradient(listOf(Cyan, Indigo)), shape) else Modifier)
+        .combinedClickable(source, ripple(), enabled = enabled, role = Role.Button, onLongClick = onLong, onClick = onClick)
+}
+
+/** A picture from a file, read off the main thread and no larger than needed. */
+@Composable
+fun rememberPicture(file: File?, width: Int): ImageBitmap? {
+    var picture by remember(file?.path) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(file?.path, file?.lastModified()) {
+        picture = withContext(Dispatchers.IO) {
+            if (file == null || !file.isFile) null else runCatching {
+                val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.path, size)
+                var step = 1
+                while (size.outWidth / (step * 2) >= width) step *= 2
+                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = step })?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return picture
+}
+
+/** The page behind everything: the chosen game's art, soft and dark. */
+@Composable
+fun Backdrop(art: File?) {
+    Box(Modifier.fillMaxSize().background(Night)) {
+        val picture = rememberPicture(art, 480)
+        Crossfade(picture, animationSpec = if (moving()) tween(400) else snap(), label = "art") { p ->
+            if (p != null) Image(
+                p, null, contentScale = ContentScale.Crop, alpha = if (Build.VERSION.SDK_INT >= 31) 0.6f else 0.25f,
+                modifier = Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(36.dp) else Modifier),
+            )
+        }
+        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Indigo.copy(alpha = 0.32f), Color.Transparent), center = Offset(0f, 0f), radius = 1400f)))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Night.copy(alpha = 0.30f), Night.copy(alpha = 0.82f)))))
+    }
+}
+
+@Composable
+fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = false, enabled: Boolean = true, focus: FocusRequester? = null, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier.choice(shape, 1.05f, focus, enabled = enabled, onClick = onClick)
+            .then(if (main) Modifier.background(Brush.horizontalGradient(listOf(Cyan, Color(0xFF38BDF8)))) else Modifier.glass(shape))
+            .heightIn(min = 48.dp).padding(horizontal = 22.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = (if (main) Color(0xFF00252C) else Color.White).copy(alpha = if (enabled) 1f else 0.4f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** One line of a list: a title, and its value or a mark on the right. */
+@Composable
+fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.015f, focus, onLong = onLong, onClick = onClick)
+            .background(if (chosen) Cyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(title, Modifier.weight(1f), color = if (warn) MaterialTheme.colorScheme.error else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (chosen) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
+@Composable
+fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onClose).safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 520.dp).fillMaxWidth().clickable(remember { MutableInteractionSource() }, null) {}
+                    .clip(RoundedCornerShape(24.dp)).background(Color(0xF2121828)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕") }
+                }
+                Column(Modifier.weight(1f, fill = false).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
+            }
+        }
+    }
+}
