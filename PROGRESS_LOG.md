@@ -1,5 +1,9 @@
 # Progress log
 
+## 2026-12-23 2:33 PM EST — v0.3.1: crash fix (v0.3.0 installed 2:26 PM, crashed on Add game)
+- v0.3.0 stopped when a game was added or the library was read: Android's pattern library refuses a lone `}`; Java on a PC accepts it, so the unit tests passed. Fixed.
+- New check `tools/patterns/check.sh`: compiles every pattern of the app with Android's own library on the device (33 patterns, 0 bad; it reports the old mistake when put back). Run it before every install that touches a pattern.
+
 ## 2026-12-23 2:19 PM EST — v0.3.0: fixes from the v0.2.0 test, 3D art, art finder, previews, tabs (main adfd673, app run 51417981493 green, tests included), staged Download/DirectGames-adfd6731.apk sha256 a5728e89 (host == device), NOT installed, NOT device-tested
 - Owner's test of v0.2.0: FPS stuck at the screen's 120, no controller in panels, in-game refresh list stuck at 60. Fixed in c4a0b3a: newest frame wins without vsync (dgvk 5 images, dgscreen drops older ones), Wine desktop raised to the screen's best rate and the mode list opened (registry `EmulateModelist`/`EmulateModeset`, NtUserChangeDisplaySettings crash came from a missing vkGetPhysicalDeviceProperties2KHR), focus on the first line of every panel and menu. Headless check: list 60 + 120, now @120.
 - Bug in v0.2.0: Windows components could not download (broken address). Fixed, address checked.

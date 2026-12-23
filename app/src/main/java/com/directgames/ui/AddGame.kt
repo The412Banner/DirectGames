@@ -82,7 +82,11 @@ fun AddGame(onClose: () -> Unit, onAdded: () -> Unit) {
             }
         }
         mode == 2 -> FilePicker("Game .exe", { mode = 0 }, folder = false, accept = { it.extension.equals("exe", true) }) { exe ->
-            add(listOf(GameFinder.Found(GameNames.known(exe, ExeInfo.read(exe)?.product).names.firstOrNull() ?: exe.nameWithoutExtension, exe)))
+            busy = true
+            scope.launch {
+                val name = withContext(Dispatchers.IO) { runCatching { GameNames.known(exe, ExeInfo.read(exe)?.product).names.firstOrNull() }.getOrNull() }
+                add(listOf(GameFinder.Found(name ?: exe.nameWithoutExtension, exe)))
+            }
         }
         else -> Sheet("Add game", onClose) {
             Line("📁 Games folder") { mode = 1 }
