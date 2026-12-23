@@ -1,5 +1,11 @@
 # Progress log
 
+## 2026-12-23 4:28 PM EST — DiRT Showdown benchmark: Bannerlator 3.5.0-pre2 against DirectGames 0.6.0 (owner's order), a TIE
+- Odin 3, on battery, fan and performance mode as set (4 / 2). Same game folder, same settings file (1280x720, 8x MSAA, vsync off), same Turnip AIO 20261216-r2 and DXVK 2.4.1 (same files by hash), ntsync, no frame limit or generation. Different: FEX 2612 here, 2612+55 nightly there; Bannerlator through Wayland. Order B D D B.
+- Average FPS: B 133.0 and 132.4, D 130.5 and 132.0 (mean 132.7 against 131.2, 1.1 % lower). Lowest: B 101.5 and 103.4, D 91.0 and 98.4 (mean 102.5 against 94.7).
+- 19-20 W in all four; graphics chip 95-98 % busy at 93-99 % of the same clock and 95 C: the chip is the limit, so this test cannot show what the shorter way to the display saves. Not measured: delay from button to picture, tests limited by the processor.
+- The race itself differs in length each time (57 to 74 s), and two runs each are few. DirectGames' first run was its first with the new shader and code stores.
+
 ## 2026-12-23 4:17 PM EST — v0.6.0 (71134411, run 51439596914 green, WipeCheck SAFE, staged sha a9108f0c, NOT installed): phones without our driver (Mali), shaders kept and prepared, variables
 - Owner confirmed v0.5.0: Ninja Gaiden (videos, controller), Streets of Rage (size, controller, FPS), Android's buttons.
 - 32-bit games on phone makers' drivers: `native/dgvk/src/memory.rs`. Wine needs memory below 4 GB, which such drivers cannot give (reproduced on the Odin with Qualcomm's driver). We answer VK_EXT_map_memory_placed ourselves; memory comes as an Android buffer whose file we map in the right place. Which way works is found out at the start by a real copy on the graphics chip.
