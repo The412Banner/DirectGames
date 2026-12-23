@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 3:33 PM EST — v0.5.0 (818c36be, app run 51429358973 green) with GAME VIDEOS, staged, NOT installed
+## 2026-12-23 3:28 PM EST — v0.5.0 (818c36be, app run 51429358973 green) with GAME VIDEOS, staged, NOT installed
 - `wine/winegstreamer/media.c`: our own Unix half of winegstreamer.dll on FFmpeg (decoders, picture and sound conversion), 43 KB; no GStreamer, no GLib. FFmpeg 8.0.1 cut down to what games use (`wine/ffmpeg.sh`, workflow ffmpeg.yml, run 51429569413): 4.5 MB installed instead of 17 MB. Wine reads files with winedmo (`DisableGstByteStreamHandler`=1). App package 107 -> about 110 MB.
 - Proof without a display (Odin): 1080p WMV2 + WMA through Media Foundation in 64-bit and 32-bit programs, about 6x real time as NV12, picture and colours looked at; Ninja Gaiden Sigma plays its first clip to the end (20 s) and goes on to the main intro at normal pace. In the app itself NOT tested.
 - Games already set up get it at their next start (registration, a few seconds, once). New games have it from the pattern.
