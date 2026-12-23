@@ -22,7 +22,24 @@ object Settings {
         get() = data.optInt("limit")
         set(v) = set("limit", v)
 
-    var showFps: Boolean
-        get() = data.optBoolean("fps", false)
-        set(v) = set("fps", v)
+    var sync: String?
+        get() = data.optString("sync").ifEmpty { null }
+        set(v) = set("sync", v)
+
+    /** FusionHUD's size, or "off". */
+    var hud: String
+        get() = data.optString("hud").ifEmpty { "pill" }
+        set(v) = set("hud", v)
+
+    var hudLocked: Boolean
+        get() = data.optBoolean("hudLocked")
+        set(v) = set("hudLocked", v)
+
+    var hudPlace: Pair<Float, Float>?
+        get() = if (data.has("hudX")) data.optDouble("hudX").toFloat() to data.optDouble("hudY").toFloat() else null
+        set(v) { set("hudX", v?.first?.toDouble()); set("hudY", v?.second?.toDouble()) }
+
+    var autoBackup: Boolean
+        get() = data.optBoolean("autoBackup", true)
+        set(v) = set("autoBackup", v)
 }

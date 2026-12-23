@@ -13,8 +13,8 @@ android {
         minSdk = 30
         // Android lets an app run programs from its own folder only up to this level.
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -53,6 +53,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.1")
     implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
     implementation("org.tukaani:xz:1.11")
+    // Our own HUD, v1.2 (github.com/The412Banner/FusionHUD, GPL-3.0).
+    implementation(files("libs/fusionhud-1.2-release.aar"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.github.luben:zstd-jni:1.5.7-6")
     testImplementation("org.json:json:20250517")

@@ -39,7 +39,9 @@ object Screen {
         val relative get() = v[7] != 0f
         val firstMs get() = v[8].toLong()
         val windows get() = v[9] != 0f
+        val slow01Ms get() = v[10]
+        val slow001Ms get() = v[11]
     }
 
-    fun stats() = Stats(FloatArray(10).also { stats(it) })
+    fun stats() = Stats(FloatArray(12).also { stats(it) })
 }

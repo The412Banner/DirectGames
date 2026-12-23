@@ -37,7 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val pages = listOf("Games", "Components", "Settings")
+private val pages = listOf("Games", "Saves", "Components", "Settings")
 
 @Composable
 fun Home(activity: MainActivity) {
@@ -71,8 +71,9 @@ fun Home(activity: MainActivity) {
                     when (page) {
                         0 -> if (wide) Shelf(games, front, { shown = it.id }, { files { adding = true } }, { GameActivity.open(activity, it) }, { options = it })
                         else Grid(games, { files { adding = true } }, { GameActivity.open(activity, it) }, { options = it }) { shown = it.id }
-                        1 -> ComponentsPage(activity) { files(it) }
-                        2 -> SettingsPage(activity)
+                        1 -> SavesPage(activity, games, { files(it) }) { reload() }
+                        2 -> ComponentsPage(activity) { files(it) }
+                        3 -> SettingsPage(activity)
                     }
                 }
                 if (!wide) Tabs(page, Modifier.padding(12.dp), bottom = true) { page = it }
@@ -90,9 +91,9 @@ private fun Tabs(page: Int, modifier: Modifier, bottom: Boolean, onPage: (Int) -
             Box(
                 (if (bottom) Modifier.weight(1f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPage(i) }
                     .then(if (i == page) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
-                    .heightIn(min = 48.dp).padding(horizontal = if (bottom) 4.dp else 20.dp),
+                    .heightIn(min = 48.dp).padding(horizontal = if (bottom) 2.dp else 18.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(name, color = Color.White.copy(alpha = if (i == page) 1f else 0.7f), fontWeight = if (i == page) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) }
+            ) { Text(name, color = Color.White.copy(alpha = if (i == page) 1f else 0.7f), fontWeight = if (i == page) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (bottom) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium) }
         }
     }
 }

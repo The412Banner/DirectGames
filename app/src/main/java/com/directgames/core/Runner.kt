@@ -18,10 +18,28 @@ class Runner private constructor(private val process: Process, private val env: 
         name.endsWith(".exe") && name !in helpers
     }
 
+    /** Which DirectX the game draws with, for the HUD. */
+    fun engine(): String? {
+        val maps = processes(env.getValue("WINEPREFIX")).map { runCatching { File("/proc/$it/maps").readText() }.getOrDefault("") }
+        fun has(part: PartType, dll: String) = maps.any { "/components/${part.name.lowercase()}/" in it && "/$dll" in it && Regex("/components/${part.name.lowercase()}/[^\n]*/$dll").containsMatchIn(it) }
+        return when {
+            has(PartType.VKD3D, "d3d12core.dll") -> "D3D12"
+            has(PartType.DXVK, "d3d11.dll") -> "D3D11"
+            has(PartType.DXVK, "d3d10core.dll") -> "D3D10"
+            has(PartType.DXVK, "d3d8.dll") -> "D3D8"
+            has(PartType.DXVK, "d3d9.dll") -> "D3D9"
+            maps.any { "winevulkan" in it } -> "Vulkan"
+            else -> null
+        }
+    }
+
     /** What the log says about a start that failed, in plain words. */
     fun reason(): String {
         val text = runCatching { log.readText() }.getOrDefault("")
-        Regex("""import_dll Library (\S+) \(which is needed by""").find(text)?.let { return "The game needs ${it.groupValues[1]}, which is missing" }
+        Regex("""import_dll Library (\S+) \(which is needed by""").find(text)?.let {
+            val dll = it.groupValues[1]
+            return "The game needs $dll" + (WindowsPart.bringing(dll)?.let { p -> "\nOptions > Windows components > ${p.title}" } ?: "\nOptions > Run installer")
+        }
         if ("does not answer" in text) return "The screen did not answer"
         if ("driver refuses" in text) return "The graphics driver refused to start"
         return "The game ended before it showed a picture"
@@ -65,7 +83,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("WINEPREFIX", prefix.path)
                 put("WINEDEBUG", "fixme-all,err+all,-ntoskrnl")
                 put("WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;" + WindowsFolder.pads.joinToString(",") { it.removeSuffix(".dll") } + "=n,b;winemenubuilder.exe,tabtip.exe,mscoree,mshtml=")
-                put("WINEESYNC", "1")
+                putAll(Sync.ESYNC.environment)
                 put("HODLL", "libwow64fex.dll")
                 put("DG_SOCKET", SOCKET)
                 driver?.let { put("DG_DRIVER", it.path) }
@@ -94,8 +112,9 @@ class Runner private constructor(private val process: Process, private val env: 
             return b.start()
         }
 
-        fun start(context: Context, game: GameEntry): Runner {
-            val exe = File(game.exe)
+        /** Starts [game], or [program] (an installer the user picked) in the game's Windows. */
+        fun start(context: Context, game: GameEntry, program: File? = null): Runner {
+            val exe = program ?: File(game.exe)
             if (!exe.isFile) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
@@ -113,6 +132,14 @@ class Runner private constructor(private val process: Process, private val env: 
             env["DXVK_STATE_CACHE_PATH"] = WindowsFolder.path(caches)
             env["VKD3D_SHADER_CACHE_PATH"] = WindowsFolder.path(caches)
             val size = size(game)
+            val sync = Sync.of(game)
+            env -= Sync.names
+            env += sync.environment
+            val own = game.windowsParts.filter { it.installed }.flatMap { it.overrides() }
+            if (own.isNotEmpty()) env["WINEDLLOVERRIDES"] = own.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
+            // Finish drawing while new shaders are still being built, instead of stopping for each.
+            env["DXVK_ASYNC"] = "1"
+            env["DXVK_GPLASYNCCACHE"] = "1"
 
             val logs = Paths.logs(context).apply { mkdirs() }
             logs.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(19).forEach { it.delete() }
@@ -121,10 +148,15 @@ class Runner private constructor(private val process: Process, private val env: 
             log.writeText(
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\n" +
-                    "Game: ${game.exe} ${game.arguments}\nSize: $size\n\n"
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${game.windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nSize: $size\n\n"
             )
-            val command = listOf(File(wine.dir, "bin/wine").path, "explorer", "/desktop=dg,$size", WindowsFolder.path(exe)) + split(game.arguments)
+            val what = when {
+                exe.extension.equals("msi", true) -> listOf("msiexec", "/i", WindowsFolder.path(exe))
+                exe.extension.equals("bat", true) || exe.extension.equals("cmd", true) -> listOf("cmd", "/c", WindowsFolder.path(exe))
+                else -> listOf(WindowsFolder.path(exe)) + if (program == null) split(game.arguments) else emptyList()
+            }
+            val command = listOf(File(wine.dir, "bin/wine").path, "explorer", "/desktop=dg,$size") + what
             val b = ProcessBuilder(command).directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, log)

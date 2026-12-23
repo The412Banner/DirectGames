@@ -97,6 +97,11 @@ object WindowsFolder {
             }
             // Helper files many games expect to find; a game's own copy beside its .exe still comes first.
             for (f in File(Paths.files, "extras/$folder").listFiles().orEmpty()) File(d, f.name).let { if (!it.isFile || Files.isSymbolicLink(it.toPath())) link(it, f) }
+            // Microsoft's own parts, where this game has them switched on; Wine's own otherwise.
+            for (p in WindowsPart.entries.filter { it.installed }) for (f in p.files(folder)) {
+                val own = File(wine.dir, "lib/wine/$builtin/${f.name}")
+                if (p in game.windowsParts) link(File(d, f.name), f) else if (own.isFile) link(File(d, f.name), own) else File(d, f.name).delete()
+            }
             for (name in pads) File(Paths.files, "pads/$folder/xinput.dll").takeIf { it.isFile }?.let { link(File(d, name), it) }
         }
         linkTranslator(dir, wine, translator)
@@ -146,7 +151,4 @@ object WindowsFolder {
 
     /** The Windows form of an Android path. */
     fun path(f: File) = "Z:" + f.path.replace('/', '\\')
-
-    /** The parts of a game's folder where saves live. */
-    fun saves(game: GameEntry) = File(game.folder, "windows/drive_c/users")
 }

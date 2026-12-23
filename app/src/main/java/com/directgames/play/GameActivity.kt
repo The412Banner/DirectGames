@@ -9,22 +9,19 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import com.directgames.core.GameEntry
-import com.directgames.core.Library
-import com.directgames.core.Runner
-import com.directgames.core.Settings
+import com.directgames.core.*
 import com.directgames.ui.GameOverlay
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -32,19 +29,21 @@ import kotlin.math.abs
 /** One running game, full screen. */
 class GameActivity : ComponentActivity() {
     companion object {
-        fun open(context: Context, game: GameEntry) = context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id))
+        /** Starts [game], or [program] in the game's Windows folder. */
+        fun open(context: Context, game: GameEntry, program: java.io.File? = null) =
+            context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id).putExtra("program", program?.path))
     }
 
     var game by mutableStateOf<GameEntry?>(null); private set
     var loading by mutableStateOf(true); private set
     var menu by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null); private set
-    var fps by mutableStateOf(0f); private set
-    var slow by mutableStateOf(0f); private set
-    var showFps by mutableStateOf(Settings.showFps); private set
+    var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
 
-    private lateinit var view: SurfaceView
+    private lateinit var view: GameView
+    private var hud: Hud? = null
+    @Volatile private var engine: String? = null
     private lateinit var cover: ComposeView
     private var pads: Pads? = null
     @Volatile private var runner: Runner? = null
@@ -59,7 +58,7 @@ class GameActivity : ComponentActivity() {
         game = entry
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
-        view = SurfaceView(this).apply {
+        view = GameView(this).apply {
             isFocusable = true
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
@@ -73,8 +72,12 @@ class GameActivity : ComponentActivity() {
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
+        val display = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "")
+        display.holder.visibility = View.GONE
+        hud = display
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(display.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         view.requestFocus()
@@ -92,7 +95,8 @@ class GameActivity : ComponentActivity() {
         val began = System.currentTimeMillis()
         try {
             Library.put(entry.copy(lastPlayed = began))
-            val r = Runner.start(this, entry)
+            val program = intent.getStringExtra("program")?.let { java.io.File(it) }
+            val r = Runner.start(this, entry, program)
             runner = r
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
@@ -103,12 +107,14 @@ class GameActivity : ComponentActivity() {
                 val s = Screen.stats()
                 val early = System.currentTimeMillis() - began < 8_000
                 quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
+                if (engine == null && s.games > 0) engine = r.engine()
             }
             val shown = Screen.stats().frames > 0
             val why = r.reason()
             r.stop()
+            if (Settings.autoBackup && program == null) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
             ui.post {
-                if (ending || shown) finish() else { problem = why; loading = false }
+                if (ending || shown || program != null) finish() else { problem = why; loading = false }
             }
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)
@@ -121,20 +127,33 @@ class GameActivity : ComponentActivity() {
     private val tick = object : Runnable {
         override fun run() {
             val s = Screen.stats()
-            fps = s.fps
-            slow = s.slowMs
-            if (loading && (s.games > 0 || s.windows)) loading = false
+            hud?.read(s)
+            if (loading && !ending && (s.games > 0 || s.windows)) { loading = false; hud?.holder?.visibility = View.VISIBLE }
+            engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
             pads?.poll()
             if (relative != s.relative) {
                 relative = s.relative
                 if (relative && hasMouse()) view.requestPointerCapture() else view.releasePointerCapture()
             }
-            ui.postDelayed(this, if (menu || showFps) 500 else 100)
+            ui.postDelayed(this, 100)
         }
     }
 
     fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()) }
-    fun toggleFps() { showFps = !showFps; Settings.showFps = showFps }
+    private var shownEngine: String? = null
+
+    fun nextHud() {
+        hudSize = Hud.sizes[(Hud.sizes.indexOf(Settings.hud) + 1) % Hud.sizes.size]
+        Settings.hud = hudSize
+        hud?.apply()
+    }
+
+    fun keyboard() {
+        menu = false
+        view.requestFocus()
+        view.typing = true
+        getSystemService(InputMethodManager::class.java).let { it.restartInput(view); it.showSoftInput(view, 0) }
+    }
 
     fun quit() {
         ending = true
@@ -144,10 +163,12 @@ class GameActivity : ComponentActivity() {
             // First politely, so that the game can save.
             Screen.close()
             val r = runner
+            ui.post { hud?.holder?.visibility = View.GONE }
             val t = System.currentTimeMillis()
             while (r != null && System.currentTimeMillis() - t < 2500 && Screen.stats().games > 0) Thread.sleep(100)
             r?.stop()
-            ui.post { finish() }
+            // The game's own thread now makes the automatic backup and closes this screen.
+            if (r == null) ui.post { finish() }
         }
     }
 

@@ -102,4 +102,38 @@ class CoreTest {
         val empty = "${head(0)}ProductName\u0000\u00004\u0010\u0001ProductVersion\u0000".toByteArray(Charsets.UTF_16LE)
         assertNull(ExeInfo.versionText(empty, "ProductName"))
     }
+
+    @Test fun `saves go out and come back`() {
+        val c = temp.newFolder("drive_c")
+        fun put(path: String, text: String) = File(c, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        put("users/xuser/Documents/My Games/A/save.dat", "one"); put("ProgramData/Steam/x/storage/s", "two")
+        put("users/xuser/AppData/Local/Temp/junk", "no"); put("ProgramData/Microsoft/Windows/m", "no"); put("windows/system32/a.dll", "no")
+        val extra = temp.newFolder("game").also { File(it, "SaveGame.sav").writeText("three") }
+        val files = Saves.files(c, extra)
+        assertEquals(setOf("windows/users/xuser/Documents/My Games/A/save.dat", "windows/ProgramData/Steam/x/storage/s", "game/SaveGame.sav"), files.keys)
+        val zip = temp.newFile("b.zip")
+        Saves.write(files, "mark", zip)
+        put("users/xuser/Documents/My Games/A/save.dat", "changed"); put("users/xuser/Documents/later.dat", "later")
+        Saves.restore(zip, c, extra)
+        assertEquals("one", File(c, "users/xuser/Documents/My Games/A/save.dat").readText())
+        assertFalse(File(c, "users/xuser/Documents/later.dat").exists())
+        assertEquals("no", File(c, "ProgramData/Microsoft/Windows/m").readText())
+        assertEquals("three", File(extra, "SaveGame.sav").readText())
+    }
+
+    @Test fun `a foreign zip does not touch the saves`() {
+        val c = temp.newFolder("drive_c")
+        val save = File(c, "users/x/save").apply { parentFile!!.mkdirs(); writeText("keep") }
+        val zip = temp.newFile("evil.zip")
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { z -> z.putNextEntry(java.util.zip.ZipEntry("windows/users/../../../evil")); z.write(1); z.closeEntry() }
+        assertThrows(Archive.Bad::class.java) { Saves.restore(zip, c, null) }
+        assertEquals("keep", save.readText())
+    }
+
+    @Test fun `a missing file names the part that brings it`() {
+        assertEquals(WindowsPart.DIRECT3D, WindowsPart.bringing("d3dx9_43.dll"))
+        assertEquals(WindowsPart.XAUDIO, WindowsPart.bringing("XAudio2_7.dll"))
+        assertEquals(WindowsPart.VCRUN2010, WindowsPart.bringing("MSVCR100.dll"))
+        assertNull(WindowsPart.bringing("OpenAL32.dll"))
+    }
 }

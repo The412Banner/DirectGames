@@ -14,6 +14,10 @@ data class GameEntry(
     val size: String? = null,
     val limit: Int? = null,
     val parts: Map<PartType, String> = emptyMap(),
+    val sync: String? = null,
+    val windowsParts: Set<WindowsPart> = emptySet(),
+    /** A folder with saves outside the game's Windows, for games that write beside their .exe. */
+    val saveFolder: String? = null,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
@@ -41,6 +45,9 @@ object Library {
             o.getString("id"), o.getString("name"), o.getString("exe"), o.optString("arguments"), o.optLong("played"),
             o.optString("size").ifEmpty { null }, if (o.has("limit")) o.getInt("limit") else null,
             PartType.entries.mapNotNull { t -> parts.optString(t.name).ifEmpty { null }?.let { t to it } }.toMap(),
+            o.optString("sync").ifEmpty { null },
+            o.optJSONArray("windowsParts")?.let { a -> (0 until a.length()).mapNotNull { i -> WindowsPart.entries.firstOrNull { it.id == a.optString(i) } } }.orEmpty().toSet(),
+            o.optString("saveFolder").ifEmpty { null },
         )
     }
 
@@ -48,7 +55,8 @@ object Library {
         val a = JSONArray()
         for (g in games) a.put(
             JSONObject().put("id", g.id).put("name", g.name).put("exe", g.exe).put("arguments", g.arguments).put("played", g.lastPlayed)
-                .apply { g.size?.let { put("size", it) }; g.limit?.let { put("limit", it) } }
+                .apply { g.size?.let { put("size", it) }; g.limit?.let { put("limit", it) }; g.sync?.let { put("sync", it) }; g.saveFolder?.let { put("saveFolder", it) } }
+                .put("windowsParts", JSONArray(g.windowsParts.map { it.id }))
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )
         // Written beside the old file first, so a full disk cannot empty the library.

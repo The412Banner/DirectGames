@@ -32,8 +32,8 @@ pub struct Stats {
     pub processes: i32,
     pub games: i32,
     pub fps: f32,
-    /// The slowest 1 % of the last frames, in milliseconds.
-    pub slow_ms: f32,
+    /// Averages of the slowest 1 %, 0.1 % and 0.01 % of the kept frames, in milliseconds.
+    pub slow_ms: [f32; 3],
     pub frames: i64,
     pub width: i32,
     pub height: i32,
@@ -80,7 +80,8 @@ struct Chain {
     placed: Option<(Area, i32)>,
     live: bool,
     times: VecDeque<u64>,
-    unread: Option<OwnedFd>,
+    /// Frames handed over whose time on screen is not known yet, oldest first.
+    unread: VecDeque<OwnedFd>,
     frames: i64,
 }
 
@@ -308,7 +309,7 @@ impl Engine {
                         self.chains.insert(id, Chain {
                             window: v[3], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
                             pending: VecDeque::new(), waiting: false, last: None, held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), unread: None, frames: 0,
+                            placed: None, live: false, times: VecDeque::new(), unread: VecDeque::new(), frames: 0,
                         });
                     }
                     _ => return false,
@@ -585,6 +586,7 @@ impl Engine {
         s.games = self.chains.values().filter(|c| c.live).count() as i32;
         s.windows = self.windows.shown;
         s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
+        for c in self.chains.values_mut() { c.read_times(); }
         if let Some(c) = self.chains.values().max_by_key(|c| (c.live, c.times.back().copied(), c.frames)) {
             (s.fps, s.slow_ms) = pace(&c.times);
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
@@ -610,27 +612,41 @@ impl Chain {
     }
 
     fn count(&mut self, appeared: Option<OwnedFd>) {
-        // The newest fence may still be open, so each is read one frame later.
-        if let Some(t) = std::mem::replace(&mut self.unread, appeared).as_ref().and_then(ndk::fence_time) {
-            self.times.push_back(t);
-            if self.times.len() > 600 { self.times.pop_front(); }
+        self.unread.extend(appeared);
+        self.read_times();
+    }
+
+    /// Notes the times of all frames that have appeared by now. None is skipped: a fence that is
+    /// still open stays in the queue.
+    fn read_times(&mut self) {
+        while let Some(f) = self.unread.front() {
+            match ndk::fence_time(f) {
+                Some(t) => self.times.push_back(t),
+                None if self.unread.len() < 16 => break,
+                None => {}
+            }
+            self.unread.pop_front();
         }
+        while self.times.len() > 10_000 { self.times.pop_front(); }
     }
 }
 
-/// Frames per second over the last second, and the average of the slowest 1 % of the kept frames in
-/// milliseconds.
-fn pace(times: &VecDeque<u64>) -> (f32, f32) {
-    let Some(&end) = times.back() else { return (0.0, 0.0) };
+/// Frames per second over the last second, and the averages of the slowest 1 %, 0.1 % and 0.01 % of
+/// the kept frames in milliseconds.
+fn pace(times: &VecDeque<u64>) -> (f32, [f32; 3]) {
+    let Some(&end) = times.back() else { return (0.0, [0.0; 3]) };
     let from = end.saturating_sub(1_000_000_000);
-    let first = times.iter().copied().find(|&t| t >= from).unwrap_or(end);
-    let n = times.iter().filter(|&&t| t >= from).count();
-    let fps = if end > first { (n - 1) as f32 * 1e9 / (end - first) as f32 } else { 0.0 };
+    let recent = times.iter().rev().take_while(|&&t| t >= from).count();
+    let first = times[times.len() - recent];
+    let fps = if end > first { (recent - 1) as f32 * 1e9 / (end - first) as f32 } else { 0.0 };
     let mut gaps: Vec<u64> = times.iter().zip(times.iter().skip(1)).map(|(a, b)| b.saturating_sub(*a)).collect();
     gaps.sort_unstable();
-    let worst = &gaps[gaps.len() - (gaps.len() / 100).max(1).min(gaps.len())..];
-    let slow = worst.iter().sum::<u64>() / worst.len().max(1) as u64;
-    (fps, slow as f32 / 1e6)
+    let slow = |part: usize| {
+        let n = (gaps.len() / part).max(1).min(gaps.len());
+        let worst = &gaps[gaps.len() - n..];
+        worst.iter().sum::<u64>() as f32 / worst.len().max(1) as f32 / 1e6
+    };
+    (fps, [slow(100), slow(1000), slow(10_000)])
 }
 
 #[cfg(test)]
@@ -641,11 +657,11 @@ mod tests {
     fn pace_of_even_and_uneven_frames() {
         let even: VecDeque<u64> = (0..120).map(|i| 1 + i * 16_666_667).collect();
         let (fps, slow) = pace(&even);
-        assert!((fps - 60.0).abs() < 1.0 && (slow - 16.67).abs() < 0.1, "{fps} {slow}");
+        assert!((fps - 60.0).abs() < 1.0 && (slow[0] - 16.67).abs() < 0.1, "{fps} {slow:?}");
         let mut hitch = even.clone();
         for t in hitch.iter_mut().skip(100) { *t += 100_000_000; }
-        assert!(pace(&hitch).1 > 100.0);
-        assert_eq!(pace(&VecDeque::new()), (0.0, 0.0));
+        assert!(pace(&hitch).1[0] > 100.0);
+        assert_eq!(pace(&VecDeque::new()), (0.0, [0.0; 3]));
         assert_eq!(pace(&VecDeque::from([5])).0, 0.0);
     }
 }

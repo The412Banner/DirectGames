@@ -20,10 +20,10 @@ import java.io.File
 
 /** Folders and matching files, starting at the phone's storage and its cards. */
 @Composable
-fun FilePicker(title: String, onClose: () -> Unit, folder: Boolean, accept: (File) -> Boolean, onPick: (File) -> Unit) {
+fun FilePicker(title: String, onClose: () -> Unit, folder: Boolean, accept: (File) -> Boolean, start: File? = null, onPick: (File) -> Unit) {
     val context = LocalContext.current
     val roots = remember { roots(context) }
-    var at by remember { mutableStateOf<File?>(null) }
+    var at by remember { mutableStateOf(start?.takeIf { it.isDirectory }) }
     var list by remember { mutableStateOf<List<File>>(emptyList()) }
     LaunchedEffect(at) {
         val dir = at

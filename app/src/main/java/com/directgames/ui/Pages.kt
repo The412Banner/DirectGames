@@ -16,6 +16,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.directgames.MainActivity
 import com.directgames.core.*
+import com.directgames.play.GameActivity
+import com.directgames.play.Hud
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -123,6 +125,7 @@ private fun <T> Choices(title: String, items: List<Pair<String, T>>, current: T,
 }
 
 private val limits = listOf(0, 30, 40, 60, 90, 120)
+private val syncs = listOf<Pair<String, String?>>(RECOMMENDED to null) + Sync.entries.map { it.title to it.id }
 private fun limitName(v: Int) = if (v == 0) "Off" else "$v FPS"
 
 @Composable
@@ -133,7 +136,9 @@ fun SettingsPage(activity: MainActivity) {
         key(version) {
             Line("Picture size", Settings.size ?: "$RECOMMENDED (${GameEntry.DEFAULT_SIZE})") { open = 1 }
             Line("Frame limit", limitName(Settings.limit)) { open = 2 }
-            Line("Show FPS", if (Settings.showFps) "On" else "Off") { Settings.showFps = !Settings.showFps; version++ }
+            Line("Sync", Sync.byId(Settings.sync)?.title ?: "$RECOMMENDED (${Sync.ESYNC.title})") { open = 4 }
+            Line("HUD", Hud.name(Settings.hud)) { open = 5 }
+            Line("Back up saves after playing", if (Settings.autoBackup) "On" else "Off") { Settings.autoBackup = !Settings.autoBackup; version++ }
             Line("Logs") { open = 3 }
         }
         Text("DirectGames ${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}  ·  ${Phone.current.shortName}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -141,6 +146,8 @@ fun SettingsPage(activity: MainActivity) {
     when (open) {
         1 -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, Settings.size, { open = 0 }) { Settings.size = it; version++; open = 0 }
         2 -> Choices("Frame limit", limits.map { limitName(it) to it }, Settings.limit, { open = 0 }) { Settings.limit = it; version++; open = 0 }
+        4 -> Choices("Sync", syncs, Settings.sync, { open = 0 }) { Settings.sync = it; version++; open = 0 }
+        5 -> Choices("HUD", Hud.sizes.map { Hud.name(it) to it }, Settings.hud, { open = 0 }) { Settings.hud = it; version++; open = 0 }
         3 -> Sheet("Logs", { open = 0 }) {
             val logs = remember { Logs.all(activity) }
             if (logs.isEmpty()) Text("No logs yet", Modifier.padding(12.dp), color = Color.White)
@@ -161,6 +168,10 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         type != null -> PartChooser(type, game.parts[type], RECOMMENDED, { open = "" }) { save(game.copy(parts = if (it == null) game.parts - type else game.parts + (type to it))) }
         open == "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, game.size, { open = "" }) { save(game.copy(size = it)) }
         open == "limit" -> Choices("Frame limit", listOf<Pair<String, Int?>>(RECOMMENDED to null) + limits.map { limitName(it) to it }, game.limit, { open = "" }) { save(game.copy(limit = it)) }
+        open == "sync" -> Choices("Sync", syncs, game.sync, { open = "" }) { save(game.copy(sync = it)) }
+        open == "windows" -> WindowsPartsSheet(activity, game, { open = "" }) { g -> game = g; Library.put(g) }
+        open == "installer" -> FilePicker("Run installer", { open = "" }, folder = false, accept = { it.extension.lowercase() in setOf("exe", "msi", "bat", "cmd") }, start = File(game.exe).parentFile) { f -> open = ""; onClose(); GameActivity.open(activity, game, f) }
+        open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> game = g; Library.put(g) }
         open == "name" -> TextSheet("Name", game.name, { open = "" }) { if (it.isNotBlank()) save(game.copy(name = it.trim())) else open = "" }
         open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { save(game.copy(arguments = it.trim())) }
         open == "remove" -> {
@@ -174,17 +185,14 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
             Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
             Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
             for (t in PartType.entries) Line(t.title, game.parts[t] ?: RECOMMENDED) { open = t.name }
+            Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
+            Line("Windows components", if (game.windowsParts.isEmpty()) "Wine's own" else "${game.windowsParts.size} on") { open = "windows" }
+            Line("Run installer") { open = "installer" }
+            Line("Saves") { open = "saves" }
             Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
             Line("Name", game.name) { open = "name" }
-            Line("Use recommended") { save(game.copy(size = null, limit = null, parts = emptyMap())) }
+            Line("Use recommended") { save(game.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = emptySet())) }
             Line("Find cover") { scope.launch { withContext(Dispatchers.IO) { Covers.make(game, File(game.exe)) }; Toast.makeText(activity, if (game.cover.isFile) "Cover added" else "No cover found", Toast.LENGTH_SHORT).show() } }
-            Line("Back up saves") {
-                scope.launch {
-                    val to = File(android.os.Environment.getExternalStorageDirectory(), "DirectGames/Saves/${game.name.replace(Regex("[^A-Za-z0-9 ._-]"), "")}")
-                    val ok = runCatching { withContext(Dispatchers.IO) { require(WindowsFolder.saves(game).isDirectory); WindowsFolder.saves(game).walk().filter { it.isFile && !java.nio.file.Files.isSymbolicLink(it.toPath()) }.forEach { it.copyTo(File(to, it.relativeTo(WindowsFolder.saves(game)).path), overwrite = true) } } }
-                    Toast.makeText(activity, if (ok.isSuccess) "Saved to ${to.path}" else "Nothing to back up", Toast.LENGTH_LONG).show()
-                }
-            }
             Line("Remove", warn = true) { open = "remove" }
         }
     }
@@ -195,5 +203,80 @@ private fun TextSheet(title: String, start: String, onClose: () -> Unit, onDone:
     var text by remember { mutableStateOf(start) }
     Sheet(title, onClose, bottom = { PillButton("Done", main = true) { onDone(text) } }) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(6.dp), singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onDone(text) }))
+    }
+}
+
+/** Microsoft's own parts for one game; each is downloaded when it is first switched on. */
+@Composable
+private fun WindowsPartsSheet(activity: MainActivity, start: GameEntry, onClose: () -> Unit, onChange: (GameEntry) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var game by remember { mutableStateOf(start) }
+    var busy by remember { mutableStateOf<WindowsPart?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    Sheet("Windows components", { if (busy == null) onClose() }) {
+        for (p in WindowsPart.entries) {
+            val on = p in game.windowsParts
+            Line(p.title, if (busy == p) "${(progress * 100).toInt()} %" else if (p.installed) null else "${(p.bytes + 524_288) / 1_048_576} MB".replace("0 MB", "1 MB").takeIf { p.bytes < 1_048_576 * 100L }, chosen = on) {
+                if (busy != null) return@Line
+                if (on) { game = game.copy(windowsParts = game.windowsParts - p); onChange(game) }
+                else {
+                    busy = p; progress = 0f
+                    scope.launch {
+                        val r = runCatching { withContext(Dispatchers.IO) { p.install { progress = it } } }
+                        busy = null
+                        r.onSuccess { game = game.copy(windowsParts = game.windowsParts + p); onChange(game) }
+                            .onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(t))
+
+/** All games with the date of their newest backup. */
+@Composable
+fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit) -> Unit, onChange: () -> Unit) {
+    var open by remember { mutableStateOf<GameEntry?>(null) }
+    var version by remember { mutableIntStateOf(0) }
+    Page {
+        if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
+        key(version) { for (g in games) Line(g.name, Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None") { files { open = g } } }
+    }
+    open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { Library.put(it); open = it; onChange() } }
+}
+
+/** Back up, put back, bring in. */
+@Composable
+fun SavesSheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onChange: (GameEntry) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf(Saves.list(game)) }
+    var ask by remember { mutableStateOf<Saves.Backup?>(null) }
+    var mode by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    fun run(done: String, work: () -> Any?) {
+        busy = true
+        scope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { work() } }
+            busy = false; mode = ""; ask = null
+            list = Saves.list(game)
+            Toast.makeText(activity, r.fold({ if (it == null) "Nothing to back up yet" else done }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
+        }
+    }
+    val chosen = ask
+    when {
+        busy -> Sheet(game.name, {}) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+        chosen != null -> Sheet(day(chosen.date), { ask = null }) {
+            Line("Restore") { run("Restored") { Saves.restore(game, chosen.file); Unit } }
+            Line("Delete", warn = true) { chosen.file.delete(); list = Saves.list(game); ask = null }
+        }
+        mode == "import" -> FilePicker("Import backup", { mode = "" }, folder = false, accept = { it.extension.equals("zip", true) }) { f -> run("Imported") { Saves.take(game, f) } }
+        mode == "folder" -> FilePicker("Extra save folder", { mode = "" }, folder = true, accept = { false }, start = File(game.exe).parentFile) { f -> mode = ""; onChange(game.copy(saveFolder = f.path)) }
+        else -> Sheet(game.name, onClose, bottom = { PillButton("Import") { mode = "import" }; PillButton("Back up now", main = true) { run("Backed up") { Saves.backUp(game, automatic = false) } } }) {
+            for (b in list) Line(day(b.date), if (b.automatic) "Automatic" else null) { ask = b }
+            if (list.isEmpty()) Text("No backups yet", Modifier.padding(12.dp), color = Color.White)
+            Line("Extra save folder", game.saveFolder?.let { File(it).name } ?: "None") { if (game.saveFolder == null) mode = "folder" else onChange(game.copy(saveFolder = null)) }
+        }
     }
 }
