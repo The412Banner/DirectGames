@@ -54,8 +54,8 @@ object Library {
     private fun read(o: JSONObject): GameEntry {
         val parts = o.optJSONObject("parts") ?: JSONObject()
         val exe = File(o.getString("exe"))
-        // Version 0.1 could read a name wrongly.
-        val name = o.getString("name").let { n -> if (n.any { it < ' ' }) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
+        // Versions before 0.4 could read a name wrongly.
+        val name = o.getString("name").let { n -> if (n.any { it < ' ' } || n.endsWith("ProductVersion")) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
         return GameEntry(
             o.getString("id"), name, o.getString("exe"), o.optString("arguments"), o.optLong("played"),
             o.optString("size").ifEmpty { null }, if (o.has("limit")) o.getInt("limit") else null,

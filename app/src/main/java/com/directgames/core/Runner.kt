@@ -55,11 +55,14 @@ class Runner private constructor(private val process: Process, private val env: 
             val temp = File(Paths.run, "tmp").apply { mkdirs() }
             val helpers = File(Paths.files, "helpers")
             val names = File(Paths.run, "lib").apply { mkdirs() }
-            val vulkan = File(names, "libvulkan.so.1")
-            val ours = File(Paths.libraries, "libdgvk.so")
-            if (runCatching { android.system.Os.readlink(vulkan.path) }.getOrNull() != ours.path) {
-                vulkan.delete()
-                android.system.Os.symlink(ours.path, vulkan.path)
+            // Wine finds our parts under the names it knows.
+            for ((name, part) in listOf("libvulkan.so.1" to "libdgvk.so", "libSDL2-2.0.so" to "libdgpads.so")) {
+                val link = File(names, name)
+                val ours = File(Paths.libraries, part)
+                if (runCatching { android.system.Os.readlink(link.path) }.getOrNull() != ours.path) {
+                    link.delete()
+                    android.system.Os.symlink(ours.path, link.path)
+                }
             }
             val fonts = File(helpers, "fonts.conf")
             fonts.writeText(

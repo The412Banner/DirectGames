@@ -87,7 +87,14 @@ object Components {
             done += e.getLong("bytes")
             progress(done.toFloat() / total)
         }
-        for (wine in list(PartType.WINE)) makeRunnable(wine.dir)
+        // Parts an earlier version brought under another name.
+        val names = all.mapNotNull { it.optString("name").ifEmpty { null } }
+        list().filter { it.ours && it.name !in names }.forEach { it.dir.deleteRecursively() }
+        for (wine in list(PartType.WINE)) {
+            // A Wine the user added gets our newest display part too.
+            if (wine.ours) ScreenSizes.apply(File(wine.dir, "lib/wine/aarch64-unix/win32u.so")) else runCatching { addDisplayPart(wine.dir) }
+            makeRunnable(wine.dir)
+        }
         installed.writeText(text)
     }
 
@@ -210,9 +217,14 @@ object Components {
         val win32u = File(unix, "win32u.so")
         if (!win32u.isFile) throw Archive.Bad("This Wine isn't supported yet")
         val parts = File(Paths.files, "winedirect").listFiles().orEmpty()
-        val match = parts.firstOrNull { sha256(win32u) in File(it, "wine.txt").readText() } ?: throw Archive.Bad("This Wine isn't supported yet")
+        // Which of our display parts fits is noted, because win32u.so changes below.
+        val note = File(root, "display.txt")
+        val known = note.takeIf { it.isFile }?.readText()
+        val match = parts.firstOrNull { if (known != null) it.name == known else sha256(win32u) in File(it, "wine.txt").readText() } ?: throw Archive.Bad("This Wine isn't supported yet")
         for (sub in listOf("aarch64-unix", "aarch64-windows", "i386-windows"))
             File(match, sub).listFiles().orEmpty().forEach { it.copyTo(File(root, "lib/wine/$sub/${it.name}"), overwrite = true) }
+        ScreenSizes.apply(win32u)
+        note.writeText(match.name)
     }
 
     fun sha256(f: File): String {

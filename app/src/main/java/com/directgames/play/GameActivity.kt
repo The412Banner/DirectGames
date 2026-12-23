@@ -190,6 +190,12 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    /** The system bars come back first; otherwise Android leaves its buttons where they were sideways. */
+    override fun finish() {
+        window.insetsController?.show(WindowInsets.Type.systemBars())
+        super.finish()
+    }
+
     override fun onDestroy() {
         ui.removeCallbacks(tick)
         pads?.close()

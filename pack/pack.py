@@ -68,7 +68,7 @@ tree(wine, w, wine_files)
 for sub in ("aarch64-unix", "aarch64-windows", "i386-windows"):
     tree(direct / sub, w / "lib/wine" / sub)
 subprocess.run(["llvm-strip", w / "bin/wineserver"], check=True)
-add(w, "wine", type="WINE", name="Proton 11.0-19.1")
+add(w, "wine", type="WINE", name="DroidDeck-Proton 11-19.1")
 
 # our display part on its own, for Wine packages the user imports
 d = stage / "winedirect/11.0-19.1"

@@ -1,0 +1,11 @@
+[package]
+name = "dgpads"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libc.workspace = true

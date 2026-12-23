@@ -128,12 +128,13 @@ class ExeInfo private constructor(val is64: Boolean, val product: String?, val i
             var at = -1
             for (i in 0..data.size - want.size step 2) if (want.indices.all { data[i + it] == want[it] }) { at = i; break }
             if (at < 0) return null
-            // The length of the text stands two numbers before the name; many programs leave it empty.
-            if (at >= 6 && data[at - 4].toInt() == 0 && data[at - 3].toInt() == 0) return null
+            // The entry's whole length stands three numbers before its name. Many programs leave the
+            // text empty; what follows then is already the next entry.
+            val limit = if (at >= 6) minOf(data.size, at - 6 + (data[at - 6].toInt() and 0xff) + ((data[at - 5].toInt() and 0xff) shl 8)) else data.size
             at += want.size
-            while (at + 1 < data.size && data[at].toInt() == 0 && data[at + 1].toInt() == 0) at += 2
+            while (at + 1 < limit && data[at].toInt() == 0 && data[at + 1].toInt() == 0) at += 2
             var end = at
-            while (end + 1 < data.size && (data[end].toInt() != 0 || data[end + 1].toInt() != 0)) end += 2
+            while (end + 1 < limit && (data[end].toInt() != 0 || data[end + 1].toInt() != 0)) end += 2
             return String(data, at, end - at, Charsets.UTF_16LE).trim().ifEmpty { null }
         }
     }

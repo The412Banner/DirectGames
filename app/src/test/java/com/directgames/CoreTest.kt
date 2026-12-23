@@ -99,7 +99,8 @@ class CoreTest {
         assertEquals("Showdown", ExeInfo.versionText(data, "ProductName"))
         assertNull(ExeInfo.versionText(data, "Nothing"))
         // Streets of Rage Remake: an empty product name followed by the next entry.
-        val empty = "${head(0)}ProductName\u0000\u00004\u0010\u0001ProductVersion\u0000".toByteArray(Charsets.UTF_16LE)
+        // Its entry says 36 bytes in all, 2 letters of text, and both are nothing.
+        val empty = "\u0024\u0002\u0001ProductName\u0000\u0000\u0000\u00004\u0010\u0001ProductVersion\u0000".toByteArray(Charsets.UTF_16LE)
         assertNull(ExeInfo.versionText(empty, "ProductName"))
     }
 
@@ -210,5 +211,15 @@ class CoreTest {
         val other = File(temp.root, "Games/Insane 2/Insane2.exe").also { it.parentFile!!.mkdirs(); it.writeText("x") }
         File(other.parentFile, "steam_appid.txt").writeText("480")
         assertEquals(GameNames.Known(null, listOf("Insane 2")), GameNames.known(other, "Insane2"))
+    }
+
+    @Test fun `small screen sizes find their place in wine`() {
+        val f = temp.newFile("win32u.so").apply { writeBytes(ByteArray(64) { 9 } + ScreenSizes.before + ByteArray(20)) }
+        assertTrue(ScreenSizes.apply(f))
+        assertArrayEquals(ScreenSizes.after, f.readBytes().copyOfRange(64, 64 + ScreenSizes.after.size))
+        assertTrue(ScreenSizes.apply(f))
+        f.writeBytes(ByteArray(500))
+        assertFalse(ScreenSizes.apply(f))
+        assertEquals(500, f.length())
     }
 }

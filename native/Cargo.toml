@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["dgdriver", "dglink", "dgprobe", "dgscreen", "dgvk"]
+members = ["dgdriver", "dglink", "dgpads", "dgprobe", "dgscreen", "dgvk"]
 
 [workspace.package]
 version = "0.1.0"

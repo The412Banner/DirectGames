@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         visits.intValue++
+        // Back from a sideways game: have Android place its buttons anew.
+        window.decorView.postDelayed({ window.attributes = window.attributes; window.decorView.requestApplyInsets() }, 300)
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
