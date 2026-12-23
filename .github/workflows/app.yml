@@ -2,7 +2,7 @@ name: app
 on:
   push:
     branches: [main]
-    paths: ['app/**', 'native/**', 'pack/**', '*.gradle.kts', 'gradle*', '.github/workflows/app.yml']
+    paths: ['app/**', 'native/**', '*.gradle.kts', 'gradle*', '.github/workflows/app.yml']
   workflow_dispatch:
 
 concurrency:

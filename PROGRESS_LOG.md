@@ -1,5 +1,14 @@
 # Progress log
 
+## 2026-12-23 1:10 PM EST — First full version written (main), builds running
+- winedirect (our Wine display part, C): Wine keeps its own desktop, we only report windows, pictures, pointer and the game's place. Windows are found, stacked and activated by Wine itself, so there is no window manager. Built on Actions (winedirect.yml) against proton-wine da03271e with `make dlls/winedirect.drv/all` only.
+- dgvk (Rust): is Wine's libvulkan.so.1. Uses VK_EXT_headless_surface with the window number in `flags`; swapchain images are Android display buffers; fences go both ways as sync files. No thread of its own.
+- dgscreen (Rust): one thread; one display layer per game window, one for ordinary windows (with holes where games show), one for the pointer.
+- App: Compose, library/components/settings, add by folder or .exe, download and import, Pads (XInput through a shared file page), touch, mouse, keyboard.
+- Parts in the app: pack/pack.py puts Wine, helpers, DXVK 2.4.1 and Sarek, VKD3D 3.2, FEX 2612, Turnip AIO into assets/base (about 90 MB). Done on the device, then the APK from Actions is completed and signed with the test key locally: no public upload needed.
+- A game's Windows folder is made from a template whose copies of Wine's files are turned into links.
+- Next: get both builds green, pack, sign, stage in Download, ask before installing, first start on the Odin.
+
 ## 2026-12-23 — Phase 0 started (main)
 - Design approved by the owner at 12:37 PM EST. Plan: docs/superpowers/plans/2026-12-23-phase0-risk-checks.md
 - **Task 1 PASS (Odin 3, plain process, ordinary user):** phone driver and Banners-Turnip AIO both open directly (driver module symbol HMI, no libadrenotools, no loader) and paint a display buffer. Phone driver has no VK_EXT_map_memory_placed and no external_memory_host (32-bit games will need help there); Turnip has map_memory_placed.
