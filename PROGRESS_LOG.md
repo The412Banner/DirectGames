@@ -1,9 +1,10 @@
 # Progress log
 
-## 2026-12-23 4:48 PM EST — OpenGL games (branch feat/opengl, v0.7.0, building; NOT installed)
+## 2026-12-23 4:48 PM EST — OpenGL games (branch feat/opengl, v0.7.0 298ff03b, app run 51446040889 green, WipeCheck SAFE, staged sha a01bdb28, NOT installed)
 - `wine/opengl`: Mesa d8cfbe82 with Zink only (OpenGL on Vulkan) and our own EGL platform (`platform_direct.c`), where a window is a number and a size. A 135-line patch teaches Zink our kind of window. It presents through our Vulkan part like DirectX does, so without a copy. 13.7 MB installed. Workflow opengl.yml.
 - `winedirect.drv/opengl.c`: the few lines Wine needs for it; everything else is Wine's own EGL code (WINE_USE_EGL=1).
 - Proof without a display (Odin): OpenGL 4.6 compatibility in 64-bit and 32-bit programs, resized window, vsync on and off; Balatro's title screen right on our Turnip AND on Qualcomm's own driver with textures unpacked (the Mali way). NOT tested in the app, NOT on a Mali phone. A phone driver without nullDescriptor (VK_EXT_robustness2) cannot run Zink.
+- DirectX 1-7 comes with it: Wine draws those games through OpenGL. The AIO test's OpenGL, DirectX 8 and DirectX 7 cubes looked at, all right.
 - The stand-in for the app gives buffers back after 16 ms, so about 310 frames a second is its limit, not OpenGL's.
 - Correction: the "mouse arrow left on the picture" seen in the DiRT comparison was the game's own marker for a car behind. No bug.
 
