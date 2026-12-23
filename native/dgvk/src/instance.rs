@@ -167,6 +167,8 @@ pub unsafe extern "system" fn device_extensions(gpu: vk::PhysicalDevice, layer: 
         Ok(mut list) => {
             list.retain(|x| !x.extension_name_as_c_str().is_ok_and(window_extension));
             list.push(property(c"VK_KHR_swapchain", 70));
+            // Our screen buffers can be seen in their plain and their sRGB form (swapchain.rs).
+            list.push(property(c"VK_KHR_swapchain_mutable_format", 1));
             if places(&i, gpu) {
                 for n in memory::OURS { if !list.iter().any(|x| x.extension_name_as_c_str() == Ok(n)) { list.push(property(n, 1)); } }
             }

@@ -649,7 +649,7 @@ impl Engine {
             (s.fps, s.slow_ms) = pace(&c.made);
             s.shown = pace(&c.times).0;
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
-            if c.live { s.api = c.api; }
+            s.api = c.api;
         }
         if s.games == 0 && (self.windows.shown || self.chains.is_empty()) {
             // No 3D picture: the game paints its window. Nothing painted for a second is 0.

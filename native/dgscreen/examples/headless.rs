@@ -1,5 +1,5 @@
 //! Stands in for the app without a display: takes windows and frames, prints what it sees.
-//! headless SOCKET WIDTH HEIGHT SECONDS [click]. DG_OPTIONS=vsync,graph sends the live choices halfway.
+//! headless SOCKET WIDTH HEIGHT SECONDS [click]. DG_OPTIONS=vsync,graph,second sends the live choices then.
 
 use dgscreen::engine::{self, Event};
 use dglink::{kind, Message};
@@ -13,9 +13,8 @@ fn main() {
     for s in 0..seconds {
         std::thread::sleep(Duration::from_secs(1));
         let t = e.stats.lock().unwrap().clone();
-        if s == seconds / 2 {
-            if let Some(o) = std::env::var("DG_OPTIONS").ok().and_then(|t| t.split_once(',').and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?]))) { e.post(Event::Options(o)); }
-        }
+        let o: Vec<i32> = std::env::var("DG_OPTIONS").map(|t| t.split(',').filter_map(|v| v.parse().ok()).collect()).unwrap_or_default();
+        if o.len() == 3 && s as i32 == o[2] { e.post(Event::Options([o[0], o[1]])); }
         println!("{s:3} processes {} games {} frames +{} size {}x{} relative {} shaders {}/{} api {}", t.processes, t.games, t.frames - last, t.width, t.height, t.relative, t.building, t.built, t.api);
         last = t.frames;
         if a.get(5).is_some() && s % 3 == 2 {
