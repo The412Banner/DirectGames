@@ -1,9 +1,11 @@
 # Progress log
 
-## 2026-12-23 6:43 PM EST — v0.7.3 (branch feat/opengl, building): DiRT Showdown quit at its start
+## 2026-12-23 6:43 PM EST — v0.7.3 (e8a422c1, run 51466573609 green, WipeCheck SAFE, staged sha e114060c, NOT installed): DiRT Showdown quit at its start
 - Owner on v0.7.2: DiRT goes straight back to the library. Reproduced without a display as soon as a controller is there.
 - Cause: a Wine bug, not ours and not new in 0.7. For 32-bit games `wow64_NtUserGetRawInputDeviceList` writes as many entries as the game says it has room for, not as many as there are; DiRT gives bytes there, so its stack is overwritten and it jumps to address 0. It asks only when DirectInput shows a controller, which ours do since v0.4.0. The benchmark's start option skips that part of the game, so the comparison ran.
 - Fix from newer Wine (one line), built with our display part as wow64win.dll. Games link to Wine's copy, so all get it.
+- Proof without a display: DiRT with a controller stays up (before: gone after a few seconds, every time), esync and ntsync, pictures looked at. The same bug is in the Proton 11.0-19.1 layer Bannerlator and DroidDeck use.
+- Owner's wish: the loading screen has one plain bar from empty to full, no numbers (`play/Loading.kt`): time to the first picture, then shaders built, both against the last start.
 
 ## 2026-12-23 5:17 PM EST — v0.7.2 (a363a79a, run 51451341812 green, staged sha 5c2461c9, NOT installed): controller in Balatro, in-game menu with tabs and live choices
 - Owner on v0.7.1: Balatro runs, but no controller, and the start screen says "LÖVE". Wishes: OpenGL frame graph and vsync switch, shown by themselves for OpenGL games, in the game's side menu, with tabs, as much as possible live.
