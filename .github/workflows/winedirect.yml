@@ -29,12 +29,9 @@ jobs:
           submodules: recursive
       - name: Packages
         run: |
-          # The mirror runners pick by default is sometimes very slow.
-          [ -f /etc/apt/apt-mirrors.txt ] && echo "http://azure.archive.ubuntu.com/ubuntu/" | sudo tee /etc/apt/apt-mirrors.txt
-          sudo dpkg --add-architecture i386
+          # Only what the runner lacks; the 32-bit package archive is slow and not needed.
           sudo apt-get update -q
-          sudo apt-get install -yq flex bison gettext autoconf automake libtool pkg-config ccache gcc-multilib g++-multilib \
-            libwayland-bin libfreetype6-dev libfreetype6-dev:i386 libpng-dev zlib1g-dev
+          sudo apt-get install -yq --no-install-recommends flex bison ccache gcc-multilib libwayland-bin
       - name: Cache the Windows compiler
         id: mingw
         uses: actions/cache@v4
@@ -62,6 +59,7 @@ jobs:
       - name: Wine build tools
         working-directory: wine
         run: |
+          sed -i 's|--without-wayland|--without-wayland --without-freetype|' build-scripts/build-step0.sh
           CC="ccache gcc" bash build-scripts/build-step0.sh
       - name: Configure
         working-directory: wine
