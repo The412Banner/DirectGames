@@ -10,8 +10,22 @@ import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
 class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File) {
-    /** Waits for the game to end. */
-    fun waitFor(): Int = process.waitFor()
+    fun isAlive() = process.isAlive
+
+    /** Whether a program that is not one of Wine's own helpers is running. */
+    fun gameRuns(): Boolean = processes(env.getValue("WINEPREFIX")).any { pid ->
+        val name = runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
+        name.endsWith(".exe") && name !in helpers
+    }
+
+    /** What the log says about a start that failed, in plain words. */
+    fun reason(): String {
+        val text = runCatching { log.readText() }.getOrDefault("")
+        Regex("""import_dll Library (\S+) \(which is needed by""").find(text)?.let { return "The game needs ${it.groupValues[1]}, which is missing" }
+        if ("does not answer" in text) return "The screen did not answer"
+        if ("driver refuses" in text) return "The graphics driver refused to start"
+        return "The game ended before it showed a picture"
+    }
 
     /** Ends the game and everything it started. */
     fun stop() {
@@ -50,7 +64,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("FONTCONFIG_PATH", helpers.path)
                 put("WINEPREFIX", prefix.path)
                 put("WINEDEBUG", "fixme-all,err+all,-ntoskrnl")
-                put("WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;" + WindowsFolder.pads.joinToString(",") { it.removeSuffix(".dll") } + "=n,b;winemenubuilder.exe,mscoree,mshtml=")
+                put("WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;" + WindowsFolder.pads.joinToString(",") { it.removeSuffix(".dll") } + "=n,b;winemenubuilder.exe,tabtip.exe,mscoree,mshtml=")
                 put("WINEESYNC", "1")
                 put("HODLL", "libwow64fex.dll")
                 put("DG_SOCKET", SOCKET)
@@ -121,15 +135,16 @@ class Runner private constructor(private val process: Process, private val env: 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("\"([^\"]*)\"|(\\S+)").findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
 
-        /** Ends every process of ours that still works in [prefix]. */
-        fun killLeftovers(prefix: String) {
+        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe")
+
+        /** Every process of ours that works in [prefix]. */
+        private fun processes(prefix: String): List<Int> {
             val mark = "WINEPREFIX=$prefix"
-            for (p in File("/proc").listFiles().orEmpty()) {
-                val pid = p.name.toIntOrNull() ?: continue
-                if (pid == android.os.Process.myPid()) continue
-                val env = runCatching { File(p, "environ").readText() }.getOrNull() ?: continue
-                if (env.split('\u0000').any { it == mark }) android.os.Process.killProcess(pid)
+            return File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.filter { pid ->
+                pid != android.os.Process.myPid() && runCatching { File("/proc/$pid/environ").readText() }.getOrNull()?.split('\u0000')?.contains(mark) == true
             }
         }
+
+        fun killLeftovers(prefix: String) = processes(prefix).forEach { android.os.Process.killProcess(it) }
     }
 }

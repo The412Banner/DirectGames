@@ -96,12 +96,19 @@ class GameActivity : ComponentActivity() {
             runner = r
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
-            val code = r.waitFor()
+            // Wine's desktop stays open when the game is gone, so the game itself is watched.
+            var quiet = 0
+            while (r.isAlive() && quiet < 5) {
+                Thread.sleep(1000)
+                val s = Screen.stats()
+                val early = System.currentTimeMillis() - began < 8_000
+                quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
+            }
             val shown = Screen.stats().frames > 0
+            val why = r.reason()
             r.stop()
             ui.post {
-                if (ending || shown || code == 0 && System.currentTimeMillis() - began > 20_000) finish()
-                else { problem = "The game ended before it showed a picture"; loading = false }
+                if (ending || shown) finish() else { problem = why; loading = false }
             }
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)

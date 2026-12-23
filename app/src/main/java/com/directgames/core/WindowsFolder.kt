@@ -95,6 +95,8 @@ object WindowsFolder {
                 val at = File(d, name)
                 if (from.isFile) link(at, from) else at.delete()
             }
+            // Helper files many games expect to find; a game's own copy beside its .exe still comes first.
+            for (f in File(Paths.files, "extras/$folder").listFiles().orEmpty()) File(d, f.name).let { if (!it.isFile || Files.isSymbolicLink(it.toPath())) link(it, f) }
             for (name in pads) File(Paths.files, "pads/$folder/xinput.dll").takeIf { it.isFile }?.let { link(File(d, name), it) }
         }
         linkTranslator(dir, wine, translator)
@@ -123,6 +125,8 @@ object WindowsFolder {
 
     private fun drives(dir: File) {
         val devices = File(dir, "dosdevices").apply { mkdirs() }
+        // Wine's own guess for the drives points into other apps' folders.
+        devices.listFiles().orEmpty().forEach { it.delete() }
         fun drive(letter: String, to: String) { val f = File(devices, "$letter:"); f.delete(); Os.symlink(to, f.path) }
         drive("c", "../drive_c")
         drive("z", "/")

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Makes the parts that go into the app (app/src/main/assets/base).
 
-pack.py WORK WINE HELPERS WINEDIRECT PADS OUT
+pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS OUT
   WORK        folder for downloads (kept, so a second run is quick)
   WINE        unpacked Proton 11.0-19.1 arm64ec layer
   HELPERS     folder with the libraries named in wine/helpers.txt
   WINEDIRECT  output of the winedirect build
   PADS        folder with system32/xinput.dll and syswow64/xinput.dll
+  EXTRAS      folder with system32 and syswow64 files games often need (OpenAL Soft)
 """
 import hashlib, json, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-work, wine, helpers, direct, pads, out = map(Path, sys.argv[1:7])
+if len(sys.argv) != 8:
+    sys.exit(__doc__)
+work, wine, helpers, direct, pads, extras, out = map(Path, sys.argv[1:8])
 SKIP = {"winewayland", "winex11", "winegstreamer", "winealsa", "winepulse", "winebth"}
 
 
@@ -87,6 +90,7 @@ for line in (here.parent / "wine/helpers.txt").read_text().splitlines():
         last = name
 add(h, "helpers", dir="helpers")
 add(pads, "pads", dir="pads")
+add(extras, "extras", dir="extras")
 
 for i, part in enumerate(json.loads((here / "parts.json").read_text())):
     file = work / part["url"].rsplit("/", 1)[1]
