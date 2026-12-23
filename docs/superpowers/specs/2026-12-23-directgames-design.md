@@ -158,7 +158,13 @@ Three places only: **Games**, **Components**, **Settings**.
     +---------------------+
 
 - First start: one screen, "Set up for this phone", with the size and one button.
-- Add a game: pick the .exe. Name and picture are filled in from it.
+- **Add game** has two choices: *Games folder* or *Game .exe*. A folder is searched for games, installer
+  and helper programs are left out, and the found games are shown with a tick each before they are
+  added. Name and picture are filled in; both can be changed.
+- **Library in the style of Steam's Big Picture:** large cover pictures, the picture of the chosen
+  game softly behind the page, the chosen cover slightly larger with a glow, last played first, and
+  a big Play button. Our own look, no Steam artwork or logos. Movement stays light so it is smooth
+  on slow phones, and it is off when Android's animations are off.
 - Tap to play. Long press or X for Options: picture size, frame limit, driver, Wine, DXVK, log.
   Each starts on "Recommended".
 - Short labels, no explanation lines under settings.
