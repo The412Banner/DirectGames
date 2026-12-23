@@ -13,6 +13,7 @@ env:
   # The Wine this build belongs to: Proton 11.0-19.1 (layer v21).
   WINE_REPO: The412Banner/proton-wine
   WINE_COMMIT: da03271eb127ff3c913205f02e71da8b3895cbd0
+  WINE_LAYER: https://github.com/The412Banner/winlator-contents/releases/download/bionic-layers-20261222-v21/DroidDeck-proton-11.0-19.1-arm64ec.wcp
 
 jobs:
   build:
@@ -82,23 +83,29 @@ jobs:
         working-directory: wine
         run: |
           export PATH="$HOME/mingw/bin:$PATH"
-          make -j$(nproc) dlls/winedirect.drv/all include/all 2>&1 | tee build.log | grep -vE '^(ccache|clang|tools/|\./tools|\.\/wine-tools|/)' | tail -60
-          test "${PIPESTATUS[0]}" = 0
-          find dlls/winedirect.drv -type f -name 'winedirect.*' | xargs ls -l
-      - name: Collect
+          D=dlls/winedirect.drv
+          grep -oE "^$D/[a-z0-9_]+-windows/winedirect\.drv" Makefile | sort -u | tee targets
+          make -j$(nproc) $D/link.o $D/main.o $D/pointer.o $D/window.o $(cat targets) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
+          grep -E 'winedirect.*warning' -A3 build.log || true
+      - name: Link with the finished Wine
         working-directory: wine
         run: |
+          # Exactly the files this part will run beside.
+          mkdir layer && curl -fsSL "$WINE_LAYER" | tar xJ -C layer lib/wine/aarch64-unix/ntdll.so lib/wine/aarch64-unix/win32u.so 2>/dev/null || curl -fsSL "$WINE_LAYER" | zstd -dc | tar x -C layer lib/wine/aarch64-unix/ntdll.so lib/wine/aarch64-unix/win32u.so
+          N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
           O=$GITHUB_WORKSPACE/out; mkdir -p $O/aarch64-windows $O/i386-windows $O/aarch64-unix
-          cp dlls/winedirect.drv/arm64ec-windows/winedirect.drv $O/aarch64-windows/ 2>/dev/null || cp dlls/winedirect.drv/aarch64-windows/winedirect.drv $O/aarch64-windows/
-          cp dlls/winedirect.drv/i386-windows/winedirect.drv $O/i386-windows/
-          cp dlls/winedirect.drv/winedirect.so $O/aarch64-unix/
-          $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $O/aarch64-unix/winedirect.so
+          U=layer/lib/wine/aarch64-unix; D=dlls/winedirect.drv
+          $N/aarch64-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -s \
+            -o $O/aarch64-unix/winedirect.so $D/link.o $D/main.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so
+          $N/llvm-readelf -d $O/aarch64-unix/winedirect.so | grep NEEDED
+          for f in $(cat targets); do case $f in *i386*) cp $f $O/i386-windows/;; *) cp $f $O/aarch64-windows/;; esac; done
           file $O/*/*; ls -l $O/*
+          sha256sum $U/win32u.so
           tar cJf $GITHUB_WORKSPACE/wine-headers.txz include
       - uses: actions/upload-artifact@v4
         with: { name: winedirect-11.0-19.1, path: out }
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' || github.run_number < 6
+        if: github.event_name == 'workflow_dispatch' || github.run_number < 20
         with: { name: wine-headers, path: wine-headers.txz, retention-days: 14 }
       - uses: actions/upload-artifact@v4
         if: failure()
