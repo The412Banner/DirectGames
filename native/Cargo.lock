@@ -17,11 +17,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "dglink"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "dgprobe"
 version = "0.1.0"
 dependencies = [
  "ash",
  "dgdriver",
+ "libc",
+]
+
+[[package]]
+name = "dgvk"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "dgdriver",
+ "dglink",
  "libc",
 ]
 

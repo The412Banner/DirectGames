@@ -1,0 +1,307 @@
+//! A game's screen buffers. Each image is an Android display buffer the app also holds, so a frame
+//! goes to the display without being copied: we send "show buffer N" with a fence, and get the
+//! buffer back with a fence once the display has moved on.
+
+use crate::{instance::{self, Device}, log, surface};
+use ash::vk::{self, Handle};
+use dglink::{kind, Message, RecvError};
+use std::collections::VecDeque;
+use std::ffi::c_void;
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+pub const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+    vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw() | vk::ImageUsageFlags::TRANSFER_SRC.as_raw()
+        | vk::ImageUsageFlags::TRANSFER_DST.as_raw() | vk::ImageUsageFlags::STORAGE.as_raw() | vk::ImageUsageFlags::INPUT_ATTACHMENT.as_raw(),
+);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct BufferDesc { width: u32, height: u32, layers: u32, format: u32, usage: u64, stride: u32, rfu0: u32, rfu1: u64 }
+
+#[link(name = "nativewindow")]
+extern "C" {
+    fn AHardwareBuffer_allocate(desc: *const BufferDesc, out: *mut *mut c_void) -> i32;
+    fn AHardwareBuffer_release(buffer: *mut c_void);
+    fn AHardwareBuffer_sendHandleToUnixSocket(buffer: *const c_void, socket: i32) -> i32;
+}
+
+const GPU_READ: u64 = 1 << 8;
+const GPU_DRAW: u64 = 1 << 9;
+const DISPLAY: u64 = 1 << 11;
+
+/// Android's number for a Vulkan format, or None when the display cannot take it.
+fn buffer_format(f: vk::Format) -> Option<u32> {
+    Some(match f {
+        vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => 1,
+        vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB => 5,
+        vk::Format::R16G16B16A16_SFLOAT => 0x16,
+        vk::Format::A2B10G10R10_UNORM_PACK32 => 0x2b,
+        _ => return None,
+    })
+}
+
+fn allocate(width: u32, height: u32, format: u32) -> Option<*mut c_void> {
+    let desc = BufferDesc { width, height, layers: 1, format, usage: GPU_READ | GPU_DRAW | DISPLAY, stride: 0, rfu0: 0, rfu1: 0 };
+    let mut b = std::ptr::null_mut();
+    // SAFETY: valid description and place for the result.
+    (unsafe { AHardwareBuffer_allocate(&desc, &mut b) } == 0 && !b.is_null()).then_some(b)
+}
+
+/// The formats this phone can make display buffers for.
+pub fn formats() -> &'static [vk::Format] {
+    static LIST: OnceLock<Vec<vk::Format>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        [vk::Format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_SRGB, vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB,
+         vk::Format::A2B10G10R10_UNORM_PACK32, vk::Format::R16G16B16A16_SFLOAT]
+            .into_iter()
+            .filter(|&f| match buffer_format(f).and_then(|n| allocate(64, 64, n)) {
+                // SAFETY: the buffer was just made and is used nowhere else.
+                Some(b) => { unsafe { AHardwareBuffer_release(b) }; true }
+                None => { log!("no display buffers in {f:?}"); false }
+            })
+            .collect()
+    })
+}
+
+struct Image {
+    buffer: *mut c_void,
+    image: vk::Image,
+    memory: vk::DeviceMemory,
+    /// Signalled when the frame in this image is drawn; turned into a fence for the display.
+    drawn: vk::Semaphore,
+}
+
+struct State {
+    /// Buffers the game may draw into, longest free first, with the fence that ends their display.
+    free: VecDeque<(u32, Option<OwnedFd>)>,
+    last_drawn: Vec<Option<OwnedFd>>,
+    closed: bool,
+}
+
+struct Swapchain {
+    device: Arc<Device>,
+    link: OwnedFd,
+    images: Vec<Image>,
+    every_frame: bool,
+    state: Mutex<State>,
+}
+
+// SAFETY: the raw buffer pointers are only touched on creation and destruction.
+unsafe impl Send for Swapchain {}
+unsafe impl Sync for Swapchain {}
+
+unsafe fn get<'a>(s: vk::SwapchainKHR) -> &'a Swapchain {
+    &*(s.as_raw() as *const Swapchain)
+}
+
+impl Drop for Swapchain {
+    fn drop(&mut self) {
+        // The game says it is done, but our own "frame drawn" work may still be running.
+        for f in self.state.get_mut().unwrap().last_drawn.drain(..).flatten() { dglink::wait_readable(f.as_raw_fd(), 1000); }
+        for i in self.images.drain(..) {
+            // SAFETY: made by this device, no longer in use.
+            unsafe {
+                self.device.raw.destroy_semaphore(i.drawn, None);
+                self.device.raw.destroy_image(i.image, None);
+                self.device.raw.free_memory(i.memory, None);
+                AHardwareBuffer_release(i.buffer);
+            }
+        }
+    }
+}
+
+unsafe fn make_image(d: &Device, info: &vk::SwapchainCreateInfoKHR) -> Result<Image, vk::Result> {
+    let (w, h) = (info.image_extent.width, info.image_extent.height);
+    let number = buffer_format(info.image_format).ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
+    let buffer = allocate(w, h, number).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+    let mut made = Image { buffer, image: vk::Image::null(), memory: vk::DeviceMemory::null(), drawn: vk::Semaphore::null() };
+    let result = (|| {
+        let mut p = vk::AndroidHardwareBufferPropertiesANDROID::default();
+        d.buffers.get_android_hardware_buffer_properties(buffer as *const _, &mut p)?;
+        let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::ANDROID_HARDWARE_BUFFER_ANDROID);
+        // A game may look at the same image in its plain and its sRGB form.
+        let views: &[vk::Format] = match info.image_format {
+            vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB => &[vk::Format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_SRGB],
+            vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => &[vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB],
+            _ => &[],
+        };
+        let mut list = vk::ImageFormatListCreateInfo::default().view_formats(views);
+        let mut create = vk::ImageCreateInfo::default().image_type(vk::ImageType::TYPE_2D).format(info.image_format)
+            .extent(vk::Extent3D { width: w, height: h, depth: 1 }).mip_levels(1).array_layers(1).samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL).usage(info.image_usage).sharing_mode(info.image_sharing_mode);
+        create.queue_family_index_count = info.queue_family_index_count;
+        create.p_queue_family_indices = info.p_queue_family_indices;
+        create = create.push_next(&mut external);
+        if !views.is_empty() && info.flags.contains(vk::SwapchainCreateFlagsKHR::MUTABLE_FORMAT) {
+            create = create.flags(vk::ImageCreateFlags::MUTABLE_FORMAT).push_next(&mut list);
+        }
+        made.image = d.raw.create_image(&create, None)?;
+        let mut import = vk::ImportAndroidHardwareBufferInfoANDROID::default().buffer(buffer as *mut _);
+        let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(made.image);
+        let allocate = vk::MemoryAllocateInfo::default().allocation_size(p.allocation_size).memory_type_index(p.memory_type_bits.trailing_zeros())
+            .push_next(&mut import).push_next(&mut dedicated);
+        made.memory = d.raw.allocate_memory(&allocate, None)?;
+        d.raw.bind_image_memory(made.image, made.memory, 0)?;
+        let mut export = vk::ExportSemaphoreCreateInfo::default().handle_types(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        made.drawn = d.raw.create_semaphore(&vk::SemaphoreCreateInfo::default().push_next(&mut export), None)?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => Ok(made),
+        Err(e) => {
+            d.raw.destroy_image(made.image, None);
+            d.raw.free_memory(made.memory, None);
+            AHardwareBuffer_release(buffer);
+            Err(e)
+        }
+    }
+}
+
+pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::SwapchainCreateInfoKHR, _: *const vk::AllocationCallbacks, out: *mut vk::SwapchainKHR) -> vk::Result {
+    let info = &*info;
+    let Some(device) = instance::device(device) else { return vk::Result::ERROR_INITIALIZATION_FAILED };
+    let window = surface::get(info.surface).window;
+    let name = std::env::var("DG_SOCKET").unwrap_or_default();
+    let link = match dglink::connect(&name) {
+        Ok(l) => l,
+        Err(e) => { log!("the app does not answer: {e}"); return vk::Result::ERROR_SURFACE_LOST_KHR; }
+    };
+    let count = info.min_image_count.clamp(3, 8);
+    let mut chain = Swapchain {
+        device,
+        link,
+        images: Vec::new(),
+        every_frame: matches!(info.present_mode, vk::PresentModeKHR::FIFO | vk::PresentModeKHR::FIFO_RELAXED),
+        state: Mutex::new(State { free: (0..count).map(|i| (i, None)).collect(), last_drawn: (0..count).map(|_| None).collect(), closed: false }),
+    };
+    for _ in 0..count {
+        match make_image(&chain.device, info) {
+            Ok(i) => chain.images.push(i),
+            Err(e) => {
+                log!("no screen buffer {}x{} {:?}: {e:?}", info.image_extent.width, info.image_extent.height, info.image_format);
+                return e;
+            }
+        }
+    }
+    let s = chain.link.as_raw_fd();
+    let mut sent = dglink::send(s, &Message::new(kind::HELLO, &[dglink::VERSION, dglink::ROLE_FRAMES, libc::getpid(), window as i32]), None)
+        .and_then(|_| dglink::send(s, &Message::new(kind::SWAPCHAIN, &[info.image_extent.width as i32, info.image_extent.height as i32, count as i32]), None));
+    for (n, i) in chain.images.iter().enumerate() {
+        sent = sent.and_then(|_| dglink::send(s, &Message::new(kind::BUFFER, &[n as i32]), None)).and_then(|_| {
+            match AHardwareBuffer_sendHandleToUnixSocket(i.buffer, s) { 0 => Ok(()), e => Err(std::io::Error::from_raw_os_error(-e)) }
+        });
+    }
+    if let Err(e) = sent {
+        log!("buffers not handed over: {e}");
+        return vk::Result::ERROR_SURFACE_LOST_KHR;
+    }
+    log!("window {window:#x}: {count} screen buffers {}x{} {:?} {:?}", info.image_extent.width, info.image_extent.height, info.image_format, info.present_mode);
+    *out = vk::SwapchainKHR::from_raw(Box::into_raw(Box::new(chain)) as u64);
+    vk::Result::SUCCESS
+}
+
+pub unsafe extern "system" fn destroy(_: vk::Device, s: vk::SwapchainKHR, _: *const vk::AllocationCallbacks) {
+    if !s.is_null() { drop(Box::from_raw(s.as_raw() as *mut Swapchain)); }
+}
+
+pub unsafe extern "system" fn images(_: vk::Device, s: vk::SwapchainKHR, count: *mut u32, out: *mut vk::Image) -> vk::Result {
+    let list: Vec<vk::Image> = get(s).images.iter().map(|i| i.image).collect();
+    crate::fill(&list, count, out)
+}
+
+impl Swapchain {
+    /// Takes the longest free buffer, waiting up to `timeout` for the app to hand one back.
+    fn take(&self, timeout: u64) -> Result<(u32, Option<OwnedFd>), vk::Result> {
+        let end = Instant::now().checked_add(Duration::from_nanos(timeout));
+        let s = self.link.as_raw_fd();
+        let mut state = self.state.lock().unwrap();
+        loop {
+            while !state.closed {
+                match dglink::recv(s, false) {
+                    Ok((m, fence)) if m.kind == kind::RELEASED && (m.v[0] as usize) < self.images.len() => state.free.push_back((m.v[0] as u32, fence)),
+                    Ok((m, _)) => log!("unexpected message {}", m.kind),
+                    Err(RecvError::Empty) => break,
+                    Err(_) => state.closed = true,
+                }
+            }
+            if state.closed { return Err(vk::Result::ERROR_SURFACE_LOST_KHR); }
+            if let Some(x) = state.free.pop_front() { return Ok(x); }
+            if timeout == 0 { return Err(vk::Result::NOT_READY); }
+            let left = end.map_or(Duration::from_secs(1), |e| e.saturating_duration_since(Instant::now()));
+            if left.is_zero() { return Err(vk::Result::TIMEOUT); }
+            dglink::wait_readable(s, (left.as_millis() as i32).clamp(1, 1000));
+        }
+    }
+}
+
+unsafe fn acquire_into(s: vk::SwapchainKHR, timeout: u64, semaphore: vk::Semaphore, fence: vk::Fence, index: *mut u32) -> vk::Result {
+    let chain = get(s);
+    let (n, ready) = match chain.take(timeout) { Ok(x) => x, Err(e) => return e };
+    let d = &chain.device;
+    // -1 stands for a fence that has already ended.
+    let mut copy = -1;
+    if !fence.is_null() && !semaphore.is_null() {
+        if let Some(r) = &ready { copy = libc::dup(r.as_raw_fd()); }
+    }
+    let first = ready.map_or(-1, IntoRawFd::into_raw_fd);
+    let mut result = Ok(());
+    if !semaphore.is_null() {
+        result = d.semaphore_fd.import_semaphore_fd(&vk::ImportSemaphoreFdInfoKHR::default().semaphore(semaphore)
+            .flags(vk::SemaphoreImportFlags::TEMPORARY).handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD).fd(first));
+    }
+    if !fence.is_null() && result.is_ok() {
+        result = d.fence_fd.import_fence_fd(&vk::ImportFenceFdInfoKHR::default().fence(fence)
+            .flags(vk::FenceImportFlags::TEMPORARY).handle_type(vk::ExternalFenceHandleTypeFlags::SYNC_FD)
+            .fd(if semaphore.is_null() { first } else { copy }));
+    }
+    if let Err(e) = result {
+        log!("the driver does not take the display's fence: {e:?}");
+        chain.state.lock().unwrap().free.push_front((n, None));
+        return e;
+    }
+    *index = n;
+    vk::Result::SUCCESS
+}
+
+pub unsafe extern "system" fn acquire(_: vk::Device, s: vk::SwapchainKHR, timeout: u64, semaphore: vk::Semaphore, fence: vk::Fence, index: *mut u32) -> vk::Result {
+    acquire_into(s, timeout, semaphore, fence, index)
+}
+
+pub unsafe extern "system" fn acquire2(_: vk::Device, info: *const vk::AcquireNextImageInfoKHR, index: *mut u32) -> vk::Result {
+    let i = &*info;
+    acquire_into(i.swapchain, i.timeout, i.semaphore, i.fence, index)
+}
+
+pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::PresentInfoKHR) -> vk::Result {
+    let info = &*info;
+    let n = info.swapchain_count as usize;
+    let chains = std::slice::from_raw_parts(info.p_swapchains, n);
+    let indices = std::slice::from_raw_parts(info.p_image_indices, n);
+    let waits: &[vk::Semaphore] = if info.wait_semaphore_count == 0 { &[] } else { std::slice::from_raw_parts(info.p_wait_semaphores, info.wait_semaphore_count as usize) };
+    let stages = vec![vk::PipelineStageFlags::ALL_COMMANDS; waits.len()];
+    let drawn: Vec<vk::Semaphore> = chains.iter().zip(indices).map(|(&s, &i)| get(s).images[i as usize].drawn).collect();
+    let d = &get(chains[0]).device;
+    let submit = vk::SubmitInfo::default().wait_semaphores(waits).wait_dst_stage_mask(&stages).signal_semaphores(&drawn);
+    if let Err(e) = d.raw.queue_submit(queue, &[submit], vk::Fence::null()) { return e; }
+
+    let mut all = vk::Result::SUCCESS;
+    for (k, (&s, &i)) in chains.iter().zip(indices).enumerate() {
+        let chain = get(s);
+        let get_fd = vk::SemaphoreGetFdInfoKHR::default().semaphore(drawn[k]).handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+        let result = match d.semaphore_fd.get_semaphore_fd(&get_fd) {
+            Ok(fd) => {
+                let fence = (fd >= 0).then(|| OwnedFd::from_raw_fd(fd));
+                let m = Message::new(kind::PRESENT, &[i as i32, chain.every_frame as i32]);
+                let sent = dglink::send(chain.link.as_raw_fd(), &m, fence.as_ref().map(AsRawFd::as_raw_fd));
+                chain.state.lock().unwrap().last_drawn[i as usize] = fence;
+                if sent.is_ok() { vk::Result::SUCCESS } else { vk::Result::ERROR_SURFACE_LOST_KHR }
+            }
+            Err(e) => e,
+        };
+        if !info.p_results.is_null() { info.p_results.add(k).write(result); }
+        if result != vk::Result::SUCCESS { all = result; }
+    }
+    all
+}

@@ -1,0 +1,110 @@
+//! The Vulkan library a game's Wine process loads (as `libvulkan.so.1`). It opens the real driver,
+//! passes everything on to it, and answers the window part itself: a game's screen buffers are
+//! Android display buffers that go to the app over one socket.
+
+mod instance;
+mod surface;
+mod swapchain;
+
+use ash::vk;
+use std::ffi::{c_char, CStr};
+use std::sync::OnceLock;
+
+macro_rules! log {
+    ($($t:tt)*) => { eprintln!("dgvk: {}", format_args!($($t)*)) };
+}
+pub(crate) use log;
+
+/// The real driver: the file in DG_DRIVER, or the phone's own.
+pub(crate) fn driver() -> Option<&'static dgdriver::Driver> {
+    static DRIVER: OnceLock<Option<dgdriver::Driver>> = OnceLock::new();
+    DRIVER.get_or_init(|| {
+        let phone = || match dgdriver::open(&dgdriver::Source::Phone) {
+            Ok(d) => Some(d),
+            Err(e) => { log!("{e}"); None }
+        };
+        let d = match std::env::var("DG_DRIVER") {
+            Ok(p) if !p.is_empty() => match dgdriver::open(&dgdriver::Source::File(p.into())) {
+                Ok(d) => Some(d),
+                Err(e) => { log!("{e}; using the phone's driver"); phone() }
+            },
+            _ => phone(),
+        };
+        if let Some(d) = &d { log!("{}", d.how); }
+        d
+    }).as_ref()
+}
+
+type Function = unsafe extern "system" fn();
+
+fn ours(name: &CStr) -> Option<Function> {
+    macro_rules! table {
+        ($($n:literal => $f:path as $t:ty,)*) => {
+            match name.to_bytes() {
+                // SAFETY: Vulkan hands out every function as this one pointer type.
+                $($n => Some(unsafe { std::mem::transmute::<$t, Function>($f) }),)*
+                _ => None,
+            }
+        };
+    }
+    table! {
+        b"vkGetInstanceProcAddr" => vkGetInstanceProcAddr as vk::PFN_vkGetInstanceProcAddr,
+        b"vkGetDeviceProcAddr" => vkGetDeviceProcAddr as vk::PFN_vkGetDeviceProcAddr,
+        b"vkCreateInstance" => instance::create_instance as vk::PFN_vkCreateInstance,
+        b"vkDestroyInstance" => instance::destroy_instance as vk::PFN_vkDestroyInstance,
+        b"vkEnumerateInstanceExtensionProperties" => instance::instance_extensions as vk::PFN_vkEnumerateInstanceExtensionProperties,
+        b"vkEnumerateInstanceLayerProperties" => instance::instance_layers as vk::PFN_vkEnumerateInstanceLayerProperties,
+        b"vkEnumerateInstanceVersion" => instance::instance_version as vk::PFN_vkEnumerateInstanceVersion,
+        b"vkEnumerateDeviceExtensionProperties" => instance::device_extensions as vk::PFN_vkEnumerateDeviceExtensionProperties,
+        b"vkCreateDevice" => instance::create_device as vk::PFN_vkCreateDevice,
+        b"vkDestroyDevice" => instance::destroy_device as vk::PFN_vkDestroyDevice,
+        b"vkCreateHeadlessSurfaceEXT" => surface::create as vk::PFN_vkCreateHeadlessSurfaceEXT,
+        b"vkDestroySurfaceKHR" => surface::destroy as vk::PFN_vkDestroySurfaceKHR,
+        b"vkGetPhysicalDeviceSurfaceSupportKHR" => surface::support as vk::PFN_vkGetPhysicalDeviceSurfaceSupportKHR,
+        b"vkGetPhysicalDeviceSurfaceCapabilitiesKHR" => surface::capabilities as vk::PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR,
+        b"vkGetPhysicalDeviceSurfaceCapabilities2KHR" => surface::capabilities2 as vk::PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR,
+        b"vkGetPhysicalDeviceSurfaceFormatsKHR" => surface::formats as vk::PFN_vkGetPhysicalDeviceSurfaceFormatsKHR,
+        b"vkGetPhysicalDeviceSurfaceFormats2KHR" => surface::formats2 as vk::PFN_vkGetPhysicalDeviceSurfaceFormats2KHR,
+        b"vkGetPhysicalDeviceSurfacePresentModesKHR" => surface::present_modes as vk::PFN_vkGetPhysicalDeviceSurfacePresentModesKHR,
+        b"vkGetPhysicalDevicePresentRectanglesKHR" => surface::rectangles as vk::PFN_vkGetPhysicalDevicePresentRectanglesKHR,
+        b"vkGetDeviceGroupPresentCapabilitiesKHR" => surface::group_capabilities as vk::PFN_vkGetDeviceGroupPresentCapabilitiesKHR,
+        b"vkGetDeviceGroupSurfacePresentModesKHR" => surface::group_modes as vk::PFN_vkGetDeviceGroupSurfacePresentModesKHR,
+        b"vkCreateSwapchainKHR" => swapchain::create as vk::PFN_vkCreateSwapchainKHR,
+        b"vkDestroySwapchainKHR" => swapchain::destroy as vk::PFN_vkDestroySwapchainKHR,
+        b"vkGetSwapchainImagesKHR" => swapchain::images as vk::PFN_vkGetSwapchainImagesKHR,
+        b"vkAcquireNextImageKHR" => swapchain::acquire as vk::PFN_vkAcquireNextImageKHR,
+        b"vkAcquireNextImage2KHR" => swapchain::acquire2 as vk::PFN_vkAcquireNextImage2KHR,
+        b"vkQueuePresentKHR" => swapchain::present as vk::PFN_vkQueuePresentKHR,
+    }
+}
+
+/// # Safety
+/// Called by Vulkan users with the arguments the specification requires.
+#[no_mangle]
+pub unsafe extern "system" fn vkGetInstanceProcAddr(instance: vk::Instance, name: *const c_char) -> vk::PFN_vkVoidFunction {
+    if name.is_null() { return None; }
+    if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
+    (driver()?.gipa)(instance, name)
+}
+
+/// # Safety
+/// Called by Vulkan users with the arguments the specification requires.
+#[no_mangle]
+pub unsafe extern "system" fn vkGetDeviceProcAddr(device: vk::Device, name: *const c_char) -> vk::PFN_vkVoidFunction {
+    if name.is_null() { return None; }
+    if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
+    let d = instance::device(device)?;
+    (d.instance.raw.fp_v1_0().get_device_proc_addr)(device, name)
+}
+
+/// The usual Vulkan "ask for the count, then for the items" answer.
+pub(crate) unsafe fn fill<T: Clone>(items: &[T], count: *mut u32, out: *mut T) -> vk::Result {
+    if out.is_null() {
+        *count = items.len() as u32;
+        return vk::Result::SUCCESS;
+    }
+    let n = (*count as usize).min(items.len());
+    for (i, item) in items[..n].iter().enumerate() { out.add(i).write(item.clone()); }
+    *count = n as u32;
+    if n < items.len() { vk::Result::INCOMPLETE } else { vk::Result::SUCCESS }
+}

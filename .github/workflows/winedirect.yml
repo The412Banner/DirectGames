@@ -29,7 +29,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq flex bison autoconf ccache
+          sudo apt-get install -yq flex bison autoconf ccache gcc-multilib g++-multilib
       - name: Cache the Windows compiler
         id: mingw
         uses: actions/cache@v4
