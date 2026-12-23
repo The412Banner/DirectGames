@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 5:17 PM EST — v0.7.2 (branch feat/opengl, building): controller in Balatro, in-game menu with tabs and live choices
+## 2026-12-23 5:17 PM EST — v0.7.2 (a363a79a, run 51451341812 green, staged sha 5c2461c9, NOT installed): controller in Balatro, in-game menu with tabs and live choices
 - Owner on v0.7.1: Balatro runs, but no controller, and the start screen says "LÖVE". Wishes: OpenGL frame graph and vsync switch, shown by themselves for OpenGL games, in the game's side menu, with tabs, as much as possible live.
 - Controller: Balatro reads it through SDL 2.28, whose raw input way finds the pad but gets no buttons (reproduced with a small program of ours on Balatro's own engine; a plain SDL program does get them, why is open). SDL_JOYSTICK_RAWINPUT=0 leads SDL to XInput, our direct way: Balatro's intro skips and its menu marks buttons.
 - Live, through a new message on the frame link (OPTIONS): vsync (game's choice / on / off) for every graphics interface, OpenGL's own frame graph (patch in Mesa: it asks our Vulkan part each frame). All screen buffer sets are now five; with vsync at most three frames are under way, as before.
