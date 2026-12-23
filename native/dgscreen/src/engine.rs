@@ -106,6 +106,7 @@ struct Overlay {
     /// of games that draw without 3D.
     painted: bool,
     made: VecDeque<u64>,
+    count: i64,
 }
 
 struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool }
@@ -148,7 +149,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
         Engine {
             listener, events, me, hz, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
-            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new() },
+            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
             clip: false, limit: None, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
         }.run()
@@ -564,6 +565,7 @@ impl Engine {
         o.free[n].0 = false;
         (o.last, o.waiting, o.shown) = (Some(n), true, true);
         if std::mem::take(&mut o.painted) {
+            o.count += 1;
             o.made.push_back(1 + self.started.elapsed().as_nanos() as u64);
             if o.made.len() > 10_000 { o.made.pop_front(); }
         }
@@ -617,7 +619,7 @@ impl Engine {
             let still = o.made.back().map_or(true, |&t| self.started.elapsed().as_nanos() as u64 > t + 1_000_000_000);
             (s.fps, s.slow_ms) = if still { (0.0, [0.0; 3]) } else { pace(&o.made) };
             s.shown = s.fps;
-            (s.width, s.height) = (self.desktop.w, self.desktop.h);
+            (s.frames, s.width, s.height) = (o.count as _, self.desktop.w, self.desktop.h);
         }
     }
 }
