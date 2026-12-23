@@ -585,7 +585,7 @@ impl Engine {
         s.games = self.chains.values().filter(|c| c.live).count() as i32;
         s.windows = self.windows.shown;
         s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
-        if let Some(c) = self.chains.values().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) {
+        if let Some(c) = self.chains.values().max_by_key(|c| (c.live, c.times.back().copied(), c.frames)) {
             (s.fps, s.slow_ms) = pace(&c.times);
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
         }
