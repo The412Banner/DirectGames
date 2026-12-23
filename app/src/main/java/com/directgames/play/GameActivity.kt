@@ -180,11 +180,13 @@ class GameActivity : ComponentActivity() {
         return busy
     }
 
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+
     /** Everything chosen in the menu counts at once and stays with the game. */
     private fun keep(how: (GameEntry) -> GameEntry) {
         val now = game?.let(how) ?: return
         game = now
-        thread { Library.change(now.id, how) }
+        writer.execute { Library.change(now.id, how) }
     }
 
     fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()); keep { it.copy(limit = fps) } }
@@ -236,6 +238,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(tick)
+        writer.shutdown()
         pads?.close()
         ending = true
         runner?.let { r -> thread { r.stop() } }

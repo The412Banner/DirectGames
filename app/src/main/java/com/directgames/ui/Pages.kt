@@ -148,7 +148,7 @@ private val syncs = listOf<Pair<String, String?>>(RECOMMENDED to null) + Sync.en
 private fun limitName(v: Int) = if (v == 0) "Off" else "$v FPS"
 
 private val arts = listOf("3D" to "3d", "Flat" to "flat", "Off" to "off")
-private fun onOff(v: Boolean) = if (v) "On" else "Off"
+fun onOff(v: Boolean) = if (v) "On" else "Off"
 
 @Composable
 fun SettingsPage(activity: MainActivity) {
