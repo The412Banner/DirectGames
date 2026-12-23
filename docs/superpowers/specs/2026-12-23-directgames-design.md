@@ -63,16 +63,21 @@ DisplayX has no licence: ideas only, no code from it.
 - Lines frames up with the display's own refresh times and reports the real time a frame appeared.
 - Normal windows (launchers, message boxes, menus) are drawn by the CPU into shared memory and go on
   a second layer. The mouse pointer has its own small layer.
-- If the display refuses a buffer, one plain GPU copy is the fallback. It is shown in the log.
+- If a buffer cannot be made or opened in a form the display takes, one plain GPU copy is the
+  fallback, and the log says so. Android does not tell an app when it combines layers on the GPU by
+  itself, so "no copy" is proven from outside (`dumpsys SurfaceFlinger`), not from our own log.
 
 ### 2. winedirect: Wine display part (C, built against Wine)
 - A Wine graphics driver chosen through Wine's normal registry setting.
-- Phase 1 covers: one full-screen game window, plain extra windows, one display with its modes,
-  mouse (absolute and relative, capture and clipping), pointer image, keyboard.
-- Later: text entry with the phone keyboard, copy and paste, several windows with correct order.
+- Phase 1: one full-screen game window and one display with its modes. Other windows are only drawn
+  plainly on top, so an error message can be read.
+- Phase 3: mouse (absolute and relative, capture and clipping), pointer image, hardware keyboard,
+  extra windows in the right order.
+- Phase 5: text entry with the phone keyboard, copy and paste.
 - The source lives in this repo and is copied over a Wine source tree when Wine is built.
-  It is tied to Wine's internal driver version (110 for GDI, 47 for Vulkan in our 19.1 build), so one
-  build is needed per Wine family. First: our 11.0-19.1 ARM64EC.
+  It is tied to Wine's internals, and the version numbers Wine checks (110 for GDI, 47 for Vulkan in
+  our 19.1 build) do not catch every difference. So each winedirect build belongs to exact Wine
+  builds, listed by the checksum of their own display files. First: our 11.0-19.1 ARM64EC.
 
 ### 3. dgvk: Vulkan piece (Rust, in the game process)
 - Takes the place of `libvulkan.so.1`, which Wine opens by name, so there is no separate loader and
@@ -80,6 +85,9 @@ DisplayX has no licence: ideas only, no code from it.
 - Loads the real driver underneath: a downloaded Adreno or Mali driver, or the phone's own.
 - Implements the window surface and swapchain itself (FIFO, mailbox, immediate). Everything else goes
   straight to the real driver.
+- 32-bit games need graphics memory at addresses below 4 GB. Mesa drivers can do that; some phone
+  makers' drivers cannot. dgvk then supplies the low memory and copies to and from it. Phase 0 checks
+  which test phones need it. It is built in phase 4.
 - Buffer rule: on Adreno and with a phone maker's own driver, use the display's native layout. With
   Mesa's Mali driver, use a plain layout, because the compressed one gave a scrambled picture (found
   and fixed in Bannerlator on 2026-12-22, one tester).
@@ -88,12 +96,17 @@ DisplayX has no licence: ideas only, no code from it.
 - Starts Wine directly from the app's own folder. No PRoot, no Linux image.
 - Wine needs only about 13 MB of helper libraries (fonts and encryption), not Bannerlator's 1,067 MB
   image: its own parts need just Android's libc.
+- Every game gets its own Windows folder, made from a small ready-made pack. Wine's files are linked
+  into it, not copied. One broken game cannot harm another, and each can use a different Wine.
+- Saves live in that folder. Removing a game asks before deleting its saves, and Options has "Back up
+  saves" to the phone's own storage, because Android wipes the app's files on uninstall.
 - One log file per run, stops every process it started, and says in plain words why a start failed.
 - The app targets Android API 28 so that it may run programs from its own folder, as Bannerlator
   does. It cannot go on Google Play.
 
 ### 5. Input and sound (phase 3)
-- Controllers: our own XInput and DirectInput parts reading a shared page the app fills.
+- Controllers: XInput and DirectInput parts written fresh here, reading a shared page the app fills.
+  XInput first. Bannerlator's versions are a reference only.
 - Sound: our existing DirectAudio driver. It is already our own separate project, straight to Android.
 
 ### 6. Setup that picks for the user
@@ -115,7 +128,13 @@ DisplayX has no licence: ideas only, no code from it.
 - Files are checked before use: safe paths only, right kind, right processor. A bad file changes
   nothing.
 - **Imported Wine needs our display part.** The app adds the matching build of winedirect to it. If
-  we have none for that Wine family it says "This Wine isn't supported yet" and does not offer it.
+  we have none for that exact Wine it says "This Wine isn't supported yet" and does not offer it.
+- "Recommended" always points to our own trimmed Wine. Community Wine packages carry parts we do not
+  use, so they are larger.
+- **Extras some games need** (Visual C++, older DirectX helper files, .NET) are small downloads. The
+  app offers them when a game asks for a missing file. Wine's built-in versions are tried first.
+- Our own files are hosted in the existing public places (Nightlies and winlator-contents), since the
+  app cannot download from a private repo. The Wine-side source is published beside them.
 - Every component can be removed, and one bad choice can be undone with "Use recommended".
 
 ## The app
@@ -149,7 +168,7 @@ Three places only: **Games**, **Components**, **Settings**.
   main button always stays visible. Checked at 320 dp wide, 320 dp high and 200 % text.
 - Touch targets at least 48 dp. Controller focus is always visible, and every page and dialog can be
   closed both by touch and with B.
-- In game: back opens a small sheet with Resume, Keyboard, Frame limit, Quit.
+- In game: back opens a small sheet with Resume, Frame limit, Quit. Keyboard is added in phase 5.
 
 ## Order of work
 
@@ -164,7 +183,7 @@ Each phase ends with a check on the device and a go or stop from the owner.
 3. **Usable:** the app screens above, download and import, sound, controller, more games.
 4. **Mali:** the picture test and then a game, with volunteer testers. The picture test goes to them
    at the end of phase 1, so a Mali problem shows early.
-5. **OpenGL games**, copy and paste, phone keyboard, more Wine families.
+5. **OpenGL games**, copy and paste, phone keyboard, more Wine versions.
 
 ## How we compare (phase 2)
 
@@ -172,12 +191,17 @@ Same device, same Wine, DXVK, translator, driver, resolution and settings, fan f
 three runs each in alternating order, against Bannerlator on Wayland and on X11.
 
 - Average and 1 % low frames per second, and evenness of frame times from the real display times.
-- Delay from input to picture, with our own small test program that changes colour on a click.
-- Memory and processor time of everything that is not the game.
-- Size of download and installed files, and time from tap to first picture.
+- Delay from input to picture: our own small test program changes colour on a click. The click is sent
+  by the test, and the end time is the display's own time for the first changed frame. 200 clicks.
+  This leaves out the touch screen itself, which is the same for both.
+- Memory and processor time of the parts that do the same job in both: Wine, server, screen code.
+- Time from tap to first picture.
+- Download and installed size are noted here but only judged after phase 3, when both have the same
+  features.
 
-**Go** if frame rate is within 2 % or better, delay and smoothness are no worse with at least one
-clearly better, and memory and size are lower. Otherwise the owner decides whether to stop.
+**Go** if the average frame rate is no more than 2 % lower, nothing else is worse, and at least one of
+these is clearly better: typical delay lower by 4 ms or 20 %, slowest 1 % of frames 10 % quicker, or
+memory of the shared-job parts 25 % lower. Otherwise the owner decides whether to stop.
 No large frame rate gain is expected: Bannerlator can already show frames without a copy.
 
 ## Measured sizes behind the 200 MB goal (2026-12-23)
@@ -188,12 +212,14 @@ No large frame rate gain is expected: Bannerlator can already show frames withou
 | Helper libraries | 4 MB |
 
 Not measured yet: the app itself, driver, DXVK, VKD3D, translator. Trimmed Wine has not been run yet.
+The goal covers one game's usual parts, not the extras above.
 
 ## Rules for the code
 
 - New code only. Bannerlator is a reference for facts, not a source to copy from.
 - Other people's code only where its licence allows it, with notice and credit. Wine-side code is
-  LGPL-2.1-or-later like Wine; the app is GPL-3.0.
+  LGPL-2.1-or-later like Wine. The licence of the app itself is the owner's decision before any
+  public release; until then the repo stays private and test builds go straight to testers.
 - A new setting needs a reason a normal user would understand.
 - Each part can be tested alone: dgscreen with a fake game, dgvk with a triangle, winedirect with a
   small Windows program.
@@ -204,12 +230,18 @@ Not measured yet: the app itself, driver, DXVK, VKD3D, translator. Trimmed Wine 
 
 | Risk | What we do |
 |---|---|
-| Wine's display part has many small duties; menus and dialogs may look wrong | Phase 1 needs one full-screen window only. Add duties game by game |
+| Wine's display part has many small duties; menus and dialogs may look wrong | Phase 1 needs one full-screen window only. The rest is added in phases 3 and 5 |
 | A driver will not load from a plain process | First check in phase 0. Fallback: libadrenotools (BSD-2), as Bannerlator uses |
 | Phone makers' Mali drivers lack what DXVK needs | Older DXVK per chip, or Mesa's Mali driver. Some chips may stay unsupported |
 | All our own devices are Adreno | Testers from phase 1 on |
 | The test key is public: anyone can sign an "update", some virus scanners flag it, and Google's 2027 sideloading rules may block it | Owner's choice for a test app. Decide again before any public release |
-| Wine changes its internal driver version | One small build per Wine family, version checked at start |
+| Wine changes its internals | One small winedirect build per exact Wine build, matched by checksum |
+
+## Calls made while writing this up
+
+A Windows folder per game; the trimmed Wine as default; hosting on the existing public repos;
+controllers written fresh; DirectAudio kept; the pass marks in phase 2; Android 11 as the oldest
+version. All can be changed by the owner.
 
 ## Left to the builder
 
