@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 4:17 PM EST — v0.6.0: phones without our driver (Mali), shaders kept and prepared, variables (building)
+## 2026-12-23 4:17 PM EST — v0.6.0 (71134411, run 51439596914 green, WipeCheck SAFE, staged sha a9108f0c, NOT installed): phones without our driver (Mali), shaders kept and prepared, variables
 - Owner confirmed v0.5.0: Ninja Gaiden (videos, controller), Streets of Rage (size, controller, FPS), Android's buttons.
 - 32-bit games on phone makers' drivers: `native/dgvk/src/memory.rs`. Wine needs memory below 4 GB, which such drivers cannot give (reproduced on the Odin with Qualcomm's driver). We answer VK_EXT_map_memory_placed ourselves; memory comes as an Android buffer whose file we map in the right place. Which way works is found out at the start by a real copy on the graphics chip.
 - PC textures (BC1-7) on chips that cannot read them: `textures.rs` unpacks them on the way in. Forced with DG_TEXTURES=1 for tests.
