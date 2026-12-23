@@ -1,11 +1,11 @@
 //! Instance and device creation: hides the driver's own window extensions and adds what our screen
 //! buffers need.
 
-use crate::{driver, fill, log};
+use crate::{driver, fill, log, memory};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct Instance {
     pub raw: ash::Instance,
@@ -17,6 +17,27 @@ pub struct Device {
     pub buffers: ash::android::external_memory_android_hardware_buffer::Device,
     pub semaphore_fd: ash::khr::external_semaphore_fd::Device,
     pub fence_fd: ash::khr::external_fence_fd::Device,
+    pub memory_fd: ash::khr::external_memory_fd::Device,
+    /// The kinds of memory this driver has.
+    kinds: Vec<vk::MemoryPropertyFlags>,
+    /// Set when we map memory for a 32-bit game, see memory.rs.
+    pub placed: Option<memory::Way>,
+}
+
+impl Device {
+    pub fn kind(&self, kind: u32) -> vk::MemoryPropertyFlags { self.kinds.get(kind as usize).copied().unwrap_or_default() }
+
+    /// Whether the processor can use memory of this kind.
+    pub fn visible(&self, kind: u32) -> bool { self.kind(kind).contains(vk::MemoryPropertyFlags::HOST_VISIBLE) }
+}
+
+/// Whether we have to place memory ourselves because the driver cannot.
+pub fn places(i: &Instance, gpu: vk::PhysicalDevice) -> bool {
+    static PLACES: OnceLock<bool> = OnceLock::new();
+    *PLACES.get_or_init(|| unsafe {
+        let have = i.raw.enumerate_device_extension_properties(gpu).unwrap_or_default();
+        !have.iter().any(|x| x.extension_name_as_c_str() == Ok(memory::OURS[0]))
+    })
 }
 
 static INSTANCES: Mutex<Vec<Arc<Instance>>> = Mutex::new(Vec::new());
@@ -26,7 +47,7 @@ pub fn device(d: vk::Device) -> Option<Arc<Device>> {
     DEVICES.lock().unwrap().as_ref()?.get(&d.as_raw()).cloned()
 }
 
-fn latest() -> Option<Arc<Instance>> {
+pub fn latest() -> Option<Arc<Instance>> {
     INSTANCES.lock().unwrap().last().cloned()
 }
 
@@ -122,6 +143,9 @@ pub unsafe extern "system" fn device_extensions(gpu: vk::PhysicalDevice, layer: 
         Ok(mut list) => {
             list.retain(|x| !x.extension_name_as_c_str().is_ok_and(window_extension));
             list.push(property(c"VK_KHR_swapchain", 70));
+            if places(&i, gpu) {
+                for n in memory::OURS { if !list.iter().any(|x| x.extension_name_as_c_str() == Ok(n)) { list.push(property(n, 1)); } }
+            }
             fill(&list, count, out)
         }
         Err(r) => r,
@@ -137,21 +161,37 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         if list.contains(&n) { continue; }
         if have.iter().any(|x| x.extension_name_as_c_str() == Ok(n)) { list.push(n); } else { log!("driver has no {n:?}"); }
     }
-    let pointers: Vec<*const c_char> = list.iter().map(|n| n.as_ptr()).collect();
     let mut copy = *info;
+    let mut placed = false;
+    if places(&instance, gpu) {
+        placed = memory::take_feature(&mut copy);
+        list.retain(|n| !memory::OURS.contains(n));
+        const FILE: &CStr = c"VK_KHR_external_memory_fd";
+        if placed && !list.contains(&FILE) && have.iter().any(|x| x.extension_name_as_c_str() == Ok(FILE)) { list.push(FILE); }
+    }
+    let pointers: Vec<*const c_char> = list.iter().map(|n| n.as_ptr()).collect();
     copy.pp_enabled_extension_names = pointers.as_ptr();
     copy.enabled_extension_count = pointers.len() as u32;
     let raw = match instance.raw.create_device(gpu, &copy, None) {
         Ok(d) => d,
         Err(r) => { log!("driver refuses a device: {r:?}"); return r; }
     };
-    let d = Arc::new(Device {
+    let all = instance.raw.get_physical_device_memory_properties(gpu);
+    let mut d = Device {
         buffers: ash::android::external_memory_android_hardware_buffer::Device::new(&instance.raw, &raw),
         semaphore_fd: ash::khr::external_semaphore_fd::Device::new(&instance.raw, &raw),
         fence_fd: ash::khr::external_fence_fd::Device::new(&instance.raw, &raw),
+        memory_fd: ash::khr::external_memory_fd::Device::new(&instance.raw, &raw),
+        kinds: all.memory_types_as_slice().iter().map(|t| t.property_flags).collect(),
+        placed: None,
         instance,
         raw,
-    });
+    };
+    if placed {
+        d.placed = memory::choose(&d);
+        match d.placed { Some(w) => log!("memory for a 32-bit game by {w:?}"), None => log!("this driver has no way to give memory to a 32-bit game") }
+    }
+    let d = Arc::new(d);
     *out = d.raw.handle();
     DEVICES.lock().unwrap().get_or_insert_with(HashMap::new).insert(d.raw.handle().as_raw(), d);
     vk::Result::SUCCESS

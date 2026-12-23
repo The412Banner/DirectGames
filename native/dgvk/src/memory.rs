@@ -1,0 +1,341 @@
+//! Graphics memory where a 32-bit game can reach it.
+//!
+//! Such a game sees only addresses below 4 GB, and phone makers' drivers map their memory far above.
+//! Newer drivers can be told where to map (VK_EXT_map_memory_placed); for the others we do it here:
+//! memory the game will touch is made so that Android has a file for it, and we map that file at the
+//! wanted place ourselves. Only 32-bit games switch this on; all others use the driver directly.
+
+use crate::instance::{self, Device};
+use crate::log;
+use ash::vk::{self, Handle};
+use std::collections::HashMap;
+use std::ffi::{c_void, CStr};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::sync::Mutex;
+
+/// How a driver lets us have the file behind its memory.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Way {
+    /// The driver hands out the file of its own memory.
+    Export,
+    /// Android makes the memory and the driver takes it in.
+    Buffer,
+}
+
+struct Block { size: usize, at: Option<usize>, buffer: Option<Buffer> }
+
+static BLOCKS: Mutex<Option<HashMap<u64, Block>>> = Mutex::new(None);
+
+fn blocks<T>(f: impl FnOnce(&mut HashMap<u64, Block>) -> T) -> T {
+    f(BLOCKS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
+}
+
+pub fn page() -> usize { (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).max(4096) as usize }
+fn whole_pages(size: usize) -> usize { size.next_multiple_of(page()) }
+
+// ---- memory Android makes
+
+#[repr(C)]
+struct BufferDesc { width: u32, height: u32, layers: u32, format: u32, usage: u64, stride: u32, rfu0: u32, rfu1: u64 }
+
+#[link(name = "nativewindow")]
+extern "C" {
+    fn AHardwareBuffer_allocate(desc: *const BufferDesc, out: *mut *mut c_void) -> i32;
+    fn AHardwareBuffer_release(buffer: *mut c_void);
+}
+
+const BLOB: u32 = 0x21;
+/// Read and written by the processor often, used by the graphics chip as plain data.
+const DATA: u64 = 3 | 3 << 4 | 1 << 24;
+
+struct Buffer(*mut c_void);
+unsafe impl Send for Buffer {}
+impl Drop for Buffer { fn drop(&mut self) { unsafe { AHardwareBuffer_release(self.0) } } }
+
+impl Buffer {
+    fn new(size: u64) -> Option<Buffer> {
+        let desc = BufferDesc { width: size.try_into().ok()?, height: 1, layers: 1, format: BLOB, usage: DATA, stride: 0, rfu0: 0, rfu1: 0 };
+        let mut b = std::ptr::null_mut();
+        (unsafe { AHardwareBuffer_allocate(&desc, &mut b) } == 0 && !b.is_null()).then_some(Buffer(b))
+    }
+
+    /// The file behind the buffer: the first of its files that is large enough.
+    fn file(&self, size: usize) -> Option<OwnedFd> {
+        type GetHandle = unsafe extern "C" fn(*const c_void) -> *const i32;
+        unsafe {
+            let f = libc::dlsym(libc::RTLD_DEFAULT, c"AHardwareBuffer_getNativeHandle".as_ptr());
+            if f.is_null() { return None; }
+            // Version, number of files, number of numbers, then the files.
+            let h = std::mem::transmute::<*mut c_void, GetHandle>(f)(self.0);
+            if h.is_null() { return None; }
+            let files = std::slice::from_raw_parts(h.add(3), (*h.add(1)).clamp(0, 64) as usize);
+            let fd = files.iter().copied().find(|&fd| libc::lseek(fd, 0, libc::SEEK_END) >= size as i64).or(files.first().copied())?;
+            let own = libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0);
+            (own >= 0).then(|| OwnedFd::from_raw_fd(own))
+        }
+    }
+}
+
+// ---- making memory
+
+/// The entry of a list of Vulkan structures with the given type.
+unsafe fn find<T>(mut next: *const c_void, kind: vk::StructureType) -> Option<&'static T> {
+    while !next.is_null() {
+        let s = next as *const vk::BaseInStructure;
+        if (*s).s_type == kind { return Some(&*(next as *const T)); }
+        next = (*s).p_next as *const c_void;
+    }
+    None
+}
+
+unsafe fn make(d: &Device, way: Way, info: &vk::MemoryAllocateInfo) -> Result<(vk::DeviceMemory, Option<Buffer>), vk::Result> {
+    match way {
+        Way::Export => {
+            let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+            export.p_next = info.p_next;
+            let mut copy = *info;
+            copy.p_next = &export as *const _ as *const c_void;
+            d.raw.allocate_memory(&copy, None).map(|m| (m, None))
+        }
+        Way::Buffer => {
+            let buffer = Buffer::new(whole_pages(info.allocation_size as usize) as u64).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+            let mut p = vk::AndroidHardwareBufferPropertiesANDROID::default();
+            d.buffers.get_android_hardware_buffer_properties(buffer.0 as *const _, &mut p)?;
+            let wanted = info.memory_type_index;
+            let kind = if p.memory_type_bits & (1 << wanted) != 0 { wanted } else {
+                (0..32).find(|&i| p.memory_type_bits & (1 << i) != 0 && d.visible(i)).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?
+            };
+            let mut import = vk::ImportAndroidHardwareBufferInfoANDROID::default().buffer(buffer.0 as *mut _);
+            // Of what else was asked, only the use by address matters for such memory.
+            let mut flags = vk::MemoryAllocateFlagsInfo::default();
+            if let Some(f) = find::<vk::MemoryAllocateFlagsInfo>(info.p_next, vk::StructureType::MEMORY_ALLOCATE_FLAGS_INFO) {
+                (flags.flags, flags.device_mask) = (f.flags, f.device_mask);
+                import.p_next = &flags as *const _ as *const c_void;
+            }
+            let mut copy = vk::MemoryAllocateInfo::default().allocation_size(p.allocation_size).memory_type_index(kind);
+            copy.p_next = &import as *const _ as *const c_void;
+            d.raw.allocate_memory(&copy, None).map(|m| (m, Some(buffer)))
+        }
+    }
+}
+
+unsafe fn file(d: &Device, memory: vk::DeviceMemory, buffer: Option<&Buffer>, size: usize) -> Option<OwnedFd> {
+    match buffer {
+        Some(b) => b.file(size),
+        None => {
+            let info = vk::MemoryGetFdInfoKHR::default().memory(memory).handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+            d.memory_fd.get_memory_fd(&info).ok().filter(|&fd| fd >= 0).map(|fd| OwnedFd::from_raw_fd(fd))
+        }
+    }
+}
+
+/// Maps the memory's file at [at], or anywhere when that is None.
+unsafe fn map_file(fd: &OwnedFd, size: usize, at: Option<usize>) -> Option<usize> {
+    let p = libc::mmap(at.unwrap_or(0) as *mut c_void, whole_pages(size), libc::PROT_READ | libc::PROT_WRITE,
+        libc::MAP_SHARED | if at.is_some() { libc::MAP_FIXED } else { 0 }, fd.as_raw_fd(), 0);
+    (p != libc::MAP_FAILED).then_some(p as usize)
+}
+
+/// Tries which way works with this driver: what is written through our own mapping must be seen
+/// through the driver's, and the other way round.
+pub unsafe fn choose(d: &Device) -> Option<Way> {
+    let kind = (0..32).find(|&i| d.visible(i))?;
+    const SIZE: usize = 1 << 20;
+    'way: for way in [Way::Export, Way::Buffer] {
+        let info = vk::MemoryAllocateInfo::default().allocation_size(SIZE as u64).memory_type_index(kind);
+        let (memory, buffer) = match make(d, way, &info) { Ok(m) => m, Err(e) => { log!("memory by {way:?}: {e:?}"); continue 'way; } };
+        let ours = file(d, memory, buffer.as_ref(), SIZE).and_then(|fd| map_file(&fd, SIZE, None));
+        let mut good = false;
+        if let Some(ours) = ours {
+            if let Ok(theirs) = d.raw.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()) {
+                let (a, b) = (ours as *mut u32, theirs as *mut u32);
+                let last = SIZE / 4 - 1;
+                a.write_volatile(0x1234_5678);
+                b.add(last).write_volatile(0x8765_4321);
+                clean(ours, SIZE);
+                clean(theirs as usize, SIZE);
+                good = b.read_volatile() == 0x1234_5678 && a.add(last).read_volatile() == 0x8765_4321;
+                d.raw.unmap_memory(memory);
+            }
+            libc::munmap(ours as *mut c_void, whole_pages(SIZE));
+        }
+        d.raw.free_memory(memory, None);
+        if good { return Some(way); }
+        log!("memory by {way:?} is not shared");
+    }
+    None
+}
+
+// ---- the functions a 32-bit game's Wine calls
+
+pub unsafe extern "system" fn allocate(device: vk::Device, info: *const vk::MemoryAllocateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::DeviceMemory) -> vk::Result {
+    let (Some(d), info) = (instance::device(device), &*info) else { return vk::Result::ERROR_DEVICE_LOST };
+    use vk::StructureType as S;
+    // Memory that comes from elsewhere, or that others will ask the file of, stays as it is.
+    let foreign = [S::IMPORT_MEMORY_FD_INFO_KHR, S::IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID, S::IMPORT_MEMORY_HOST_POINTER_INFO_EXT]
+        .iter().any(|&k| find::<vk::BaseInStructure>(info.p_next, k).is_some());
+    let shared = find::<vk::ExportMemoryAllocateInfo>(info.p_next, S::EXPORT_MEMORY_ALLOCATE_INFO).is_some();
+    let made = match d.placed {
+        Some(way) if d.visible(info.memory_type_index) && !foreign && !shared => make(&d, way, info),
+        _ => d.raw.allocate_memory(info, None).map(|m| (m, None)),
+    };
+    match made {
+        Ok((memory, buffer)) => {
+            blocks(|b| b.insert(memory.as_raw(), Block { size: info.allocation_size as usize, at: None, buffer }));
+            *out = memory;
+            vk::Result::SUCCESS
+        }
+        Err(e) => {
+            log!("no memory: {} bytes of kind {} ({:?}): {e:?}", info.allocation_size, info.memory_type_index, d.kind(info.memory_type_index));
+            e
+        }
+    }
+}
+
+/// Gives the addresses back, but keeps them reserved, as Wine wants it.
+unsafe fn leave(at: usize, size: usize) {
+    libc::mmap(at as *mut c_void, whole_pages(size), libc::PROT_NONE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE | libc::MAP_FIXED, -1, 0);
+}
+
+pub unsafe extern "system" fn free(device: vk::Device, memory: vk::DeviceMemory, _: *const vk::AllocationCallbacks) {
+    let Some(d) = instance::device(device) else { return };
+    let block = blocks(|b| b.remove(&memory.as_raw()));
+    if let Some(Block { at: Some(at), size, .. }) = &block { leave(*at, *size); }
+    d.raw.free_memory(memory, None);
+}
+
+pub unsafe extern "system" fn map(device: vk::Device, info: *const vk::MemoryMapInfoKHR, out: *mut *mut c_void) -> vk::Result {
+    let (Some(d), info) = (instance::device(device), &*info) else { return vk::Result::ERROR_DEVICE_LOST };
+    let place = find::<vk::MemoryMapPlacedInfoEXT>(info.p_next, vk::StructureType::MEMORY_MAP_PLACED_INFO_EXT)
+        .filter(|_| info.flags.contains(vk::MemoryMapFlags::PLACED_EXT)).map(|p| p.p_placed_address as usize);
+    let Some(place) = place else {
+        return match d.raw.map_memory(info.memory, info.offset, info.size, vk::MemoryMapFlags::empty()) { Ok(p) => { *out = p; vk::Result::SUCCESS } Err(e) => e };
+    };
+    let done = blocks(|b| {
+        let block = b.get_mut(&info.memory.as_raw())?;
+        let fd = file(&d, info.memory, block.buffer.as_ref(), block.size)?;
+        block.at = Some(map_file(&fd, block.size, Some(place))?);
+        block.at
+    });
+    match done {
+        Some(at) => { *out = (at + info.offset as usize) as *mut c_void; vk::Result::SUCCESS }
+        None => { log!("memory cannot be mapped at {place:#x}: {}", std::io::Error::last_os_error()); vk::Result::ERROR_MEMORY_MAP_FAILED }
+    }
+}
+
+pub unsafe extern "system" fn unmap(device: vk::Device, info: *const vk::MemoryUnmapInfoKHR) -> vk::Result {
+    let (Some(d), memory) = (instance::device(device), (*info).memory) else { return vk::Result::ERROR_DEVICE_LOST };
+    match blocks(|b| b.get_mut(&memory.as_raw()).and_then(|b| b.at.take().map(|at| (at, b.size)))) {
+        Some((at, size)) => leave(at, size),
+        None => d.raw.unmap_memory(memory),
+    }
+    vk::Result::SUCCESS
+}
+
+/// Writes the processor's cache out and drops it, for memory the graphics chip does not watch.
+unsafe fn clean(at: usize, size: usize) {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let kind: u64;
+        std::arch::asm!("mrs {}, ctr_el0", out(reg) kind);
+        let line = 4usize << ((kind >> 16) & 15);
+        let mut p = at & !(line - 1);
+        while p < at + size { std::arch::asm!("dc civac, {}", in(reg) p); p += line; }
+        std::arch::asm!("dsb sy");
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    let _ = (at, size);
+}
+
+/// Splits ranges into ours, which are done here, and the driver's.
+unsafe fn ranges(count: u32, list: *const vk::MappedMemoryRange) -> Vec<vk::MappedMemoryRange<'static>> {
+    let mut rest = Vec::new();
+    for r in std::slice::from_raw_parts(list, count as usize) {
+        match blocks(|b| b.get(&r.memory.as_raw()).and_then(|b| b.at.map(|at| (at, b.size)))) {
+            Some((at, size)) => {
+                let from = (r.offset as usize).min(size);
+                clean(at + from, if r.size == vk::WHOLE_SIZE { size - from } else { (r.size as usize).min(size - from) });
+            }
+            None => rest.push(vk::MappedMemoryRange { p_next: r.p_next, ..vk::MappedMemoryRange::default().memory(r.memory).offset(r.offset).size(r.size) }),
+        }
+    }
+    rest
+}
+
+pub unsafe extern "system" fn flush(device: vk::Device, count: u32, list: *const vk::MappedMemoryRange) -> vk::Result {
+    let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
+    let rest = ranges(count, list);
+    if rest.is_empty() { return vk::Result::SUCCESS; }
+    d.raw.flush_mapped_memory_ranges(&rest).err().unwrap_or(vk::Result::SUCCESS)
+}
+
+pub unsafe extern "system" fn invalidate(device: vk::Device, count: u32, list: *const vk::MappedMemoryRange) -> vk::Result {
+    let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
+    let rest = ranges(count, list);
+    if rest.is_empty() { return vk::Result::SUCCESS; }
+    d.raw.invalidate_mapped_memory_ranges(&rest).err().unwrap_or(vk::Result::SUCCESS)
+}
+
+// ---- telling Wine about it
+
+/// The two extensions Wine looks for.
+pub const OURS: [&CStr; 2] = [c"VK_EXT_map_memory_placed", c"VK_KHR_map_memory2"];
+
+pub unsafe extern "system" fn features(gpu: vk::PhysicalDevice, out: *mut vk::PhysicalDeviceFeatures2) {
+    let Some(i) = instance::latest() else { return };
+    (i.raw.fp_v1_1().get_physical_device_features2)(gpu, out);
+    if !instance::places(&i, gpu) { return; }
+    if let Some(f) = find::<vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT) {
+        let f = f as *const _ as *mut vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT;
+        ((*f).memory_map_placed, (*f).memory_map_range_placed, (*f).memory_unmap_reserve) = (vk::TRUE, vk::FALSE, vk::TRUE);
+    }
+}
+
+pub unsafe extern "system" fn properties(gpu: vk::PhysicalDevice, out: *mut vk::PhysicalDeviceProperties2) {
+    let Some(i) = instance::latest() else { return };
+    (i.raw.fp_v1_1().get_physical_device_properties2)(gpu, out);
+    if !instance::places(&i, gpu) { return; }
+    if let Some(p) = find::<vk::PhysicalDeviceMapMemoryPlacedPropertiesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_PROPERTIES_EXT) {
+        (*(p as *const _ as *mut vk::PhysicalDeviceMapMemoryPlacedPropertiesEXT)).min_placed_memory_map_alignment = page() as u64;
+    }
+}
+
+/// Takes the feature the driver does not know out of the list and says whether it was switched on.
+pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo) -> bool {
+    let mut from = &mut info.p_next as *mut *const c_void;
+    while !(*from).is_null() {
+        let s = *from as *mut vk::BaseOutStructure;
+        if (*s).s_type == vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT {
+            let on = (*(s as *const vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT)).memory_map_placed == vk::TRUE;
+            *from = (*s).p_next as *const c_void;
+            return on;
+        }
+        from = &mut (*s).p_next as *mut *mut vk::BaseOutStructure as *mut *const c_void;
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_feature_leaves_the_list() {
+        let mut last = vk::PhysicalDevice16BitStorageFeatures::default();
+        let mut placed = vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT::default().memory_map_placed(true);
+        let mut first = vk::PhysicalDeviceTimelineSemaphoreFeatures::default();
+        placed.p_next = &mut last as *mut _ as *mut c_void;
+        first.p_next = &mut placed as *mut _ as *mut c_void;
+        let mut info = vk::DeviceCreateInfo::default();
+        info.p_next = &first as *const _ as *const c_void;
+        unsafe {
+            assert!(take_feature(&mut info));
+            assert!(find::<vk::BaseInStructure>(info.p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT).is_none());
+            assert!(find::<vk::BaseInStructure>(info.p_next, vk::StructureType::PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES).is_some());
+            assert!(!take_feature(&mut info));
+        }
+    }
+
+    #[test]
+    fn pages() { assert_eq!(whole_pages(1), page()); assert_eq!(whole_pages(page()), page()); }
+}

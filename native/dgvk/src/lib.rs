@@ -3,6 +3,7 @@
 //! Android display buffers that go to the app over one socket.
 
 mod instance;
+mod memory;
 mod surface;
 mod swapchain;
 
@@ -37,17 +38,30 @@ pub(crate) fn driver() -> Option<&'static dgdriver::Driver> {
 
 type Function = unsafe extern "system" fn();
 
-fn ours(name: &CStr) -> Option<Function> {
-    macro_rules! table {
-        ($($n:literal => $f:path as $t:ty,)*) => {
-            match name.to_bytes() {
-                // SAFETY: Vulkan hands out every function as this one pointer type.
-                $($n => Some(unsafe { std::mem::transmute::<$t, Function>($f) }),)*
-                _ => None,
-            }
-        };
+macro_rules! table {
+    ($name:expr; $($n:literal => $f:path as $t:ty,)*) => {
+        match $name.to_bytes() {
+            // SAFETY: Vulkan hands out every function as this one pointer type.
+            $($n => Some(unsafe { std::mem::transmute::<$t, Function>($f) }),)*
+            _ => None,
+        }
+    };
+}
+
+/// What we answer only for a device whose memory we place.
+fn placing(name: &CStr) -> Option<Function> {
+    table! { name;
+        b"vkAllocateMemory" => memory::allocate as vk::PFN_vkAllocateMemory,
+        b"vkFreeMemory" => memory::free as vk::PFN_vkFreeMemory,
+        b"vkMapMemory2KHR" => memory::map as vk::PFN_vkMapMemory2KHR,
+        b"vkUnmapMemory2KHR" => memory::unmap as vk::PFN_vkUnmapMemory2KHR,
+        b"vkFlushMappedMemoryRanges" => memory::flush as vk::PFN_vkFlushMappedMemoryRanges,
+        b"vkInvalidateMappedMemoryRanges" => memory::invalidate as vk::PFN_vkInvalidateMappedMemoryRanges,
     }
-    table! {
+}
+
+fn ours(name: &CStr) -> Option<Function> {
+    table! { name;
         b"vkGetInstanceProcAddr" => vkGetInstanceProcAddr as vk::PFN_vkGetInstanceProcAddr,
         b"vkGetDeviceProcAddr" => vkGetDeviceProcAddr as vk::PFN_vkGetDeviceProcAddr,
         b"vkCreateInstance" => instance::create_instance as vk::PFN_vkCreateInstance,
@@ -58,6 +72,10 @@ fn ours(name: &CStr) -> Option<Function> {
         b"vkEnumerateDeviceExtensionProperties" => instance::device_extensions as vk::PFN_vkEnumerateDeviceExtensionProperties,
         b"vkCreateDevice" => instance::create_device as vk::PFN_vkCreateDevice,
         b"vkDestroyDevice" => instance::destroy_device as vk::PFN_vkDestroyDevice,
+        b"vkGetPhysicalDeviceFeatures2" => memory::features as vk::PFN_vkGetPhysicalDeviceFeatures2,
+        b"vkGetPhysicalDeviceFeatures2KHR" => memory::features as vk::PFN_vkGetPhysicalDeviceFeatures2,
+        b"vkGetPhysicalDeviceProperties2" => memory::properties as vk::PFN_vkGetPhysicalDeviceProperties2,
+        b"vkGetPhysicalDeviceProperties2KHR" => memory::properties as vk::PFN_vkGetPhysicalDeviceProperties2,
         b"vkCreateHeadlessSurfaceEXT" => surface::create as vk::PFN_vkCreateHeadlessSurfaceEXT,
         b"vkDestroySurfaceKHR" => surface::destroy as vk::PFN_vkDestroySurfaceKHR,
         b"vkGetPhysicalDeviceSurfaceSupportKHR" => surface::support as vk::PFN_vkGetPhysicalDeviceSurfaceSupportKHR,
@@ -101,6 +119,7 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(device: vk::Device, name: *con
     if name.is_null() { return None; }
     if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
     let d = instance::device(device)?;
+    if d.placed.is_some() { if let Some(f) = placing(CStr::from_ptr(name)) { return Some(f); } }
     let gdpa = d.instance.raw.fp_v1_0().get_device_proc_addr;
     gdpa(device, name).or_else(|| gdpa(device, core_name(CStr::from_ptr(name))?.as_ptr()))
 }
