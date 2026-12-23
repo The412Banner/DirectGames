@@ -50,14 +50,17 @@ object Artwork {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     private fun JSONArray?.objects() = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
+    /** The entries of [name] in the answer; none when there is no answer. */
+    private fun list(url: String, name: String): List<JSONObject> = ask(url)?.let { JSONObject(it).optJSONArray(name) }.objects()
+
     // ---- which game
 
-    private fun atGrid(name: String): List<Match> = JSONObject(ask("$GRID/search/autocomplete/${enc(name)}") ?: return emptyList()).optJSONArray("data").objects().map {
+    private fun atGrid(name: String): List<Match> = list("$GRID/search/autocomplete/${enc(name)}", "data").map {
         val date = it.optLong("release_date")
         Match(it.optString("name"), null, it.optInt("id"), if (date > 0) java.text.SimpleDateFormat("yyyy", java.util.Locale.US).format(java.util.Date(date * 1000)) else null)
     }
 
-    private fun atSteam(name: String): List<Match> = JSONObject(ask("https://store.steampowered.com/api/storesearch/?term=${enc(name)}&l=english&cc=US") ?: return emptyList()).optJSONArray("items").objects()
+    private fun atSteam(name: String): List<Match> = list("https://store.steampowered.com/api/storesearch/?term=${enc(name)}&l=english&cc=US", "items")
         .filter { it.optString("type", "app") == "app" }.map { Match(it.optString("name"), it.optInt("id"), null) }
 
     /** For the user's own search: both sites, the same game once. */
@@ -104,7 +107,7 @@ object Artwork {
         return a.keys().asSequence().filter { a.optString(it).endsWith(".jpg") || a.optString(it).endsWith(".png") }.associateWith { FILES + form.replace("\${FILENAME}", a.getString(it)) }
     }
 
-    private fun grid(id: Int, what: String, query: String): List<Picture> = JSONObject(ask("$GRID/$what/game/$id?types=static&nsfw=false&humor=false$query") ?: return emptyList()).optJSONArray("data").objects()
+    private fun grid(id: Int, what: String, query: String): List<Picture> = list("$GRID/$what/game/$id?types=static&nsfw=false&humor=false$query", "data")
         // English and wordless ones first, their order kept.
         .sortedBy { if (it.optString("language", "en") in setOf("en", "", "null")) 0 else 1 }
         .map { Picture(it.optString("url"), it.optString("thumb"), "SteamGridDB") }.filter { it.url.startsWith("https") }
