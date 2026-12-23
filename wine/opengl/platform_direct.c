@@ -35,6 +35,8 @@ direct_create_info(void *draw, struct kopper_loader_info *out)
    info->pNext = NULL;
    info->flags = ((const struct direct_window *)surf->base.NativeSurface)->number;
    out->present_opaque = true;
+   /* EGL starts with one frame per screen refresh and does not say so to Zink. */
+   out->initial_swap_interval = surf->base.SwapInterval;
 }
 
 static void
@@ -89,9 +91,9 @@ direct_create(struct _egl_display *disp, EGLint type, struct _egl_config *conf, 
       surf->base.Width = MAX2(((struct direct_window *)window)->width, 1);
       surf->base.Height = MAX2(((struct direct_window *)window)->height, 1);
    }
+   surf->base.SwapInterval = dpy->default_swap_interval;
    if (!dri2_create_drawable(dpy, config, surf, surf))
       goto fail;
-   surf->base.SwapInterval = dpy->default_swap_interval;
    return &surf->base;
 
 fail:
