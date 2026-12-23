@@ -1,5 +1,8 @@
 # Progress log
 
+## 2026-12-23 4:58 PM EST — v0.7.1 (bd9fb751, run 51447376885 green, WipeCheck SAFE, staged sha 46c554cc, NOT installed): pictures in the file picker
+- Owner's request: storages are two picture tiles, "Internal storage" and "SD card" with free space (the card's own label "android" was shown before), programs show their own icon, folders and files have drawn icons instead of emoji. New `ui/Files.kt`; replaces the staged 0.7.0 and includes its OpenGL. Icons looked at as pictures, the picker itself NOT seen on the device yet.
+
 ## 2026-12-23 4:48 PM EST — OpenGL games (branch feat/opengl, v0.7.0 298ff03b, app run 51446040889 green, WipeCheck SAFE, staged sha a01bdb28, NOT installed)
 - `wine/opengl`: Mesa d8cfbe82 with Zink only (OpenGL on Vulkan) and our own EGL platform (`platform_direct.c`), where a window is a number and a size. A 135-line patch teaches Zink our kind of window. It presents through our Vulkan part like DirectX does, so without a copy. 13.7 MB installed. Workflow opengl.yml.
 - `winedirect.drv/opengl.c`: the few lines Wine needs for it; everything else is Wine's own EGL code (WINE_USE_EGL=1).
