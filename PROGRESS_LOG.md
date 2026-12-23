@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 2:19 PM EST — v0.3.0: fixes from the v0.2.0 test, 3D art, art finder, previews, tabs (main), build running, NOT device-tested
+## 2026-12-23 2:19 PM EST — v0.3.0: fixes from the v0.2.0 test, 3D art, art finder, previews, tabs (main adfd673, app run 51417981493 green, tests included), staged Download/DirectGames-adfd6731.apk sha256 a5728e89 (host == device), NOT installed, NOT device-tested
 - Owner's test of v0.2.0: FPS stuck at the screen's 120, no controller in panels, in-game refresh list stuck at 60. Fixed in c4a0b3a: newest frame wins without vsync (dgvk 5 images, dgscreen drops older ones), Wine desktop raised to the screen's best rate and the mode list opened (registry `EmulateModelist`/`EmulateModeset`, NtUserChangeDisplaySettings crash came from a missing vkGetPhysicalDeviceProperties2KHR), focus on the first line of every panel and menu. Headless check: list 60 + 120, now @120.
 - Bug in v0.2.0: Windows components could not download (broken address). Fixed, address checked.
 - "Why low FPS": DiRT ran 1280x720 with 8x MSAA, GPU 99 %, 95 °C; Bannerlator's DiRT is 1024x768. The game was held back by the GPU, not by our path.
