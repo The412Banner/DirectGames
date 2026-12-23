@@ -29,9 +29,6 @@
 #include <unistd.h>
 
 #include "winedirect.h"
-#include "wine/debug.h"
-
-WINE_DEFAULT_DEBUG_CHANNEL(direct);
 
 /* Flags of DG_MOUSE are Windows' own MOUSEEVENTF_ values, flags of DG_KEY its KEYEVENTF_ values. */
 

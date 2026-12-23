@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Makes the parts that go into the app (app/src/main/assets/base).
+
+pack.py WORK WINE HELPERS WINEDIRECT PADS OUT
+  WORK        folder for downloads (kept, so a second run is quick)
+  WINE        unpacked Proton 11.0-19.1 arm64ec layer
+  HELPERS     folder with the libraries named in wine/helpers.txt
+  WINEDIRECT  output of the winedirect build
+  PADS        folder with system32/xinput.dll and syswow64/xinput.dll
+"""
+import hashlib, json, os, shutil, subprocess, sys, zipfile
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+work, wine, helpers, direct, pads, out = map(Path, sys.argv[1:7])
+SKIP = {"winewayland", "winex11", "winegstreamer", "winealsa", "winepulse", "winebth"}
+
+
+def tree(src, dst, keep=lambda p: True):
+    for p in sorted(src.rglob("*")):
+        rel = p.relative_to(src)
+        if p.is_dir() and not p.is_symlink() or not keep(rel):
+            continue
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(p, dst / rel, follow_symlinks=False)
+
+
+def pack(folder, name):
+    """A repeatable .tzst: sorted, no owner, fixed times."""
+    target = out / f"{name}.tzst"
+    tar = subprocess.Popen(["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=2026-01-01", "-cf", "-", "-C", folder, "."], stdout=subprocess.PIPE)
+    subprocess.run(["zstd", "-19", "-T0", "-q", "-f", "-o", target], stdin=tar.stdout, check=True)
+    if tar.wait():
+        sys.exit("tar failed")
+    return target.stat().st_size
+
+
+def wine_files(rel):
+    top = rel.parts[0]
+    if top not in ("bin", "lib", "share") or rel.suffix == ".a":
+        return False
+    if top == "lib" and rel.parts[1] != "wine":
+        return False
+    if top == "share" and (len(rel.parts) < 2 or rel.parts[1] in ("X11", "vulkan", "man", "applications")):
+        return False
+    return rel.name.split(".")[0] not in SKIP
+
+
+shutil.rmtree(out, ignore_errors=True)
+out.mkdir(parents=True)
+stage = work / "stage"
+shutil.rmtree(stage, ignore_errors=True)
+base = []
+
+
+def add(folder, file, **info):
+    base.append({**info, "file": f"{file}.tzst", "bytes": pack(folder, file)})
+    print(f"{file:14} {base[-1]['bytes'] / 1048576:6.1f} MB")
+
+
+# Wine, with our display part in it
+w = stage / "wine"
+tree(wine, w, wine_files)
+for sub in ("aarch64-unix", "aarch64-windows", "i386-windows"):
+    tree(direct / sub, w / "lib/wine" / sub)
+subprocess.run(["llvm-strip", w / "bin/wineserver"], check=True)
+add(w, "wine", type="WINE", name="Proton 11.0-19.1")
+
+# our display part on its own, for Wine packages the user imports
+d = stage / "winedirect/11.0-19.1"
+tree(direct, d)
+win32u = hashlib.sha256((wine / "lib/wine/aarch64-unix/win32u.so").read_bytes()).hexdigest()
+(d / "wine.txt").write_text(win32u + "\n")
+add(stage / "winedirect", "winedirect", dir="winedirect")
+
+h = stage / "helpers"
+h.mkdir()
+last = None
+for line in (here.parent / "wine/helpers.txt").read_text().splitlines():
+    name, _, kind = line.partition(" ")
+    if not name or name == "#" or line.startswith("#"):
+        continue
+    if kind == "link":
+        (h / name).symlink_to(last)
+    else:
+        shutil.copy(helpers / name, h / name)
+        last = name
+add(h, "helpers", dir="helpers")
+add(pads, "pads", dir="pads")
+
+for i, part in enumerate(json.loads((here / "parts.json").read_text())):
+    file = work / part["url"].rsplit("/", 1)[1]
+    if not file.is_file():
+        subprocess.run(["fastdl", "url", part["url"], file], check=True)
+    folder = stage / f"part{i}"
+    folder.mkdir()
+    if file.suffix == ".zip":
+        with zipfile.ZipFile(file) as z:
+            z.extractall(folder)
+    else:
+        subprocess.run(["tar", "-xf", file, "-C", folder, "--no-same-owner"], check=True)
+    inside = list(folder.iterdir())
+    add(inside[0] if len(inside) == 1 and inside[0].is_dir() else folder, f"{part['type'].lower()}{i}", type=part["type"], name=part["name"], **({"mali": True} if part.get("mali") else {}))
+
+(out / "base.json").write_text(json.dumps(base, indent=1))
+print("total", round(sum(b["bytes"] for b in base) / 1048576, 1), "MB")
