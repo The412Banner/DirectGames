@@ -76,12 +76,27 @@ static void send_order(void)
     free( list );
 }
 
+/* Wine also keeps a hidden "Default" desktop; the game's own one is the one that is shown. */
+static BOOL is_shown_desktop(void)
+{
+    static const WCHAR defaultW[] = {'D','e','f','a','u','l','t',0};
+    HDESK desktop = NtUserGetThreadDesktop( GetCurrentThreadId() );
+    WCHAR name[64];
+
+    return NtUserGetObjectInformation( desktop, UOI_NAME, name, sizeof(name), NULL ) &&
+           memcmp( name, defaultW, sizeof(defaultW) );
+}
+
+HDESK input_desktop;
+
 void direct_SetDesktopWindow( HWND hwnd )
 {
     struct dg_message msg = { DG_DESKTOP };
     DWORD pid;
 
-    if (NtUserGetWindowThread( hwnd, &pid ) && pid == GetCurrentProcessId()) link_send( &msg, -1 );
+    if (!NtUserGetWindowThread( hwnd, &pid ) || pid != GetCurrentProcessId() || !is_shown_desktop()) return;
+    input_desktop = NtUserGetThreadDesktop( GetCurrentThreadId() );
+    link_send( &msg, -1 );
 }
 
 BOOL direct_WindowPosChanging( HWND hwnd, UINT flags, BOOL shaped, const struct window_rects *rects )
@@ -98,7 +113,7 @@ void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
     {
         struct dg_message msg = { DG_MODE, { rects->window.right - rects->window.left,
                                              rects->window.bottom - rects->window.top } };
-        link_send( &msg, -1 );
+        if (msg.v[0] > 0 && msg.v[1] > 0 && is_shown_desktop()) link_send( &msg, -1 );
         return;
     }
     if (is_top_level( hwnd ))

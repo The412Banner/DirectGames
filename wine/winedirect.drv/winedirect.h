@@ -43,6 +43,8 @@ extern BOOL link_receive( struct dg_message *msg );
 extern int memory_file( const char *name, size_t size, void **map );
 
 /* window.c */
+/* The desktop the player sees, once this process owns it. */
+extern HDESK input_desktop;
 extern void direct_SetDesktopWindow( HWND hwnd );
 extern BOOL direct_WindowPosChanging( HWND hwnd, UINT flags, BOOL shaped, const struct window_rects *rects );
 extern void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,

@@ -1,7 +1,7 @@
 //! The app's screen engine and its door to Kotlin (com.directgames.play.Screen).
 
 mod desktop;
-mod engine;
+pub mod engine;
 mod ndk;
 
 use dglink::{kind, Message};

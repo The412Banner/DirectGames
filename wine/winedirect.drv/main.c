@@ -171,10 +171,18 @@ static NTSTATUS unix_init( void *args )
 
 static NTSTATUS unix_listen( void *args )
 {
+    HDESK current = 0;
     struct dg_message msg;
 
     while (link_receive( &msg ))
     {
+        /* A new thread starts on the hidden desktop, and Wine gives input to that one until told
+         * otherwise. */
+        if (input_desktop != current && NtUserSetThreadDesktop( input_desktop ))
+        {
+            current = input_desktop;
+            NtUserSwitchDesktop( current );
+        }
         switch (msg.kind)
         {
         case DG_MOUSE: pointer_input( &msg ); break;

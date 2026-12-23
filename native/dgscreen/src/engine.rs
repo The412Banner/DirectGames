@@ -118,6 +118,8 @@ struct Engine {
     clip: bool,
     limit: Option<Duration>,
     stats_due: Instant,
+    /// Set DG_TRACE to print every message (for the headless test).
+    trace: bool,
 }
 
 /// Starts the engine. `name` is the socket the Wine processes connect to.
@@ -137,7 +139,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
-            clip: false, limit: None, stats_due: now,
+            clip: false, limit: None, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
         }.run()
     })?;
     Ok(handle)
@@ -291,6 +293,7 @@ impl Engine {
     fn message(&mut self, fd: RawFd, m: Message, extra: Option<OwnedFd>) -> bool {
         let Some(i) = self.connections.iter().position(|c| c.fd.as_raw_fd() == fd) else { return false };
         let (role, id, v) = (self.connections[i].role, self.connections[i].id, &m.v);
+        if self.trace && m.kind != kind::PRESENT { println!("[{id}] kind {} {:?}", m.kind, &v[..8]); }
         match (role, m.kind) {
             (0, kind::HELLO) => {
                 if v[0] != dglink::VERSION { log(&format!("link version {} is not ours", v[0])); return false; }
