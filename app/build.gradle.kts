@@ -1,0 +1,59 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+android {
+    namespace = "com.directgames"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "com.directgames"
+        minSdk = 30
+        // Android lets an app run programs from its own folder only up to this level.
+        targetSdk = 28
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+    signingConfigs {
+        // Android's public test key, on purpose (see the design document).
+        create("test") {
+            storeFile = rootProject.file("keystore/testkey.p12")
+            storePassword = "android"
+            keyAlias = "testkey"
+            keyPassword = "android"
+            storeType = "pkcs12"
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("test")
+        }
+        debug { signingConfig = signingConfigs.getByName("test") }
+    }
+    buildFeatures { compose = true }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+    // Wine opens our Vulkan library by its path, so libraries must be real files.
+    packaging { jniLibs.useLegacyPackaging = true }
+    androidResources { noCompress += listOf("tzst") }
+    lint { abortOnError = false; checkReleaseBuilds = false }
+}
+
+dependencies {
+    val compose = platform("androidx.compose:compose-bom:2025.12.00")
+    implementation(compose)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.activity:activity-compose:1.12.1")
+    implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
+    implementation("org.tukaani:xz:1.11")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.github.luben:zstd-jni:1.5.7-6")
+    testImplementation("org.json:json:20250517")
+}

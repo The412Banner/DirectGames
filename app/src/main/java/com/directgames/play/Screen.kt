@@ -1,0 +1,45 @@
+package com.directgames.play
+
+import android.view.Surface
+
+/** The native screen engine (native/dgscreen). */
+object Screen {
+    init { System.loadLibrary("dgscreen") }
+
+    @JvmStatic external fun start(socket: String, width: Int, height: Int, hz: Float): Boolean
+    @JvmStatic external fun stop()
+    @JvmStatic external fun surface(surface: Surface?, width: Int, height: Int)
+    @JvmStatic external fun pointer(flags: Int, x: Float, y: Float, wheel: Int)
+    @JvmStatic external fun key(scan: Int, flags: Int)
+    @JvmStatic external fun text(unit: Int)
+    @JvmStatic external fun close()
+    @JvmStatic external fun limit(fps: Float)
+    @JvmStatic external fun stats(out: FloatArray)
+
+    /** Windows' own numbers for mouse and keyboard events. */
+    const val MOVE = 0x1
+    const val LEFT_DOWN = 0x2
+    const val LEFT_UP = 0x4
+    const val RIGHT_DOWN = 0x8
+    const val RIGHT_UP = 0x10
+    const val MIDDLE_DOWN = 0x20
+    const val MIDDLE_UP = 0x40
+    const val WHEEL = 0x800
+    const val ABSOLUTE = 0x8000
+    const val KEY_EXTENDED = 0x1
+    const val KEY_UP = 0x2
+
+    class Stats(private val v: FloatArray) {
+        val games get() = v[1].toInt()
+        val fps get() = v[2]
+        val slowMs get() = v[3]
+        val frames get() = v[4].toLong()
+        val width get() = v[5].toInt()
+        val height get() = v[6].toInt()
+        val relative get() = v[7] != 0f
+        val firstMs get() = v[8].toLong()
+        val windows get() = v[9] != 0f
+    }
+
+    fun stats() = Stats(FloatArray(10).also { stats(it) })
+}

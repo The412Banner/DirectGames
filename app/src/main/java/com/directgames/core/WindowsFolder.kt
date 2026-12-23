@@ -1,0 +1,127 @@
+package com.directgames.core
+
+import android.system.Os
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+
+/** A game's own Windows folder. Wine's files are linked into it, so it stays small. */
+object WindowsFolder {
+    private val directX = listOf("d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll", "d3d12.dll", "d3d12core.dll")
+    val pads = listOf("xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll")
+    private val fex = listOf("libarm64ecfex", "libwow64fex")
+
+    private fun template(wine: Part) = File(Paths.template, wine.dir.name)
+
+    /** Makes the pattern all folders are copied from: Wine sets one up, then its copies become links. */
+    fun makeTemplate(wine: Part, translator: Part) {
+        val dir = template(wine)
+        if (File(dir, "ready").exists()) return
+        dir.deleteRecursively()
+        val windows = File(dir, "drive_c/windows")
+        File(windows, "system32").mkdirs()
+        linkTranslator(dir, wine, translator)
+        val env = Runner.environment(dir, wine, driver = null)
+        val log = File(Paths.run.apply { mkdirs() }, "template.log")
+        val boot = ProcessBuilder(File(wine.dir, "bin/wine").path, "wineboot", "-i").redirectErrorStream(true).redirectOutput(log)
+        boot.environment().apply { clear(); putAll(env) }
+        val p = boot.start()
+        if (!p.waitFor(120, TimeUnit.SECONDS)) { p.destroyForcibly(); throw java.io.IOException("Wine did not start") }
+        Runner.server(env, wine, "-w").waitFor(30, TimeUnit.SECONDS)
+        if (!File(dir, "system.reg").isFile) throw java.io.IOException("Wine did not start")
+        share(File(windows, "system32"), File(wine.dir, "lib/wine/aarch64-windows"))
+        share(File(windows, "syswow64"), File(wine.dir, "lib/wine/i386-windows"))
+        for (d in listOf("system32", "syswow64")) share(File(windows, d), File(wine.dir, "share/wine/nls"))
+        // Wine compares this with its own files and would set the folder up again after every update.
+        File(dir, ".update-timestamp").writeText("disable\n")
+        File(dir, "user.reg").appendText(
+            "\n[Software\\\\Wine\\\\Drivers]\n\"Graphics\"=\"direct\"\n\"Audio\"=\"directaudio\"\n" +
+                "\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n"
+        )
+        File(dir, "ready").writeText("1")
+    }
+
+    private fun share(copies: File, originals: File) {
+        for (f in copies.listFiles().orEmpty()) {
+            val o = File(originals, f.name)
+            if (f.isFile && o.isFile && !Files.isSymbolicLink(f.toPath()) && f.length() == o.length() && Files.mismatch(f.toPath(), o.toPath()) == -1L) link(f, o)
+        }
+    }
+
+    private fun link(at: File, to: File) {
+        at.delete()
+        Os.symlink(to.path, at.path)
+    }
+
+    /** Brings [game]'s folder in line with its chosen parts, creating it when needed. */
+    fun prepare(game: GameEntry, wine: Part, translator: Part, dxvk: Part?, vkd3d: Part?): File {
+        makeTemplate(wine, translator)
+        val dir = File(game.folder, "windows")
+        val usedWine = File(game.folder, "wine.txt")
+        if (!File(dir, "system.reg").isFile) {
+            dir.deleteRecursively()
+            copy(template(wine), dir)
+        } else if (usedWine.takeIf { it.isFile }?.readText() != wine.dir.name) {
+            // Another Wine: its files are linked in, the game's own files and saves stay.
+            relink(dir, wine)
+        }
+        usedWine.writeText(wine.dir.name)
+        for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
+            val d = File(dir, "drive_c/windows/$folder")
+            for (name in directX) {
+                val part = if (name.startsWith("d3d12")) vkd3d else dxvk
+                val from = part?.let { File(it.dir, "$folder/$name") }?.takeIf { it.isFile } ?: File(wine.dir, "lib/wine/$builtin/$name")
+                val at = File(d, name)
+                if (from.isFile) link(at, from) else at.delete()
+            }
+            for (name in pads) File(Paths.files, "pads/$folder/xinput.dll").takeIf { it.isFile }?.let { link(File(d, name), it) }
+        }
+        linkTranslator(dir, wine, translator)
+        drives(dir)
+        return dir
+    }
+
+    private fun relink(dir: File, wine: Part) {
+        for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
+            val d = File(dir, "drive_c/windows/$folder")
+            for (o in File(wine.dir, "lib/wine/$builtin").listFiles().orEmpty()) {
+                val at = File(d, o.name)
+                if (Files.isSymbolicLink(at.toPath())) link(at, o)
+            }
+        }
+    }
+
+    private fun linkTranslator(dir: File, wine: Part, translator: Part) {
+        for (name in fex) {
+            link(File(dir, "drive_c/windows/system32/$name.dll"), File(translator.dir, "system32/$name.dll"))
+            val unix = File(translator.dir, "aarch64-unix/$name.so")
+            val at = File(wine.dir, "lib/wine/aarch64-unix/$name.so")
+            if (unix.isFile) link(at, unix) else at.delete()
+        }
+    }
+
+    private fun drives(dir: File) {
+        val devices = File(dir, "dosdevices").apply { mkdirs() }
+        fun drive(letter: String, to: String) { val f = File(devices, "$letter:"); f.delete(); Os.symlink(to, f.path) }
+        drive("c", "../drive_c")
+        drive("z", "/")
+    }
+
+    private fun copy(from: File, to: File) {
+        to.mkdirs()
+        for (f in from.listFiles().orEmpty()) {
+            val t = File(to, f.name)
+            when {
+                Files.isSymbolicLink(f.toPath()) -> Os.symlink(Os.readlink(f.path), t.path)
+                f.isDirectory -> copy(f, t)
+                f.name != "ready" -> f.copyTo(t)
+            }
+        }
+    }
+
+    /** The Windows form of an Android path. */
+    fun path(f: File) = "Z:" + f.path.replace('/', '\\')
+
+    /** The parts of a game's folder where saves live. */
+    fun saves(game: GameEntry) = File(game.folder, "windows/drive_c/users")
+}

@@ -1,0 +1,224 @@
+package com.directgames.core
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+/** The exchangeable parts a game runs on. */
+enum class PartType(val title: String, val catalogNames: Set<String>) {
+    DRIVER("Graphics driver", setOf("Turnip")),
+    DXVK("DirectX 8-11", setOf("DXVK")),
+    VKD3D("DirectX 12", setOf("VKD3D")),
+    FEX("PC code translator", setOf("FEXCore")),
+    WINE("Wine", setOf("Proton", "Wine")),
+}
+
+data class Part(val type: PartType, val name: String, val dir: File, val ours: Boolean, val forMali: Boolean)
+
+/** One entry of the community list. */
+data class Offer(val type: PartType, val name: String, val url: String)
+
+object Components {
+    private const val CATALOG = "https://raw.githubusercontent.com/The412Banner/winlator-contents/main/contents.json"
+    private const val INFO = "part.json"
+
+    fun ready(): Boolean = File(Paths.components, "ready").exists()
+
+    fun list(): List<Part> = PartType.entries.flatMap { list(it) }
+
+    fun list(type: PartType): List<Part> = File(Paths.components, type.name.lowercase()).listFiles().orEmpty().mapNotNull { dir ->
+        val info = runCatching { JSONObject(File(dir, INFO).readText()) }.getOrNull() ?: return@mapNotNull null
+        Part(type, info.getString("name"), dir, info.optBoolean("ours"), info.optBoolean("mali"))
+    }.sortedWith(compareByDescending<Part> { it.ours }.thenBy { it.name })
+
+    /** What we suggest on this phone; null means the phone's own driver. */
+    fun recommended(type: PartType, phone: Phone = Phone.current): Part? {
+        val ours = list(type).filter { it.ours }
+        return when (type) {
+            PartType.DRIVER -> if (phone.wantsTurnip) ours.firstOrNull() else null
+            PartType.DXVK -> ours.firstOrNull { it.forMali == phone.wantsOldDxvk } ?: ours.firstOrNull()
+            else -> ours.firstOrNull()
+        }
+    }
+
+    /** The part a game uses: its own choice, then the user's general choice, then our suggestion. */
+    fun chosen(type: PartType, own: String?): Part? {
+        val name = own ?: Settings.part(type)
+        if (name == PHONE_DRIVER && type == PartType.DRIVER) return null
+        return list(type).firstOrNull { it.name == name } ?: recommended(type)
+    }
+
+    const val PHONE_DRIVER = "Phone's own"
+
+    fun remove(part: Part) {
+        if (!part.ours) part.dir.deleteRecursively()
+    }
+
+    // ---- first start
+
+    /** Unpacks the parts that come with the app. [progress] gets 0 to 1. */
+    fun installBase(context: Context, progress: (Float) -> Unit) {
+        val manifest = JSONArray(context.assets.open("base/base.json").use { it.reader().readText() })
+        val entries = (0 until manifest.length()).map { manifest.getJSONObject(it) }
+        val total = entries.sumOf { it.getLong("bytes") }.coerceAtLeast(1)
+        var done = 0L
+        for (e in entries) {
+            val file = e.getString("file")
+            val type = e.optString("type")
+            val target = if (type.isEmpty()) File(Paths.files, e.getString("dir")) else folder(PartType.valueOf(type), e.getString("name"))
+            target.deleteRecursively()
+            context.assets.open("base/$file").use { Archive.unpack(it, target) { n -> progress((done + n).toFloat() / total) } }
+            if (type.isNotEmpty()) writeInfo(target, e.getString("name"), ours = true, mali = e.optBoolean("mali"))
+            done += e.getLong("bytes")
+            progress(done.toFloat() / total)
+        }
+        for (wine in list(PartType.WINE)) makeRunnable(wine.dir)
+        File(Paths.components, "ready").writeText("1")
+    }
+
+    private fun folder(type: PartType, name: String) =
+        File(File(Paths.components, type.name.lowercase()), name.replace(Regex("[^A-Za-z0-9._+-]+"), "-").trim('-', '.').ifEmpty { "part" })
+
+    private fun writeInfo(dir: File, name: String, ours: Boolean, mali: Boolean) =
+        File(dir, INFO).writeText(JSONObject().put("name", name).put("ours", ours).put("mali", mali).toString())
+
+    fun makeRunnable(wine: File) {
+        File(wine, "bin").listFiles().orEmpty().forEach { it.setExecutable(true, true) }
+        File(wine, "lib/wine/aarch64-unix").listFiles().orEmpty().forEach { it.setExecutable(true, true) }
+    }
+
+    // ---- the community list
+
+    fun catalog(): List<Offer> {
+        val list = JSONArray(open(CATALOG).use { it.reader().readText() })
+        return (0 until list.length()).mapNotNull { i ->
+            val o = list.getJSONObject(i)
+            val type = PartType.entries.firstOrNull { o.optString("type") in it.catalogNames } ?: return@mapNotNull null
+            val url = o.optString("remoteUrl")
+            if (!url.startsWith("https://")) null else Offer(type, o.optString("verName"), url)
+        }.asReversed().distinctBy { it.type to it.name }
+    }
+
+    fun download(offer: Offer, progress: (Float) -> Unit): Part {
+        val c = connect(offer.url)
+        val size = c.contentLengthLong
+        return c.inputStream.use { install(it, offer.name) { n -> if (size > 0) progress(n.toFloat() / size) } }
+    }
+
+    fun open(url: String): InputStream = connect(url).inputStream
+
+    private fun connect(url: String): HttpURLConnection {
+        var at = URL(url)
+        repeat(6) {
+            val c = at.openConnection() as HttpURLConnection
+            c.connectTimeout = 15_000
+            c.readTimeout = 30_000
+            c.instanceFollowRedirects = false
+            when (val code = c.responseCode) {
+                200 -> return c
+                301, 302, 303, 307, 308 -> {
+                    at = URL(at, c.getHeaderField("Location") ?: throw IOException("Download failed"))
+                    if (at.protocol != "https") throw IOException("Download failed")
+                }
+                else -> throw IOException("Download failed ($code)")
+            }
+        }
+        throw IOException("Download failed")
+    }
+
+    // ---- import
+
+    /** Installs any package we know. Nothing changes when the file turns out to be unusable. */
+    fun install(input: InputStream, fallbackName: String, progress: (Long) -> Unit = {}): Part {
+        val temp = File(Paths.files, "import").apply { deleteRecursively() }
+        try {
+            Archive.unpack(input, temp, progress)
+            val root = rootOf(temp)
+            val (type, name) = recognise(root, fallbackName)
+            check(type, root)
+            val target = folder(type, name)
+            if (list(type).any { it.ours && it.dir == target }) throw Archive.Bad("Already part of the app")
+            target.deleteRecursively()
+            target.parentFile?.mkdirs()
+            if (!root.renameTo(target)) throw IOException("Not enough space")
+            if (type == PartType.WINE) makeRunnable(target)
+            writeInfo(target, name, ours = false, mali = false)
+            return Part(type, name, target, ours = false, forMali = false)
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+
+    /** Some packages put everything into one more folder. */
+    private fun rootOf(dir: File): File {
+        val inside = dir.listFiles().orEmpty()
+        return if (inside.size == 1 && inside[0].isDirectory) inside[0] else dir
+    }
+
+    fun recognise(root: File, fallback: String): Pair<PartType, String> {
+        val profile = File(root, "profile.json")
+        if (profile.isFile) {
+            val o = JSONObject(profile.readText())
+            val type = PartType.entries.firstOrNull { o.optString("type") in it.catalogNames } ?: throw Archive.Bad("DirectGames has no use for \"${o.optString("type")}\"")
+            return type to o.optString("versionName").ifEmpty { fallback }
+        }
+        val meta = File(root, "meta.json")
+        if (meta.isFile) return PartType.DRIVER to JSONObject(meta.readText()).optString("name").ifEmpty { fallback }
+        throw Archive.Bad("Not a package DirectGames knows")
+    }
+
+    private fun check(type: PartType, root: File) {
+        fun need(vararg names: String) = names.forEach { if (!File(root, it).isFile) throw Archive.Bad("Incomplete package: $it is missing") }
+        when (type) {
+            PartType.DRIVER -> if (driverFile(root) == null) throw Archive.Bad("No 64-bit driver inside")
+            PartType.DXVK -> { need("system32/d3d11.dll", "syswow64/d3d11.dll", "system32/dxgi.dll", "syswow64/dxgi.dll"); same(root, "dxgi.dll") }
+            PartType.VKD3D -> { need("system32/d3d12.dll", "syswow64/d3d12.dll"); same(root, "d3d12.dll") }
+            PartType.FEX -> need("system32/libwow64fex.dll", "system32/libarm64ecfex.dll")
+            PartType.WINE -> addDisplayPart(root)
+        }
+    }
+
+    /** A 32-bit file where a 64-bit one belongs would only fail later, without a reason. */
+    private fun same(root: File, name: String) {
+        if (ExeInfo.is64Bit(File(root, "system32/$name")) != true || ExeInfo.is64Bit(File(root, "syswow64/$name")) != false) throw Archive.Bad("Wrong kind of files inside")
+    }
+
+    /** The driver's own file, checked to be for this processor. */
+    fun driverFile(dir: File): File? {
+        val named = runCatching { JSONObject(File(dir, "meta.json").readText()).optString("libraryName") }.getOrNull()
+        val candidates = listOfNotNull(named?.takeIf { it.isNotEmpty() && '/' !in it }?.let { File(dir, it) }) + dir.listFiles().orEmpty().filter { it.name.endsWith(".so") }
+        return candidates.firstOrNull { f ->
+            f.isFile && runCatching {
+                RandomAccessFile(f, "r").use { r ->
+                    val h = ByteArray(20)
+                    r.readFully(h)
+                    h[0].toInt() == 0x7f && h[1] == 'E'.code.toByte() && h[4].toInt() == 2 && h[18].toInt() and 0xff == 183
+                }
+            }.getOrDefault(false)
+        }
+    }
+
+    /** Gives an imported Wine our display part, if we built one for exactly this Wine. */
+    private fun addDisplayPart(root: File) {
+        val unix = File(root, "lib/wine/aarch64-unix")
+        val win32u = File(unix, "win32u.so")
+        if (!win32u.isFile) throw Archive.Bad("This Wine isn't supported yet")
+        val parts = File(Paths.files, "winedirect").listFiles().orEmpty()
+        val match = parts.firstOrNull { sha256(win32u) in File(it, "wine.txt").readText() } ?: throw Archive.Bad("This Wine isn't supported yet")
+        for (sub in listOf("aarch64-unix", "aarch64-windows", "i386-windows"))
+            File(match, sub).listFiles().orEmpty().forEach { it.copyTo(File(root, "lib/wine/$sub/${it.name}"), overwrite = true) }
+    }
+
+    fun sha256(f: File): String {
+        val d = MessageDigest.getInstance("SHA-256")
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }
+        return d.digest().joinToString("") { "%02x".format(it) }
+    }
+}

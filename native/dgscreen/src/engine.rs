@@ -41,6 +41,8 @@ pub struct Stats {
     pub relative: bool,
     /// Milliseconds from start to the first game picture, 0 = none yet.
     pub first_ms: i64,
+    /// Ordinary windows are on screen.
+    pub windows: bool,
 }
 
 #[derive(Clone)]
@@ -578,6 +580,7 @@ impl Engine {
         let mut s = self.me.stats.lock().unwrap();
         s.processes = self.connections.iter().filter(|c| c.role == dglink::ROLE_WINDOWS).count() as i32;
         s.games = self.chains.values().filter(|c| c.live).count() as i32;
+        s.windows = self.windows.shown;
         s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
         if let Some(c) = self.chains.values().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) {
             (s.fps, s.slow_ms) = pace(&c.times);

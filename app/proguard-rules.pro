@@ -1,0 +1,3 @@
+-keep class com.directgames.play.Screen { *; }
+-keep class com.github.luben.zstd.** { *; }
+-dontobfuscate

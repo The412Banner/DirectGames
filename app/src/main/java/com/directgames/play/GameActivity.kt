@@ -1,0 +1,276 @@
+package com.directgames.play
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import com.directgames.core.GameEntry
+import com.directgames.core.Library
+import com.directgames.core.Runner
+import com.directgames.core.Settings
+import com.directgames.ui.GameOverlay
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+/** One running game, full screen. */
+class GameActivity : ComponentActivity() {
+    companion object {
+        fun open(context: Context, game: GameEntry) = context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id))
+    }
+
+    var game by mutableStateOf<GameEntry?>(null); private set
+    var loading by mutableStateOf(true); private set
+    var menu by mutableStateOf(false)
+    var problem by mutableStateOf<String?>(null); private set
+    var fps by mutableStateOf(0f); private set
+    var slow by mutableStateOf(0f); private set
+    var showFps by mutableStateOf(Settings.showFps); private set
+    var limit by mutableStateOf(0); private set
+
+    private lateinit var view: SurfaceView
+    private lateinit var overlay: ComposeView
+    private var pads: Pads? = null
+    @Volatile private var runner: Runner? = null
+    @Volatile private var ending = false
+    private var relative = false
+    private val ui = Handler(Looper.getMainLooper())
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }
+        if (entry == null) { finish(); return }
+        game = entry
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setDecorFitsSystemWindows(false)
+        view = SurfaceView(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            defaultFocusHighlightEnabled = false
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(h: SurfaceHolder) {}
+                override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) = Screen.surface(h.surface, width, height)
+                override fun surfaceDestroyed(h: SurfaceHolder) = Screen.surface(null, 0, 0)
+            })
+            setOnTouchListener { _, e -> touch(e); true }
+            setOnGenericMotionListener { _, e -> mouse(e) }
+            setOnCapturedPointerListener { _, e -> captured(e); true }
+        }
+        overlay = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
+        setContentView(FrameLayout(this).apply {
+            addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        })
+        view.requestFocus()
+
+        val (w, h) = Runner.size(entry).split('x').map { it.toInt() }
+        val hz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
+        if (!Screen.start(Runner.SOCKET, w, h, hz)) { problem = "The screen could not be started"; loading = false; return }
+        choose(entry.limit ?: Settings.limit)
+        startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
+        thread(name = "game") { play(entry) }
+        ui.post(tick)
+    }
+
+    private fun play(entry: GameEntry) {
+        val began = System.currentTimeMillis()
+        try {
+            Library.put(entry.copy(lastPlayed = began))
+            val r = Runner.start(this, entry)
+            runner = r
+            ui.post { pads = Pads(this).apply { connect() } }
+            if (ending) r.stop()
+            val code = r.waitFor()
+            val shown = Screen.stats().frames > 0
+            r.stop()
+            ui.post {
+                if (ending || shown || code == 0 && System.currentTimeMillis() - began > 20_000) finish()
+                else { problem = "The game ended before it showed a picture"; loading = false }
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("DirectGames", "start", e)
+            ui.post { problem = e.message ?: "The game did not start"; loading = false }
+        }
+    }
+
+    val log get() = runner?.log
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val s = Screen.stats()
+            fps = s.fps
+            slow = s.slowMs
+            if (loading && (s.games > 0 || s.windows)) loading = false
+            pads?.poll()
+            if (relative != s.relative) {
+                relative = s.relative
+                if (relative && hasMouse()) view.requestPointerCapture() else view.releasePointerCapture()
+            }
+            ui.postDelayed(this, if (menu || showFps) 500 else 100)
+        }
+    }
+
+    fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()) }
+    fun toggleFps() { showFps = !showFps; Settings.showFps = showFps }
+
+    fun quit() {
+        ending = true
+        menu = false
+        loading = true
+        thread(name = "quit") {
+            // First politely, so that the game can save.
+            Screen.close()
+            val r = runner
+            val t = System.currentTimeMillis()
+            while (r != null && System.currentTimeMillis() - t < 2500 && Screen.stats().games > 0) Thread.sleep(100)
+            r?.stop()
+            ui.post { finish() }
+        }
+    }
+
+    override fun onDestroy() {
+        ui.removeCallbacks(tick)
+        pads?.silence()
+        ending = true
+        runner?.let { r -> thread { r.stop() } }
+        if (game != null) Screen.stop()
+        stopService(Intent(this, PlayService::class.java))
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(focus: Boolean) {
+        super.onWindowFocusChanged(focus)
+        if (focus) window.insetsController?.apply {
+            hide(WindowInsets.Type.systemBars())
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    // ---- input
+
+    private val inGame get() = !menu && problem == null
+    private var select = false
+    private var start = false
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_SELECT) select = down
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_START) start = down
+        if (inGame && select && start) {
+            // Let the game see both buttons go up before the menu takes over.
+            for (k in listOf(KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START)) pads?.key(KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, k, 0, 0, e.deviceId, 0))
+            select = false; start = false
+            menu = true
+            return true
+        }
+        if (!inGame) {
+            if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) { menu = false; view.requestFocus(); return true }
+            return super.dispatchKeyEvent(e)
+        }
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER -> return super.dispatchKeyEvent(e)
+            KeyEvent.KEYCODE_BACK -> {
+                // Some mice send "back" for their second button.
+                if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) return true
+                if (e.action == KeyEvent.ACTION_UP) menu = true
+                return true
+            }
+        }
+        if (e.repeatCount == 0 && Pads.isPad(e.device) && pads?.key(e) == true) return true
+        return Keys.send(e) || super.dispatchKeyEvent(e)
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (inGame && e.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK && e.action == MotionEvent.ACTION_MOVE) return pads?.motion(e) ?: true
+        return super.dispatchGenericMotionEvent(e)
+    }
+
+    private fun hasMouse() = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.let { d -> !d.isVirtual && d.sources and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE } == true }
+
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var downAt = 0L
+    private var held = false
+    private var two = false
+
+    private fun to(x: Float, y: Float) = Screen.pointer(Screen.MOVE or Screen.ABSOLUTE, x, y, 0)
+
+    private fun touch(e: MotionEvent) {
+        if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) { mouse(e); return }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downAt = e.eventTime; two = false
+                if (!relative) { to(e.x, e.y); Screen.pointer(Screen.LEFT_DOWN, 0f, 0f, 0); held = true }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
+                two = true
+                if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (relative) {
+                    // Whole steps only, the rest is kept for the next event.
+                    val dx = ((e.x - lastX) * 1.2f).toInt(); val dy = ((e.y - lastY) * 1.2f).toInt()
+                    if (dx != 0) lastX = e.x
+                    if (dy != 0) lastY = e.y
+                    if (dx != 0 || dy != 0) Screen.pointer(Screen.MOVE, dx.toFloat(), dy.toFloat(), 0)
+                } else if (!two) to(e.x, e.y)
+            }
+            MotionEvent.ACTION_UP -> {
+                val tap = e.eventTime - downAt < 300 && abs(e.x - downX) < 24 && abs(e.y - downY) < 24
+                if (two) { if (e.eventTime - downAt < 400) click(Screen.RIGHT_DOWN, Screen.RIGHT_UP) }
+                else if (held) Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0)
+                else if (tap) click(Screen.LEFT_DOWN, Screen.LEFT_UP)
+                held = false
+            }
+            MotionEvent.ACTION_CANCEL -> if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
+        }
+    }
+
+    private fun click(down: Int, up: Int) {
+        Screen.pointer(down, 0f, 0f, 0)
+        ui.postDelayed({ Screen.pointer(up, 0f, 0f, 0) }, 40)
+    }
+
+    private fun mouse(e: MotionEvent): Boolean {
+        if (e.source and InputDevice.SOURCE_MOUSE != InputDevice.SOURCE_MOUSE) return false
+        when (e.actionMasked) {
+            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_HOVER_ENTER -> to(e.x, e.y)
+            else -> buttons(e)
+        }
+        return true
+    }
+
+    private fun captured(e: MotionEvent) {
+        if (e.actionMasked == MotionEvent.ACTION_MOVE) Screen.pointer(Screen.MOVE, e.x, e.y, 0) else buttons(e)
+    }
+
+    private fun buttons(e: MotionEvent) {
+        val down = e.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
+        when (e.actionMasked) {
+            MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> when (e.actionButton) {
+                MotionEvent.BUTTON_PRIMARY -> Screen.pointer(if (down) Screen.LEFT_DOWN else Screen.LEFT_UP, 0f, 0f, 0)
+                MotionEvent.BUTTON_SECONDARY -> Screen.pointer(if (down) Screen.RIGHT_DOWN else Screen.RIGHT_UP, 0f, 0f, 0)
+                MotionEvent.BUTTON_TERTIARY -> Screen.pointer(if (down) Screen.MIDDLE_DOWN else Screen.MIDDLE_UP, 0f, 0f, 0)
+            }
+            MotionEvent.ACTION_SCROLL -> Screen.pointer(Screen.WHEEL, 0f, 0f, (e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt())
+        }
+    }
+}

@@ -1,0 +1,25 @@
+package com.directgames.core
+
+import android.content.Context
+import java.io.File
+
+/** Where everything lives inside the app's own folder. */
+object Paths {
+    lateinit var files: File private set
+    lateinit var libraries: File private set
+
+    fun init(context: Context) {
+        files = context.filesDir
+        libraries = File(context.applicationInfo.nativeLibraryDir)
+    }
+
+    val components get() = File(files, "components")
+    val template get() = File(files, "template")
+    val games get() = File(files, "games")
+    val library get() = File(files, "library.json")
+    val settings get() = File(files, "settings.json")
+    val run get() = File(files, "run")
+    val covers get() = File(files, "covers")
+    /** Logs stay where the user can reach them. */
+    fun logs(context: Context) = File(context.getExternalFilesDir(null) ?: files, "logs")
+}
