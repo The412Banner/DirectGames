@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 2:33 PM EST — v0.3.1: crash fix (v0.3.0 installed 2:26 PM, crashed on Add game)
+## 2026-12-23 2:31 PM EST — v0.3.1 (e7f7c883, run 51419024962 green, staged sha 8568aaf2, NOT installed): crash fix (v0.3.0 installed 2:26 PM, crashed on Add game)
 - v0.3.0 stopped when a game was added or the library was read: Android's pattern library refuses a lone `}`; Java on a PC accepts it, so the unit tests passed. Fixed.
 - New check `tools/patterns/check.sh`: compiles every pattern of the app with Android's own library on the device (33 patterns, 0 bad; it reports the old mistake when put back). Run it before every install that touches a pattern.
 
