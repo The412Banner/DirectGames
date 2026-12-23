@@ -3,7 +3,7 @@
 ## 2026-12-23 2:49 PM EST — DATA LOSS: DirectGames v0.2.0 emptied the Odin's /sdcard at 2:00:07 PM (app disabled)
 - Cause (proven): after the update to v0.2.0 the app rebuilt its Windows pattern: `makeTemplate` -> Kotlin `deleteRecursively()`, which follows links; the old pattern's `dosdevices/d:` pointed to /storage/emulated/0. 160.9 GB, 10,515 listed files gone (Jedi Survivor 139.65 GB, Download 18 GB, screenshots, recordings). The SD card lost nothing (53,856 of 53,856 listed files present). v0.3.1 has the same fault: `com.directgames` is DISABLED on the Odin and must stay so until a fixed version is installed.
 - Fix: `Wipe.folder` (never follows links, only inside the app's own files) replaces every recursive delete; the pattern keeps no drive but C:; two tests (links to outside survive; no other recursive delete in the source). NOT built or device-tested yet.
-- BUILT + SAFE ON ANDROID 2:55 PM EST: v0.4.0 725d7eab (run 51423731635 green), on-device check `WipeCheck` = SAFE, staged Download/DirectGames-725d7eab.apk sha256 2ec20b60 (host == device). NOT installed; the app stays disabled until the owner says yes.
+- BUILT + SAFE ON ANDROID 2:55 PM EST: v0.4.0 93e4f3de (run 51424430327 green; restoring a save also no longer deletes in the user's own folder), on-device check `WipeCheck` = SAFE, staged Download/DirectGames-93e4f3de.apk sha256 b691d628 (host == device). NOT installed; the app stays disabled until the owner says yes.
 - Lesson: this exact fault (drive link + recursive delete) already cost data on 11-16 in another project. Any code that deletes a Wine folder gets the link test BEFORE its first install.
 - List of lost files: /root/archive/odin-wipe-20261223 (local only).
 
