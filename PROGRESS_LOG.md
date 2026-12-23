@@ -1,5 +1,9 @@
 # Progress log
 
+## 2026-12-23 3:11 PM EST — v0.4.0 (93e4f3de) INSTALLED on the owner's yes, app switched on again, first start SAFE
+- Full file lists of internal storage and SD card before and after the first start (which rebuilds the Windows pattern, the step that did the damage): nothing gone, twice.
+- Bug: a built-in part that only changed its name was not unpacked, then its old folder was removed ("Wine is missing"). Repaired on the device by hand, fixed in the code (name and folder count too). Needs a build before anybody else updates.
+
 ## 2026-12-23 2:49 PM EST — DATA LOSS: DirectGames v0.2.0 emptied the Odin's /sdcard at 2:00:07 PM (app disabled)
 - Cause (proven): after the update to v0.2.0 the app rebuilt its Windows pattern: `makeTemplate` -> Kotlin `deleteRecursively()`, which follows links; the old pattern's `dosdevices/d:` pointed to /storage/emulated/0. 160.9 GB, 10,515 listed files gone (Jedi Survivor 139.65 GB, Download 18 GB, screenshots, recordings). The SD card lost nothing (53,856 of 53,856 listed files present). v0.3.1 has the same fault: `com.directgames` is DISABLED on the Odin and must stay so until a fixed version is installed.
 - Fix: `Wipe.folder` (never follows links, only inside the app's own files) replaces every recursive delete; the pattern keeps no drive but C:; two tests (links to outside survive; no other recursive delete in the source). NOT built or device-tested yet.

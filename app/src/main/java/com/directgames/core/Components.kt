@@ -71,16 +71,17 @@ object Components {
     fun installBase(context: Context, progress: (Float) -> Unit) {
         val text = bundled(context)
         fun parse(t: String) = JSONArray(t).let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
-        // After an update only the parts that changed are unpacked again.
-        val old = runCatching { parse(installed.readText()).associate { it.getString("file") to it.getString("sha256") } }.getOrDefault(emptyMap())
+        // After an update only the parts that changed are unpacked again. A new name is a new folder too.
+        fun key(e: JSONObject) = e.getString("sha256") + e.optString("name") + e.optString("dir")
+        val old = runCatching { parse(installed.readText()).associate { it.getString("file") to key(it) } }.getOrDefault(emptyMap())
         val all = parse(text)
-        val entries = all.filter { old[it.getString("file")] != it.getString("sha256") }
+        val entries = all.filter { old[it.getString("file")] != key(it) || !target(it).isDirectory }
         val total = entries.sumOf { it.getLong("bytes") }.coerceAtLeast(1)
         var done = 0L
         for (e in entries) {
             val file = e.getString("file")
             val type = e.optString("type")
-            val target = if (type.isEmpty()) File(Paths.files, e.getString("dir")) else folder(PartType.valueOf(type), e.getString("name"))
+            val target = target(e)
             Wipe.folder(target)
             context.assets.open("base/$file").use { Archive.unpack(it, target) { n -> progress((done + n).toFloat() / total) } }
             if (type.isNotEmpty()) writeInfo(target, e.getString("name"), ours = true, mali = e.optBoolean("mali"))
@@ -97,6 +98,9 @@ object Components {
         }
         installed.writeText(text)
     }
+
+    /** Where a part that comes with the app is unpacked to. */
+    private fun target(e: JSONObject) = e.optString("type").let { if (it.isEmpty()) File(Paths.files, e.getString("dir")) else folder(PartType.valueOf(it), e.getString("name")) }
 
     private fun folder(type: PartType, name: String) =
         File(File(Paths.components, type.name.lowercase()), name.replace(Regex("[^A-Za-z0-9._+-]+"), "-").trim('-', '.').ifEmpty { "part" })
