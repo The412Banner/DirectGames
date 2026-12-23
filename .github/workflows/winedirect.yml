@@ -28,8 +28,10 @@ jobs:
           path: wine
       - name: Packages
         run: |
+          sudo dpkg --add-architecture i386
           sudo apt-get update -q
-          sudo apt-get install -yq flex bison autoconf ccache gcc-multilib g++-multilib
+          sudo apt-get install -yq flex bison gettext autoconf automake libtool pkg-config ccache gcc-multilib g++-multilib \
+            libwayland-bin libfreetype6-dev libfreetype6-dev:i386 libpng-dev zlib1g-dev
       - name: Cache the Windows compiler
         id: mingw
         uses: actions/cache@v4
@@ -57,7 +59,6 @@ jobs:
       - name: Wine build tools
         working-directory: wine
         run: |
-          sed -i 's|--without-wayland|--without-wayland --without-freetype|' build-scripts/build-step0.sh
           CC="ccache gcc" bash build-scripts/build-step0.sh
       - name: Configure
         working-directory: wine
