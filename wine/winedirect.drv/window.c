@@ -1,0 +1,274 @@
+#if 0
+#pragma makedep unix
+#endif
+
+/*
+ * DirectGames display driver for Wine
+ *
+ * Copyright 2026 The412Banner
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+
+#include "config.h"
+
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "winedirect.h"
+#include "wine/debug.h"
+
+WINE_DEFAULT_DEBUG_CHANNEL(direct);
+
+/* Wine keeps its own desktop: it stacks, frames, moves and activates windows as Windows does.
+ * We only tell the app where the top-level windows are and what they look like. */
+
+static BOOL is_top_level( HWND hwnd )
+{
+    HWND desktop = NtUserGetDesktopWindow();
+    return hwnd != desktop && NtUserGetAncestor( hwnd, GA_PARENT ) == desktop;
+}
+
+static BOOL is_shown( HWND hwnd )
+{
+    return NtUserIsWindowVisible( hwnd ) &&
+           !(NtUserGetWindowLongW( NtUserGetAncestor( hwnd, GA_ROOT ), GWL_STYLE ) & WS_MINIMIZE);
+}
+
+static void send_order(void)
+{
+    ULONG count = 256, shown = 0, i;
+    HWND *list = NULL;
+    NTSTATUS status;
+
+    for (;;)
+    {
+        if (!(list = malloc( count * sizeof(*list) ))) return;
+        status = NtUserBuildHwndList( 0, 0, FALSE, FALSE, 0, count, list, &count );
+        if (!status) break;
+        free( list );
+        if (status != STATUS_BUFFER_TOO_SMALL) return;
+    }
+    for (i = 0; i < count; i++)
+        if (list[i] != HWND_BOTTOM && NtUserIsWindowVisible( list[i] )) list[shown++] = list[i];
+    for (i = 0; !i || i < shown; i += 13)
+    {
+        struct dg_message msg = { DG_ORDER, { shown, i } };
+        ULONG j;
+        for (j = 0; j < 13 && i + j < shown; j++) msg.v[2 + j] = HandleToLong( list[i + j] );
+        link_send( &msg, -1 );
+    }
+    free( list );
+}
+
+void direct_SetDesktopWindow( HWND hwnd )
+{
+    struct dg_message msg = { DG_DESKTOP };
+    DWORD pid;
+
+    if (NtUserGetWindowThread( hwnd, &pid ) && pid == GetCurrentProcessId()) link_send( &msg, -1 );
+}
+
+BOOL direct_WindowPosChanging( HWND hwnd, UINT flags, BOOL shaped, const struct window_rects *rects )
+{
+    return is_top_level( hwnd );
+}
+
+void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
+                              const struct window_rects *rects, struct window_surface *surface )
+{
+    const RECT *r = &rects->visible;
+
+    if (hwnd == NtUserGetDesktopWindow())
+    {
+        struct dg_message msg = { DG_MODE, { rects->window.right - rects->window.left,
+                                             rects->window.bottom - rects->window.top } };
+        link_send( &msg, -1 );
+        return;
+    }
+    if (is_top_level( hwnd ))
+    {
+        struct dg_message msg = { DG_WINDOW, { HandleToLong( hwnd ), r->left, r->top, r->right - r->left,
+                                               r->bottom - r->top, is_shown( hwnd ) } };
+        link_send( &msg, -1 );
+        if (!(flags & SWP_NOZORDER) || (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))) send_order();
+    }
+}
+
+void direct_DestroyWindow( HWND hwnd )
+{
+    struct dg_message msg = { DG_GONE, { HandleToLong( hwnd ) } };
+    link_send( &msg, -1 );
+}
+
+static void send_alpha( HWND hwnd, BYTE alpha, BOOL per_pixel )
+{
+    struct dg_message msg = { DG_ALPHA, { HandleToLong( hwnd ), alpha, per_pixel } };
+    link_send( &msg, -1 );
+}
+
+void direct_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWORD flags )
+{
+    send_alpha( hwnd, (flags & LWA_ALPHA) ? alpha : 255, FALSE );
+}
+
+void direct_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags )
+{
+    send_alpha( hwnd, alpha, TRUE );
+}
+
+BOOL direct_ClipClientSurfaces( HWND hwnd )
+{
+    return TRUE;
+}
+
+/* pixels of windows drawn by the CPU */
+
+struct direct_surface
+{
+    struct window_surface header;
+    int                   fd;
+    UINT                 *pixels;
+    BOOL                  layered;
+};
+
+static void surface_set_clip( struct window_surface *surface, const RECT *rects, UINT count )
+{
+}
+
+static BOOL surface_flush( struct window_surface *base, const RECT *rect, const RECT *dirty,
+                           const BITMAPINFO *color, const void *bits, BOOL shape_changed,
+                           const BITMAPINFO *shape_info, const void *shape )
+{
+    struct direct_surface *surface = (struct direct_surface *)base;
+    int width = color->bmiHeader.biWidth, stride = 0, x, y;
+    struct dg_message msg = { DG_DAMAGE, { HandleToLong( base->hwnd ), dirty->left, dirty->top,
+                                           dirty->right - dirty->left, dirty->bottom - dirty->top } };
+
+    if (shape) stride = shape_info->bmiHeader.biSizeImage / abs( shape_info->bmiHeader.biHeight );
+    for (y = dirty->top; y < dirty->bottom; y++)
+    {
+        const UINT *src = (const UINT *)bits + y * width;
+        const BYTE *mask = shape ? (const BYTE *)shape + y * stride : NULL;
+        UINT *dst = surface->pixels + y * width;
+
+        for (x = dirty->left; x < dirty->right; x++)
+        {
+            if (mask && !(mask[x / 8] & (0x80 >> (x & 7)))) dst[x] = 0;
+            else dst[x] = surface->layered ? src[x] : src[x] | 0xff000000;
+        }
+    }
+    link_send( &msg, -1 );
+    return TRUE;
+}
+
+static void surface_destroy( struct window_surface *base )
+{
+    struct direct_surface *surface = (struct direct_surface *)base;
+
+    munmap( surface->pixels, (size_t)4 * base->rect.right * base->rect.bottom );
+    close( surface->fd );
+}
+
+static const struct window_surface_funcs surface_funcs = { surface_set_clip, surface_flush, surface_destroy };
+
+BOOL direct_CreateWindowSurface( HWND hwnd, BOOL layered, const RECT *rect, struct window_surface **ret )
+{
+    int width = rect->right - rect->left, height = rect->bottom - rect->top, fd;
+    struct dg_message msg = { DG_PIXELS, { HandleToLong( hwnd ), width, height } };
+    BITMAPINFO info = { .bmiHeader = { sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB, width * height * 4 } };
+    struct window_surface *base, *previous = *ret;
+    struct direct_surface *surface;
+    void *pixels;
+
+    if (previous && previous->funcs == &surface_funcs) return TRUE;
+    if (rect->left || rect->top)
+    {
+        FIXME( "surface of %p starts at %s\n", hwnd, wine_dbgstr_rect( rect ) );
+        return TRUE;
+    }
+    if ((fd = memory_file( "window", (size_t)width * height * 4, &pixels )) == -1) return TRUE;
+    if (!(base = window_surface_create( sizeof(*surface), &surface_funcs, hwnd, rect, &info, 0 )))
+    {
+        munmap( pixels, (size_t)width * height * 4 );
+        close( fd );
+        return TRUE;
+    }
+    surface = (struct direct_surface *)base;
+    surface->fd = fd;
+    surface->pixels = pixels;
+    surface->layered = layered;
+    link_send( &msg, fd );
+    if (!layered) send_alpha( hwnd, 255, FALSE );
+    if (previous) window_surface_release( previous );
+    *ret = base;
+    return TRUE;
+}
+
+/* the part of a window that a game draws with Vulkan */
+
+static void game_surface_send( HWND hwnd, BOOL attached )
+{
+    struct dg_message msg = { DG_CLIENT, { HandleToLong( hwnd ) } };
+    HWND top = NtUserGetAncestor( hwnd, GA_ROOT );
+    RECT rect = {0};
+
+    if (attached && top && NtUserGetClientRect( hwnd, &rect, NtUserGetDpiForWindow( hwnd ) ))
+    {
+        NtUserMapWindowPoints( hwnd, 0, (POINT *)&rect, 2, NtUserGetDpiForWindow( hwnd ) );
+        msg.v[1] = rect.left;
+        msg.v[2] = rect.top;
+        msg.v[3] = rect.right - rect.left;
+        msg.v[4] = rect.bottom - rect.top;
+        msg.v[5] = is_shown( hwnd );
+        msg.v[6] = HandleToLong( top );
+    }
+    link_send( &msg, -1 );
+}
+
+static void game_surface_destroy( struct client_surface *surface )
+{
+}
+
+static void game_surface_detach( struct client_surface *surface )
+{
+    game_surface_send( surface->hwnd, FALSE );
+}
+
+static void game_surface_update( struct client_surface *surface )
+{
+    game_surface_send( surface->hwnd, TRUE );
+}
+
+static void game_surface_present( struct client_surface *surface, HDC hdc )
+{
+}
+
+static const struct client_surface_funcs game_surface_funcs =
+{
+    .destroy = game_surface_destroy,
+    .detach = game_surface_detach,
+    .update = game_surface_update,
+    .present = game_surface_present,
+};
+
+struct client_surface *game_surface_create( HWND hwnd )
+{
+    struct client_surface *surface = client_surface_create( sizeof(*surface), &game_surface_funcs, hwnd );
+
+    if (surface) game_surface_send( hwnd, TRUE );
+    return surface;
+}

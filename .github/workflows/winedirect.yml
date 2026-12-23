@@ -1,0 +1,101 @@
+name: winedirect (Wine display part)
+on:
+  push:
+    branches: [main]
+    paths: ['wine/winedirect.drv/**', '.github/workflows/winedirect.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: winedirect-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The Wine this build belongs to: Proton 11.0-19.1 (layer v21).
+  WINE_REPO: The412Banner/proton-wine
+  WINE_COMMIT: da03271eb127ff3c913205f02e71da8b3895cbd0
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: dg }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WINE_REPO }}
+          ref: ${{ env.WINE_COMMIT }}
+          path: wine
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq flex bison autoconf ccache
+      - name: Cache the Windows compiler
+        id: mingw
+        uses: actions/cache@v4
+        with:
+          path: ~/mingw
+          key: bylaws-llvm-mingw-20250920
+      - name: Get the Windows compiler
+        if: steps.mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/mingw
+          curl -fsSL https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz | tar xJ -C ~/mingw --strip-components=1
+      - name: Cache compiled objects
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: winedirect-${{ github.sha }}
+          restore-keys: winedirect-
+      - name: Add our display part to the Wine source
+        working-directory: wine
+        run: |
+          cp -r ../dg/wine/winedirect.drv dlls/
+          sed -i 's|^WINE_CONFIG_MAKEFILE(dlls/winewayland.drv)|WINE_CONFIG_MAKEFILE(dlls/winedirect.drv)\n&|' configure.ac
+          grep -q 'dlls/winedirect.drv' configure.ac
+          bash build-scripts/build-step0-autogen.sh
+      - name: Wine build tools
+        working-directory: wine
+        run: CC="ccache gcc" bash build-scripts/build-step0.sh
+      - name: Configure
+        working-directory: wine
+        run: |
+          export PATH="$HOME/mingw/bin:$PATH"
+          N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          CC="ccache $N/aarch64-linux-android28-clang" AR=$N/llvm-ar RANLIB=$N/llvm-ranlib STRIP=$N/llvm-strip \
+          CFLAGS="-g0 -O2 -Wno-implicit-function-declaration -Wno-int-conversion" CROSSCFLAGS="-g0 -O2" \
+          LDFLAGS="-Wl,-z,max-page-size=16384" \
+          ./configure --host=aarch64-linux-android28 --enable-archs=arm64ec,aarch64,i386 --enable-win64 \
+            --with-mingw=clang --with-wine-tools=./wine-tools --disable-tests --disable-win16 \
+            --enable-wineandroid_drv=no --enable-winewayland_drv=no --without-x --without-wayland --without-freetype \
+            --without-fontconfig --without-gnutls --without-gstreamer --without-ffmpeg --without-alsa --without-pulse \
+            --without-sdl --without-dbus --without-cups --without-udev --without-usb --without-v4l2 --without-unwind \
+            --without-opengl --without-vulkan --without-capi --without-gphoto --without-sane --without-opencl \
+            --without-pcap --without-pcsclite --without-gssapi --without-krb5 --without-gettext --without-inotify \
+            --without-netapi --without-oss --without-piper --without-vosk --without-coreaudio
+      - name: Build
+        working-directory: wine
+        run: |
+          export PATH="$HOME/mingw/bin:$PATH"
+          make -j$(nproc) dlls/winedirect.drv/all include/all 2>&1 | tee build.log | grep -vE '^(ccache|clang|tools/|\./tools|\.\/wine-tools|/)' | tail -60
+          test "${PIPESTATUS[0]}" = 0
+          find dlls/winedirect.drv -type f -name 'winedirect.*' | xargs ls -l
+      - name: Collect
+        working-directory: wine
+        run: |
+          O=$GITHUB_WORKSPACE/out; mkdir -p $O/aarch64-windows $O/i386-windows $O/aarch64-unix
+          cp dlls/winedirect.drv/arm64ec-windows/winedirect.drv $O/aarch64-windows/ 2>/dev/null || cp dlls/winedirect.drv/aarch64-windows/winedirect.drv $O/aarch64-windows/
+          cp dlls/winedirect.drv/i386-windows/winedirect.drv $O/i386-windows/
+          cp dlls/winedirect.drv/winedirect.so $O/aarch64-unix/
+          $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $O/aarch64-unix/winedirect.so
+          file $O/*/*; ls -l $O/*
+          tar cJf $GITHUB_WORKSPACE/wine-headers.txz include
+      - uses: actions/upload-artifact@v4
+        with: { name: winedirect-11.0-19.1, path: out }
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' || github.run_number < 6
+        with: { name: wine-headers, path: wine-headers.txz, retention-days: 14 }
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: build-log, path: wine/build.log, retention-days: 5 }
