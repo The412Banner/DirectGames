@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """Makes the parts that go into the app (app/src/main/assets/base).
 
-pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS FFMPEG OUT
+pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS FFMPEG OPENGL OUT
   WORK        folder for downloads (kept, so a second run is quick)
   WINE        unpacked Proton 11.0-19.1 arm64ec layer
   HELPERS     folder with the libraries named in wine/helpers.txt
   WINEDIRECT  output of the winedirect build, with our winegstreamer.so in aarch64-unix
   PADS        our Direct controller from Bannerlator: system32 (arm64x) and syswow64 (i386)
   FFMPEG      output of the ffmpeg build
+  OPENGL      output of the opengl build
   EXTRAS      folder with system32 and syswow64 files games often need (OpenAL Soft)
 """
 import hashlib, json, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-if len(sys.argv) != 9:
+if len(sys.argv) != 10:
     sys.exit(__doc__)
-work, wine, helpers, direct, pads, extras, ffmpeg, out = map(Path, sys.argv[1:9])
+work, wine, helpers, direct, pads, extras, ffmpeg, opengl, out = map(Path, sys.argv[1:10])
 SKIP = {"winewayland", "winex11", "winealsa", "winepulse", "winebth"}
 
 
@@ -94,6 +95,9 @@ for line in (here.parent / "wine/helpers.txt").read_text().splitlines():
 # FFmpeg, for game videos.
 for name, version in (("avcodec", 62), ("avformat", 62), ("avutil", 60), ("swresample", 6), ("swscale", 9)):
     shutil.copy(ffmpeg / "lib" / f"lib{name}.so.{version}", h / f"lib{name}.so.{version}")
+# OpenGL on Vulkan.
+for f in (opengl / "lib").iterdir():
+    shutil.copy(f, h / f.name)
 add(h, "helpers", dir="helpers")
 add(pads, "pads", dir="pads")
 add(extras, "extras", dir="extras")

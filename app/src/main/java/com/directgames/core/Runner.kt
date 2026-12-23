@@ -90,6 +90,9 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("FEX_HALFBARRIERTSOENABLED", "0")
                 put("FEX_X87REDUCEDPRECISION", "1")
                 put("FEX_MULTIBLOCK", "1")
+                // OpenGL games: our own OpenGL (wine/opengl), with its work on a second core.
+                put("WINE_USE_EGL", "1")
+                put("mesa_glthread", "true")
                 put("DXVK_LOG_LEVEL", "info")
                 put("DXVK_LOG_PATH", "none")
                 put("VKD3D_DEBUG", "info")
