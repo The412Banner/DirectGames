@@ -42,6 +42,18 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     }
 
     companion object {
+        /**
+         * What a game needs, read from its own files: every helper file that the program, or a .dll
+         * beside it, names and that neither the game nor [has] brings. Microsoft's DirectX helpers are
+         * taken whenever a game names one, because Wine's own versions draw some games wrongly.
+         */
+        fun needed(exe: File, has: (String) -> Boolean): Set<WindowsPart> {
+            val beside = exe.parentFile?.listFiles().orEmpty().filter { it.isFile && it.extension.equals("dll", true) }
+            val there = beside.map { it.name.lowercase() }.toSet()
+            return (beside.take(80) + exe).flatMap { ExeInfo.imports(it) }.toSet().filter { it !in there }
+                .mapNotNull { n -> bringing(n)?.takeIf { it == DIRECT3D || !has(n) } }.toSet()
+        }
+
         /** A fixed state of the list, so that the checks above always match. */
         private const val SOURCE = "https://raw.githubusercontent.com/The412Banner/Bannerlator/2f5a352f7cb95f92ddb09180680c92b59c2ab5a8/app/src/main/assets/wincomponents"
 

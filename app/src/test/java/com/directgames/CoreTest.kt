@@ -136,4 +136,27 @@ class CoreTest {
         assertEquals(WindowsPart.VCRUN2010, WindowsPart.bringing("MSVCR100.dll"))
         assertNull(WindowsPart.bringing("OpenAL32.dll"))
     }
+
+    /** A tiny but valid 32-bit program that names the given .dll files. */
+    private fun program(vararg dlls: String): ByteArray {
+        val b = java.nio.ByteBuffer.allocate(4096).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.putShort(0, 0x5a4d); b.putInt(60, 64); b.putInt(64, 0x4550); b.putShort(70, 1); b.putShort(84, 224)
+        b.putShort(88, 0x10b); b.putInt(88 + 96 + 8, 0x1000)
+        val section = 88 + 224
+        b.putInt(section + 8, 0x1000); b.putInt(section + 12, 0x1000); b.putInt(section + 16, 0x800); b.putInt(section + 20, 0x400)
+        var text = 0x200
+        dlls.forEachIndexed { i, n -> b.putInt(0x400 + i * 20 + 12, 0x1000 + text); n.toByteArray().forEachIndexed { k, c -> b.put(0x400 + text + k, c) }; text += n.length + 1 }
+        return b.array()
+    }
+
+    @Test fun `a game's needs are read from its files`() {
+        val exe = File(temp.root, "game.exe").apply { writeBytes(program("KERNEL32.dll", "d3dx9_43.dll", "XAudio2_7.dll", "helper.dll")) }
+        File(temp.root, "helper.dll").writeBytes(program("MSVCR100.dll", "dplayx.dll"))
+        assertEquals(setOf("kernel32.dll", "d3dx9_43.dll", "xaudio2_7.dll", "helper.dll"), ExeInfo.imports(exe))
+        // Wine has these two, so only DirectX's helpers and DirectPlay are left.
+        assertEquals(setOf(WindowsPart.DIRECT3D, WindowsPart.DIRECTPLAY), WindowsPart.needed(exe) { it in setOf("xaudio2_7.dll", "msvcr100.dll", "d3dx9_43.dll") })
+        File(temp.root, "d3dx9_43.dll").writeBytes(program())
+        assertEquals(setOf(WindowsPart.DIRECTPLAY), WindowsPart.needed(exe) { it in setOf("xaudio2_7.dll", "msvcr100.dll") })
+        assertEquals(emptySet<String>(), ExeInfo.imports(File(temp.root, "nothing.exe")))
+    }
 }

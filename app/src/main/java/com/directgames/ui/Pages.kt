@@ -186,12 +186,12 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
             Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
             for (t in PartType.entries) Line(t.title, game.parts[t] ?: RECOMMENDED) { open = t.name }
             Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
-            Line("Windows components", if (game.windowsParts.isEmpty()) "Wine's own" else "${game.windowsParts.size} on") { open = "windows" }
+            Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
             Line("Run installer") { open = "installer" }
             Line("Saves") { open = "saves" }
             Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
             Line("Name", game.name) { open = "name" }
-            Line("Use recommended") { save(game.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = emptySet())) }
+            Line("Use recommended") { save(game.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = null)) }
             Line("Find cover") { scope.launch { withContext(Dispatchers.IO) { Covers.make(game, File(game.exe)) }; Toast.makeText(activity, if (game.cover.isFile) "Cover added" else "No cover found", Toast.LENGTH_SHORT).show() } }
             Line("Remove", warn = true) { open = "remove" }
         }
@@ -213,18 +213,22 @@ private fun WindowsPartsSheet(activity: MainActivity, start: GameEntry, onClose:
     var game by remember { mutableStateOf(start) }
     var busy by remember { mutableStateOf<WindowsPart?>(null) }
     var progress by remember { mutableStateOf(0f) }
+    // "Recommended" is what the game's own files ask for.
+    val found by produceState(emptySet<WindowsPart>()) { value = withContext(Dispatchers.IO) { Runner.windowsParts(start.copy(windowsParts = null)) } }
     Sheet("Windows components", { if (busy == null) onClose() }) {
+        Line(RECOMMENDED, chosen = game.windowsParts == null) { if (busy == null) { game = game.copy(windowsParts = null); onChange(game) } }
         for (p in WindowsPart.entries) {
-            val on = p in game.windowsParts
-            Line(p.title, if (busy == p) "${(progress * 100).toInt()} %" else if (p.installed) null else "${(p.bytes + 524_288) / 1_048_576} MB".replace("0 MB", "1 MB").takeIf { p.bytes < 1_048_576 * 100L }, chosen = on) {
+            val now = game.windowsParts ?: found
+            val on = p in now
+            Line(p.title, if (busy == p) "${(progress * 100).toInt()} %" else if (p.installed) null else "${maxOf(1, (p.bytes + 524_288) / 1_048_576)} MB", chosen = on) {
                 if (busy != null) return@Line
-                if (on) { game = game.copy(windowsParts = game.windowsParts - p); onChange(game) }
+                if (on) { game = game.copy(windowsParts = now - p); onChange(game) }
                 else {
                     busy = p; progress = 0f
                     scope.launch {
                         val r = runCatching { withContext(Dispatchers.IO) { p.install { progress = it } } }
                         busy = null
-                        r.onSuccess { game = game.copy(windowsParts = game.windowsParts + p); onChange(game) }
+                        r.onSuccess { game = game.copy(windowsParts = now + p); onChange(game) }
                             .onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show() }
                     }
                 }

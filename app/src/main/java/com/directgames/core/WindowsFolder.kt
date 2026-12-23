@@ -75,7 +75,7 @@ object WindowsFolder {
     }
 
     /** Brings [game]'s folder in line with its chosen parts, creating it when needed. */
-    fun prepare(game: GameEntry, wine: Part, translator: Part, dxvk: Part?, vkd3d: Part?): File {
+    fun prepare(game: GameEntry, wine: Part, translator: Part, dxvk: Part?, vkd3d: Part?, windowsParts: Set<WindowsPart>): File {
         makeTemplate(wine, translator)
         val dir = File(game.folder, "windows")
         val usedWine = File(game.folder, "wine.txt")
@@ -100,7 +100,7 @@ object WindowsFolder {
             // Microsoft's own parts, where this game has them switched on; Wine's own otherwise.
             for (p in WindowsPart.entries.filter { it.installed }) for (f in p.files(folder)) {
                 val own = File(wine.dir, "lib/wine/$builtin/${f.name}")
-                if (p in game.windowsParts) link(File(d, f.name), f) else if (own.isFile) link(File(d, f.name), own) else File(d, f.name).delete()
+                if (p in windowsParts) link(File(d, f.name), f) else if (own.isFile) link(File(d, f.name), own) else File(d, f.name).delete()
             }
             for (name in pads) File(Paths.files, "pads/$folder/xinput.dll").takeIf { it.isFile }?.let { link(File(d, name), it) }
         }

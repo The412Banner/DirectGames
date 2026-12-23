@@ -33,6 +33,9 @@ class Runner private constructor(private val process: Process, private val env: 
         }
     }
 
+    /** The part that brings the file this start failed on. */
+    fun missing(): WindowsPart? = Regex("import_dll Library (\\S+) \\(which is needed by").findAll(runCatching { log.readText() }.getOrDefault("")).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
+
     /** What the log says about a start that failed, in plain words. */
     fun reason(): String {
         val text = runCatching { log.readText() }.getOrDefault("")
@@ -113,7 +116,7 @@ class Runner private constructor(private val process: Process, private val env: 
         }
 
         /** Starts [game], or [program] (an installer the user picked) in the game's Windows. */
-        fun start(context: Context, game: GameEntry, program: File? = null): Runner {
+        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet()): Runner {
             val exe = program ?: File(game.exe)
             if (!exe.isFile) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
@@ -123,7 +126,8 @@ class Runner private constructor(private val process: Process, private val env: 
             val dxvk = part(PartType.DXVK)
             val vkd3d = part(PartType.VKD3D)
             Paths.run.mkdirs()
-            val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d)
+            val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
+            val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
             java.io.RandomAccessFile(padsFile, "rw").use { it.setLength(PADS_SIZE.toLong()) }
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
@@ -135,7 +139,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val sync = Sync.of(game)
             env -= Sync.names
             env += sync.environment
-            val own = game.windowsParts.filter { it.installed }.flatMap { it.overrides() }
+            val own = windowsParts.flatMap { it.overrides() }
             if (own.isNotEmpty()) env["WINEDLLOVERRIDES"] = own.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
             // Finish drawing while new shaders are still being built, instead of stopping for each.
             env["DXVK_ASYNC"] = "1"
@@ -148,7 +152,7 @@ class Runner private constructor(private val process: Process, private val env: 
             log.writeText(
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${game.windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nSize: $size\n\n"
             )
             val what = when {
@@ -160,6 +164,15 @@ class Runner private constructor(private val process: Process, private val env: 
             val b = ProcessBuilder(command).directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, log)
+        }
+
+        /** The Windows components a game gets: the user's choice, or what its files ask for. */
+        fun windowsParts(game: GameEntry): Set<WindowsPart> {
+            game.windowsParts?.let { return it }
+            val wine = Components.chosen(PartType.WINE, game.parts[PartType.WINE]) ?: return emptySet()
+            val exe = File(game.exe)
+            val builtin = if (ExeInfo.is64Bit(exe) == false) "i386-windows" to "syswow64" else "aarch64-windows" to "system32"
+            return WindowsPart.needed(exe) { File(wine.dir, "lib/wine/${builtin.first}/$it").isFile || File(Paths.files, "extras/${builtin.second}/$it").isFile }
         }
 
         fun size(game: GameEntry) = game.size ?: Settings.size ?: GameEntry.DEFAULT_SIZE

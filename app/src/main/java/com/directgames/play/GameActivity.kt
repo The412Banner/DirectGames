@@ -72,12 +72,12 @@ class GameActivity : ComponentActivity() {
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
-        val display = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "")
-        display.holder.visibility = View.GONE
-        hud = display
+        val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "")
+        counter.holder.visibility = View.GONE
+        hud = counter
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(display.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(counter.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         view.requestFocus()
@@ -91,12 +91,24 @@ class GameActivity : ComponentActivity() {
         ui.post(tick)
     }
 
-    private fun play(entry: GameEntry) {
-        val began = System.currentTimeMillis()
+    var step by mutableStateOf(""); private set
+
+    /** Gets [parts] that are not there yet. Without a connection the game starts without them. */
+    private fun fetch(parts: Set<WindowsPart>) {
+        for (p in parts.filter { !it.installed }) {
+            runCatching { p.install { f -> ui.post { step = "${p.title}  ${(f * 100).toInt()} %" } } }.onFailure { android.util.Log.w("DirectGames", "component", it) }
+        }
+        ui.post { step = "" }
+    }
+
+    private fun play(entry: GameEntry, extra: Set<WindowsPart> = emptySet()) {
         try {
+            fetch(Runner.windowsParts(entry) + extra)
+            if (ending) { ui.post { finish() }; return }
+            val began = System.currentTimeMillis()
             Library.put(entry.copy(lastPlayed = began))
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program)
+            val r = Runner.start(this, entry, program, extra)
             runner = r
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
@@ -111,7 +123,14 @@ class GameActivity : ComponentActivity() {
             }
             val shown = Screen.stats().frames > 0
             val why = r.reason()
+            val missing = r.missing()
             r.stop()
+            // The log names a file we can bring: get it and try once more.
+            if (!shown && !ending && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
+                runner = null
+                play(entry, extra + missing)
+                return
+            }
             if (Settings.autoBackup && program == null) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
             ui.post {
                 if (ending || shown || program != null) finish() else { problem = why; loading = false }

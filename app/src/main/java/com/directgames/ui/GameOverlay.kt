@@ -30,7 +30,10 @@ fun GameOverlay(a: GameActivity) = AppTheme {
             Column(Modifier.align(Alignment.Center).padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(game?.name ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.White)
                 val problem = a.problem
-                if (problem == null) LinearProgressIndicator(Modifier.width(220.dp)) else {
+                if (problem == null) {
+                    LinearProgressIndicator(Modifier.width(220.dp))
+                    if (a.step.isNotEmpty()) Text(a.step, color = Color.White)
+                } else {
                     Text(problem, textAlign = TextAlign.Center, color = Color.White)
                     val first = remember { FocusRequester() }
                     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }

@@ -20,7 +20,7 @@ class ExeInfo private constructor(val is64: Boolean, val product: String?, val i
         }.getOrNull()
 
         private class Section(val address: Long, val size: Long, val offset: Long)
-        private class Header(val is64: Boolean, val resource: Long, val sections: List<Section>) {
+        private class Header(val is64: Boolean, val resource: Long, val imports: Long, val delayed: Long, val sections: List<Section>) {
             fun offset(address: Long) = sections.firstOrNull { address >= it.address && address < it.address + it.size }?.let { it.offset + address - it.address }
         }
 
@@ -43,14 +43,41 @@ class ExeInfo private constructor(val is64: Boolean, val product: String?, val i
             val optional = h.getShort(20).toInt() and 0xffff
             val o = bytes(r, pe + 24, optional)
             val is64 = o.getShort(0).toInt() == 0x20b
-            val directory = (if (is64) 112 else 96) + 2 * 8
-            val resource = if (optional >= directory + 8) o.getInt(directory).toLong() and 0xffffffffL else 0
+            // The list of tables: 1 = imports, 2 = resources, 13 = imports loaded later.
+            fun table(n: Int): Long { val at = (if (is64) 112 else 96) + n * 8; return if (optional >= at + 8) o.getInt(at).toLong() and 0xffffffffL else 0 }
             val list = (0 until sections).map { i ->
                 val s = bytes(r, pe + 24 + optional + 40L * i, 40)
                 Section(s.getInt(12).toLong() and 0xffffffffL, maxOf(s.getInt(8), s.getInt(16)).toLong() and 0xffffffffL, s.getInt(20).toLong() and 0xffffffffL)
             }
-            return Header(is64, resource, list)
+            return Header(is64, table(2), table(1), table(13), list)
         }
+
+        /** The .dll files a program names, in lower case. */
+        fun imports(f: File): Set<String> = runCatching {
+            RandomAccessFile(f, "r").use { r ->
+                val h = header(r) ?: return emptySet()
+                val out = HashSet<String>()
+                fun name(address: Long) {
+                    val at = h.offset(address) ?: return
+                    val b = bytes(r, at, minOf(260L, r.length() - at).toInt()).array()
+                    val n = String(b, 0, b.indexOf(0).coerceAtLeast(0), Charsets.US_ASCII).lowercase()
+                    if (n.endsWith(".dll")) out += n
+                }
+                fun walk(address: Long, size: Int, field: Int) {
+                    var at = h.offset(address) ?: return
+                    repeat(1000) {
+                        val e = bytes(r, at, size)
+                        val n = e.getInt(field).toLong() and 0xffffffffL
+                        if (n == 0L) return
+                        name(n)
+                        at += size
+                    }
+                }
+                if (h.imports != 0L) walk(h.imports, 20, 12)
+                if (h.delayed != 0L) walk(h.delayed, 32, 4)
+                out
+            }
+        }.getOrDefault(emptySet())
 
         /** Product name, and the best icon as a one-picture .ico file. */
         private fun resources(r: RandomAccessFile, h: Header): Pair<String?, ByteArray?> {
