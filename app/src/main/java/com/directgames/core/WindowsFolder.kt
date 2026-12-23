@@ -55,17 +55,18 @@ object WindowsFolder {
         return at
     }
 
-    private fun same(a: File, b: File): Boolean {
-        a.inputStream().use { x -> b.inputStream().use { y ->
+    private fun same(a: File, b: File): Boolean = a.inputStream().use { x ->
+        b.inputStream().use { y ->
             val p = ByteArray(1 shl 16)
             val q = ByteArray(1 shl 16)
-            while (true) {
-                val n = x.readFully(p)
-                if (n != y.readFully(q)) return false
-                if (n == 0) return true
-                for (i in 0 until n) if (p[i] != q[i]) return false
+            var equal = true
+            var n = 1
+            while (equal && n > 0) {
+                n = x.readFully(p)
+                equal = n == y.readFully(q) && (0 until n).all { p[it] == q[it] }
             }
-        } }
+            equal
+        }
     }
 
     private fun link(at: File, to: File) {
