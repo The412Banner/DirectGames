@@ -45,7 +45,7 @@ class GameActivity : ComponentActivity() {
     var limit by mutableStateOf(0); private set
 
     private lateinit var view: SurfaceView
-    private lateinit var overlay: ComposeView
+    private lateinit var cover: ComposeView
     private var pads: Pads? = null
     @Volatile private var runner: Runner? = null
     @Volatile private var ending = false
@@ -72,10 +72,10 @@ class GameActivity : ComponentActivity() {
             setOnGenericMotionListener { _, e -> mouse(e) }
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
-        overlay = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
+        cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(overlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         view.requestFocus()
 

@@ -44,8 +44,28 @@ object WindowsFolder {
     private fun share(copies: File, originals: File) {
         for (f in copies.listFiles().orEmpty()) {
             val o = File(originals, f.name)
-            if (f.isFile && o.isFile && !Files.isSymbolicLink(f.toPath()) && f.length() == o.length() && Files.mismatch(f.toPath(), o.toPath()) == -1L) link(f, o)
+            if (f.isFile && o.isFile && !Files.isSymbolicLink(f.toPath()) && f.length() == o.length() && same(f, o)) link(f, o)
         }
+    }
+
+    /** Fills [into] as far as the stream goes. */
+    private fun java.io.InputStream.readFully(into: ByteArray): Int {
+        var at = 0
+        while (at < into.size) { val n = read(into, at, into.size - at); if (n < 0) break; at += n }
+        return at
+    }
+
+    private fun same(a: File, b: File): Boolean {
+        a.inputStream().use { x -> b.inputStream().use { y ->
+            val p = ByteArray(1 shl 16)
+            val q = ByteArray(1 shl 16)
+            while (true) {
+                val n = x.readFully(p)
+                if (n != y.readFully(q)) return false
+                if (n == 0) return true
+                for (i in 0 until n) if (p[i] != q[i]) return false
+            }
+        } }
     }
 
     private fun link(at: File, to: File) {
