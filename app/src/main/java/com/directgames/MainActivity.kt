@@ -15,6 +15,9 @@ class MainActivity : ComponentActivity() {
     /** Goes up every time the app comes back, so that lists are read again. */
     val visits = mutableIntStateOf(0)
 
+    /** The open tab inside a page, moved with L2 and R2. */
+    val turn = mutableIntStateOf(0)
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
@@ -30,6 +33,8 @@ class MainActivity : ComponentActivity() {
         when (code) {
             KeyEvent.KEYCODE_BUTTON_L1 -> page.intValue = (page.intValue + 3) % 4
             KeyEvent.KEYCODE_BUTTON_R1 -> page.intValue = (page.intValue + 1) % 4
+            KeyEvent.KEYCODE_BUTTON_L2 -> turn.intValue--
+            KeyEvent.KEYCODE_BUTTON_R2 -> turn.intValue++
             else -> return super.onKeyDown(code, e)
         }
         return true

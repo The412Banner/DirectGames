@@ -179,4 +179,36 @@ class CoreTest {
     @Test fun `every kind has somewhere to come from`() {
         for (t in PartType.entries) for (gpu in listOf("Adreno (TM) 830", "Mali-G57 MC2")) assertTrue("$t $gpu", Repo.all.any { it.has(t, Phone(gpu)) })
     }
+
+    @Test fun `titles are matched like a person would`() {
+        assertEquals(1.0, GameNames.match("DiRT Showdown", "DIRT Showdown"), 0.0)
+        assertTrue(GameNames.match("Dirt 3", "DiRT 3: Complete Edition") >= GameNames.SURE)
+        assertTrue(GameNames.match("DOOM II", "Doom 2") >= GameNames.SURE)
+        assertTrue(GameNames.match("HollowKnight", "Hollow Knight") >= GameNames.SURE)
+        assertTrue(GameNames.match("Batman Arkham City GOTY", "Batman: Arkham City - Game of the Year Edition") >= GameNames.SURE)
+        assertTrue(GameNames.match("Hades", "Hades II") < GameNames.SURE)
+        assertTrue(GameNames.match("DiRT 3", "DiRT 2") < GameNames.SURE)
+        assertTrue(GameNames.match("Crysis 3", "Crysis 3 Remastered") < GameNames.SURE)
+        assertTrue(GameNames.match("Streets of Rage Remake", "Streets of Rage 4") < GameNames.SURE)
+        assertEquals("The Witcher 3: Wild Hunt", GameNames.pick("The Witcher 3", listOf("The Witcher 2: Assassins of Kings", "The Witcher 3: Wild Hunt")) { it })
+        assertNull(GameNames.pick("Batman", listOf("Batman: Arkham City", "Batman: Arkham Origins")) { it })
+    }
+
+    @Test fun `folder names become titles`() {
+        assertEquals("Hollow Knight", GameNames.tidy("Hollow Knight [FitGirl Repack]"))
+        assertEquals("Dead Cells", GameNames.tidy("Dead.Cells.v1.2.3-CODEX".replace("-", ".")))
+        assertEquals("Insane 2", GameNames.tidy("Insane_2"))
+        assertEquals("Left 4 Dead 2", GameNames.tidy("Left 4 Dead 2 v2.2.4.1"))
+    }
+
+    @Test fun `a game's files name it`() {
+        val apps = temp.newFolder("steamapps")
+        val exe = File(apps, "common/dirt 3/bin/win64/dirt3_game.exe").also { it.parentFile!!.mkdirs(); it.writeText("x") }
+        File(apps, "appmanifest_44320.acf").writeText("\"AppState\"\n{\n\t\"appid\"\t\t\"44320\"\n\t\"name\"\t\t\"DiRT 3\"\n\t\"installdir\"\t\t\"DiRT 3\"\n}")
+        assertEquals(GameNames.Known(44320, listOf("DiRT 3", "dirt3 game")).steam, GameNames.known(exe, null).steam)
+        assertEquals("DiRT 3", GameNames.known(exe, "Unity Player").names.first())
+        val other = File(temp.root, "Games/Insane 2/Insane2.exe").also { it.parentFile!!.mkdirs(); it.writeText("x") }
+        File(other.parentFile, "steam_appid.txt").writeText("480")
+        assertEquals(GameNames.Known(null, listOf("Insane 2")), GameNames.known(other, "Insane2"))
+    }
 }

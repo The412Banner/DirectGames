@@ -1,6 +1,7 @@
 package com.directgames.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -10,8 +11,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -142,27 +146,58 @@ private val limits = listOf(0, 30, 40, 60, 90, 120)
 private val syncs = listOf<Pair<String, String?>>(RECOMMENDED to null) + Sync.entries.map { it.title to it.id }
 private fun limitName(v: Int) = if (v == 0) "Off" else "$v FPS"
 
+private val arts = listOf("3D" to "3d", "Flat" to "flat", "Off" to "off")
+private fun onOff(v: Boolean) = if (v) "On" else "Off"
+
 @Composable
 fun SettingsPage(activity: MainActivity) {
     var version by remember { mutableIntStateOf(0) }
-    var open by remember { mutableIntStateOf(0) }
+    var open by remember { mutableStateOf("") }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val names = listOf("Picture", "Games", "Art", "About")
+    val turn by activity.turn
+    var seen by remember { mutableIntStateOf(turn) }
+    LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
+    val first = remember { FocusRequester() }
+    FocusFirst(first, tab)
     Page {
-        key(version) {
-            Line("Picture size", Settings.size ?: "$RECOMMENDED (${GameEntry.DEFAULT_SIZE})") { open = 1 }
-            Line("Frame limit", limitName(Settings.limit)) { open = 2 }
-            Line("Sync", Sync.byId(Settings.sync)?.title ?: "$RECOMMENDED (${Sync.ESYNC.title})") { open = 4 }
-            Line("HUD", Hud.name(Settings.hud)) { open = 5 }
-            Line("Back up saves after playing", if (Settings.autoBackup) "On" else "Off") { Settings.autoBackup = !Settings.autoBackup; version++ }
-            Line("Logs") { open = 3 }
+        TabRow(names, tab) { tab = it }
+        Column(Modifier.focusRequester(first).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            key(version) {
+                when (tab) {
+                    0 -> {
+                        Line("Picture size", Settings.size ?: "$RECOMMENDED (${GameEntry.DEFAULT_SIZE})") { open = "size" }
+                        Line("Frame limit", limitName(Settings.limit)) { open = "limit" }
+                        Line("HUD", Hud.name(Settings.hud)) { open = "hud" }
+                    }
+                    1 -> {
+                        Line("Sync", Sync.byId(Settings.sync)?.title ?: "$RECOMMENDED (${Sync.ESYNC.title})") { open = "sync" }
+                        Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
+                    }
+                    2 -> {
+                        Line("Game art", arts.first { it.second == Settings.art }.first) { open = "art" }
+                        Line("Previews", onOff(Settings.previews)) { Settings.previews = !Settings.previews; version++ }
+                        if (Settings.previews) {
+                            Line("Preview sound", onOff(Settings.previewSound)) { Settings.previewSound = !Settings.previewSound; version++ }
+                            Line("Previews on Wi-Fi only", onOff(Settings.previewWifi)) { Settings.previewWifi = !Settings.previewWifi; version++ }
+                        }
+                    }
+                    else -> {
+                        Line("Logs") { open = "logs" }
+                        Text("DirectGames ${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}  ·  ${Phone.current.shortName}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
         }
-        Text("DirectGames ${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}  ·  ${Phone.current.shortName}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
+    fun done() { version++; open = "" }
     when (open) {
-        1 -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, Settings.size, { open = 0 }) { Settings.size = it; version++; open = 0 }
-        2 -> Choices("Frame limit", limits.map { limitName(it) to it }, Settings.limit, { open = 0 }) { Settings.limit = it; version++; open = 0 }
-        4 -> Choices("Sync", syncs, Settings.sync, { open = 0 }) { Settings.sync = it; version++; open = 0 }
-        5 -> Choices("HUD", Hud.sizes.map { Hud.name(it) to it }, Settings.hud, { open = 0 }) { Settings.hud = it; version++; open = 0 }
-        3 -> Sheet("Logs", { open = 0 }) {
+        "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, Settings.size, { open = "" }) { Settings.size = it; done() }
+        "limit" -> Choices("Frame limit", limits.map { limitName(it) to it }, Settings.limit, { open = "" }) { Settings.limit = it; done() }
+        "sync" -> Choices("Sync", syncs, Settings.sync, { open = "" }) { Settings.sync = it; done() }
+        "hud" -> Choices("HUD", Hud.sizes.map { Hud.name(it) to it }, Settings.hud, { open = "" }) { Settings.hud = it; done() }
+        "art" -> Choices("Game art", arts, Settings.art, { open = "" }) { Settings.art = it; done() }
+        "logs" -> Sheet("Logs", { open = "" }) {
             val logs = remember { Logs.all(activity) }
             if (logs.isEmpty()) Text("No logs yet", Modifier.padding(12.dp), color = Color.White)
             for (l in logs) Line(l.nameWithoutExtension, "Share") { Logs.share(activity, l) }
@@ -172,22 +207,27 @@ fun SettingsPage(activity: MainActivity) {
 
 @Composable
 fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
     var game by remember { mutableStateOf(start) }
     var open by remember { mutableStateOf("") }
-    fun save(g: GameEntry) { game = g; Library.put(g); open = "" }
+    var tab by remember { mutableIntStateOf(0) }
+    fun keep(how: (GameEntry) -> GameEntry) { Library.change(game.id, how)?.let { game = it } }
+    fun save(how: (GameEntry) -> GameEntry) { keep(how); open = "" }
 
     val type = PartType.entries.firstOrNull { it.name == open }
+    val slot = Slot.entries.firstOrNull { it.name == open }
     when {
-        type != null -> PartChooser(type, game.parts[type], RECOMMENDED, { open = "" }) { save(game.copy(parts = if (it == null) game.parts - type else game.parts + (type to it))) }
-        open == "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, game.size, { open = "" }) { save(game.copy(size = it)) }
-        open == "limit" -> Choices("Frame limit", listOf<Pair<String, Int?>>(RECOMMENDED to null) + limits.map { limitName(it) to it }, game.limit, { open = "" }) { save(game.copy(limit = it)) }
-        open == "sync" -> Choices("Sync", syncs, game.sync, { open = "" }) { save(game.copy(sync = it)) }
-        open == "windows" -> WindowsPartsSheet(activity, game, { open = "" }) { g -> game = g; Library.put(g) }
+        type != null -> PartChooser(type, game.parts[type], RECOMMENDED, { open = "" }) { n -> save { it.copy(parts = if (n == null) it.parts - type else it.parts + (type to n)) } }
+        slot != null -> ArtChooser(game, slot, { open = "" }) { game = it }
+        open == "match" -> MatchChooser(game, { open = "" }) { game = it }
+        open == "clip" -> ClipChooser(game, { open = "" }) { c -> save { it.copy(clip = c) } }
+        open == "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, game.size, { open = "" }) { v -> save { it.copy(size = v) } }
+        open == "limit" -> Choices("Frame limit", listOf<Pair<String, Int?>>(RECOMMENDED to null) + limits.map { limitName(it) to it }, game.limit, { open = "" }) { v -> save { it.copy(limit = v) } }
+        open == "sync" -> Choices("Sync", syncs, game.sync, { open = "" }) { v -> save { it.copy(sync = v) } }
+        open == "windows" -> WindowsPartsSheet(activity, game, { open = "" }) { g -> keep { it.copy(windowsParts = g.windowsParts) } }
         open == "installer" -> FilePicker("Run installer", { open = "" }, folder = false, accept = { it.extension.lowercase() in setOf("exe", "msi", "bat", "cmd") }, start = File(game.exe).parentFile) { f -> open = ""; onClose(); GameActivity.open(activity, game, f) }
-        open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> game = g; Library.put(g) }
-        open == "name" -> TextSheet("Name", game.name, { open = "" }) { if (it.isNotBlank()) save(game.copy(name = it.trim())) else open = "" }
-        open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { save(game.copy(arguments = it.trim())) }
+        open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
+        open == "name" -> TextSheet("Name", game.name, { open = "" }) { n -> if (n.isNotBlank()) save { it.copy(name = n.trim()) } else open = "" }
+        open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { n -> save { it.copy(arguments = n.trim()) } }
         open == "remove" -> {
             var saves by remember { mutableStateOf(false) }
             Sheet("Remove ${game.name}?", { open = "" }, bottom = {
@@ -195,19 +235,33 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 PillButton("Remove", main = true) { Library.remove(game, saves); onClose() }
             }) { Line("Delete its saves too", chosen = saves) { saves = !saves } }
         }
-        else -> Sheet(game.name, onClose) {
-            Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
-            Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
-            for (t in PartType.entries) Line(t.title, game.parts[t] ?: RECOMMENDED) { open = t.name }
-            Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
-            Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
-            Line("Run installer") { open = "installer" }
-            Line("Saves") { open = "saves" }
-            Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
-            Line("Name", game.name) { open = "name" }
-            Line("Use recommended") { save(game.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = null)) }
-            Line("Find cover") { scope.launch { withContext(Dispatchers.IO) { Covers.make(game, File(game.exe)) }; Toast.makeText(activity, if (game.cover.isFile) "Cover added" else "No cover found", Toast.LENGTH_SHORT).show() } }
-            Line("Remove", warn = true) { open = "remove" }
+        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Picture", "System", "Art"), tab = tab, onTab = { tab = it }) {
+            fun part(t: PartType) = game.parts[t] ?: RECOMMENDED
+            when (tab) {
+                0 -> {
+                    Line("Saves") { open = "saves" }
+                    Line("Name", game.name) { open = "name" }
+                    Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
+                    Line("Run installer") { open = "installer" }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = null) } }
+                    Line("Remove", warn = true) { open = "remove" }
+                }
+                1 -> {
+                    Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
+                    Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
+                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D)) Line(t.title, part(t)) { open = t.name }
+                }
+                2 -> {
+                    for (t in listOf(PartType.WINE, PartType.FEX)) Line(t.title, part(t)) { open = t.name }
+                    Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
+                    Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
+                }
+                else -> {
+                    Line("Game", game.title ?: "Not found") { open = "match" }
+                    for (s in Slot.entries) Line(s.title, if (s in game.ownArt) (if (Artwork.file(game, s).isFile) "Own" else "None") else if (Artwork.file(game, s).isFile) "Automatic" else "Not found") { open = s.name }
+                    Line("Preview", when (game.clip) { null -> "Automatic"; "" -> "None"; else -> "Own" }) { open = "clip" }
+                }
+            }
         }
     }
 }
@@ -262,7 +316,7 @@ fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
         key(version) { for (g in games) Line(g.name, Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None") { files { open = g } } }
     }
-    open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { Library.put(it); open = it; onChange() } }
+    open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }
 }
 
 /** Back up, put back, bring in. */

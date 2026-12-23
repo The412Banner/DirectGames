@@ -42,4 +42,22 @@ object Settings {
     var autoBackup: Boolean
         get() = data.optBoolean("autoBackup", true)
         set(v) = set("autoBackup", v)
+
+    /** Game art behind the library: "3d", "flat" or "off". */
+    var art: String
+        get() = data.optString("art").ifEmpty { "3d" }
+        set(v) = set("art", v)
+
+    /** Trailers behind the chosen game. */
+    var previews: Boolean
+        get() = data.optBoolean("previews")
+        set(v) = set("previews", v)
+
+    var previewSound: Boolean
+        get() = data.optBoolean("previewSound")
+        set(v) = set("previewSound", v)
+
+    var previewWifi: Boolean
+        get() = data.optBoolean("previewWifi", true)
+        set(v) = set("previewWifi", v)
 }

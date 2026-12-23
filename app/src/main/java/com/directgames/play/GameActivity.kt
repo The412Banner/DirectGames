@@ -106,7 +106,7 @@ class GameActivity : ComponentActivity() {
             fetch(Runner.windowsParts(entry) + extra)
             if (ending) { ui.post { finish() }; return }
             val began = System.currentTimeMillis()
-            Library.put(entry.copy(lastPlayed = began))
+            Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
             val r = Runner.start(this, entry, program, extra)
             runner = r

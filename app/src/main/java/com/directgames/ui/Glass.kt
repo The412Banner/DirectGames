@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -97,9 +98,9 @@ fun Modifier.choice(shape: Shape = RoundedCornerShape(14.dp), grow: Float = 1.03
 
 /** A picture from a file, read off the main thread and no larger than needed. */
 @Composable
-fun rememberPicture(file: File?, width: Int): ImageBitmap? {
+fun rememberPicture(file: File?, width: Int, version: Any? = null): ImageBitmap? {
     var picture by remember(file?.path) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(file?.path, file?.lastModified()) {
+    LaunchedEffect(file?.path, file?.lastModified(), version) {
         picture = withContext(Dispatchers.IO) {
             if (file == null || !file.isFile) null else runCatching {
                 val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -171,16 +172,43 @@ fun FocusFirst(on: FocusRequester, key: Any?) {
     }
 }
 
+/** Tabs in a row; they share the width when [fill] is set. */
+@Composable
+fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, onPick: (Int) -> Unit) {
+    Row(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { i, name ->
+            Box(
+                (if (fill) Modifier.weight(1f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPick(i) }
+                    .then(if (i == now) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
+                    .heightIn(min = 48.dp).padding(horizontal = if (fill) 2.dp else 18.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(name, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (fill) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium) }
+        }
+    }
+}
+
+/** The controller's shoulder buttons inside a panel: -1 for the tab before, 1 for the one after. */
+private fun shoulder(e: KeyEvent): Int = when (e.key) {
+    Key.ButtonL1, Key.ButtonL2 -> -1
+    Key.ButtonR1, Key.ButtonR2 -> 1
+    else -> 0
+}
+
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val start = remember { FocusRequester() }
-        FocusFirst(start, title)
+        FocusFirst(start, title to tab)
         Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
             Column(
                 // Taps on the panel itself must not close it.
-                Modifier.widthIn(max = 520.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }
+                Modifier.widthIn(max = 520.dp).fillMaxWidth()
+                    .onPreviewKeyEvent { e ->
+                        val step = if (tabs.isEmpty()) 0 else shoulder(e)
+                        if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onTab((tab + step + tabs.size) % tabs.size)
+                        step != 0
+                    }.pointerInput(Unit) { detectTapGestures { } }
                     .clip(RoundedCornerShape(24.dp)).background(Color(0xFF121828)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -188,6 +216,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, bottom: (@
                     Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
+                if (tabs.isNotEmpty()) TabRow(tabs, tab, onPick = onTab)
                 Column(Modifier.weight(1f, fill = false).focusRequester(start).focusGroup().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }

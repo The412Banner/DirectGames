@@ -19,10 +19,21 @@ data class GameEntry(
     val windowsParts: Set<WindowsPart>? = null,
     /** A folder with saves outside the game's Windows, for games that write beside their .exe. */
     val saveFolder: String? = null,
+    /** The game as Steam and SteamGridDB know it, once found. */
+    val title: String? = null,
+    val steam: Int? = null,
+    val grid: Int? = null,
+    /** When the art finder last looked. */
+    val artDate: Long = 0,
+    /** Pictures the user chose (or took away); the finder leaves them alone. */
+    val ownArt: Set<Slot> = emptySet(),
+    /** The preview: null finds one, empty is none, else a link or a file. */
+    val clip: String? = null,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
     val art get() = File(Paths.covers, "$id-wide.jpg")
+    val logo get() = File(Paths.covers, "$id-logo.png")
     val icon get() = File(Paths.covers, "$id.png")
 
     fun picture(): File? = listOf(cover, icon).firstOrNull { it.isFile }
@@ -42,13 +53,19 @@ object Library {
 
     private fun read(o: JSONObject): GameEntry {
         val parts = o.optJSONObject("parts") ?: JSONObject()
+        val exe = File(o.getString("exe"))
+        // Version 0.1 could read a name wrongly.
+        val name = o.getString("name").let { n -> if (n.any { it < ' ' }) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
         return GameEntry(
-            o.getString("id"), o.getString("name"), o.getString("exe"), o.optString("arguments"), o.optLong("played"),
+            o.getString("id"), name, o.getString("exe"), o.optString("arguments"), o.optLong("played"),
             o.optString("size").ifEmpty { null }, if (o.has("limit")) o.getInt("limit") else null,
             PartType.entries.mapNotNull { t -> parts.optString(t.name).ifEmpty { null }?.let { t to it } }.toMap(),
             o.optString("sync").ifEmpty { null },
             o.optJSONArray("windowsParts")?.let { a -> (0 until a.length()).mapNotNull { i -> WindowsPart.entries.firstOrNull { it.id == a.optString(i) } } }?.toSet(),
             o.optString("saveFolder").ifEmpty { null },
+            o.optString("title").ifEmpty { null }, o.optInt("steam").takeIf { it > 0 }, o.optInt("grid").takeIf { it > 0 }, o.optLong("artDate"),
+            o.optString("ownArt").split(' ').mapNotNull { n -> Slot.entries.firstOrNull { it.name == n } }.toSet(),
+            if (o.has("clip")) o.getString("clip") else null,
         )
     }
 
@@ -58,6 +75,8 @@ object Library {
             JSONObject().put("id", g.id).put("name", g.name).put("exe", g.exe).put("arguments", g.arguments).put("played", g.lastPlayed)
                 .apply { g.size?.let { put("size", it) }; g.limit?.let { put("limit", it) }; g.sync?.let { put("sync", it) }; g.saveFolder?.let { put("saveFolder", it) } }
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
+                .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
+                .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )
         // Written beside the old file first, so a full disk cannot empty the library.
@@ -68,6 +87,9 @@ object Library {
 
     @Synchronized fun put(game: GameEntry) = save(load().filter { it.id != game.id } + game)
 
+    /** Changes one entry as it is now on disk, so that two changes at once do not undo each other. */
+    @Synchronized fun change(id: String, how: (GameEntry) -> GameEntry): GameEntry? = load().firstOrNull { it.id == id }?.let(how)?.also { put(it) }
+
     @Synchronized fun add(exe: File, name: String): GameEntry {
         load().firstOrNull { it.exe == exe.path }?.let { return it }
         val g = GameEntry("g" + System.currentTimeMillis().toString(36) + (exe.path.hashCode() and 0xffff).toString(36), name, exe.path)
@@ -77,7 +99,7 @@ object Library {
 
     @Synchronized fun remove(game: GameEntry, deleteSaves: Boolean) {
         save(load().filter { it.id != game.id })
-        listOf(game.cover, game.art, game.icon).forEach { it.delete() }
+        listOf(game.cover, game.art, game.logo, game.icon).forEach { it.delete() }
         if (deleteSaves) game.folder.deleteRecursively()
     }
 }
@@ -131,7 +153,7 @@ object GameFinder {
     }
 
     private fun title(dir: File, exe: File): String {
-        val folder = dir.name.replace('_', ' ').replace('.', ' ').trim()
-        return if (folder.length > 2) folder else exe.nameWithoutExtension
+        val folder = GameNames.tidy(dir.name)
+        return if (folder.length > 1) folder else GameNames.tidy(exe.nameWithoutExtension)
     }
 }

@@ -58,11 +58,10 @@ fun AddGame(onClose: () -> Unit, onAdded: () -> Unit) {
         busy = true
         scope.launch {
             withContext(Dispatchers.IO) {
-                val added = list.map { it to Library.add(it.exe, it.name) }
+                for (f in list) Library.add(f.exe, f.name)
                 withContext(Dispatchers.Main) { onAdded() }
-                for ((f, g) in added) if (g.picture() == null) { Covers.make(g, f.exe); withContext(Dispatchers.Main) { onAdded() } }
+                withContext(Dispatchers.Main) { onClose() }
             }
-            onClose()
         }
     }
 
@@ -83,8 +82,7 @@ fun AddGame(onClose: () -> Unit, onAdded: () -> Unit) {
             }
         }
         mode == 2 -> FilePicker("Game .exe", { mode = 0 }, folder = false, accept = { it.extension.equals("exe", true) }) { exe ->
-            val name = ExeInfo.read(exe)?.product?.takeIf { it.length in 3..60 } ?: exe.parentFile?.name?.takeIf { it.length > 2 } ?: exe.nameWithoutExtension
-            add(listOf(GameFinder.Found(name, exe)))
+            add(listOf(GameFinder.Found(GameNames.known(exe, ExeInfo.read(exe)?.product).names.firstOrNull() ?: exe.nameWithoutExtension, exe)))
         }
         else -> Sheet("Add game", onClose) {
             Line("📁 Games folder") { mode = 1 }

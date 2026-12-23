@@ -5,14 +5,15 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -20,9 +21,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.directgames.MainActivity
 import com.directgames.core.*
 import com.directgames.play.GameActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,6 +59,13 @@ fun Home(activity: MainActivity) {
     val front = games.firstOrNull { it.id == shown } ?: games.firstOrNull()
     var adding by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<GameEntry?>(null) }
+    // Finds the art of games that have none yet, one game after the other.
+    LaunchedEffect(games.map { it.id }.toSet(), visits) {
+        for (g in games.filter { Artwork.due(it) }) {
+            if (runCatching { Artwork.find(g) }.onFailure { if (it is CancellationException) throw it; android.util.Log.w("DirectGames", "art for ${g.name}", it) }.isFailure) break
+            reload()
+        }
+    }
     BackHandler(page != 0) { page = 0 }
 
     fun files(then: () -> Unit) {
@@ -61,22 +74,21 @@ fun Home(activity: MainActivity) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        Backdrop(front?.let { g -> g.art.takeIf { it.isFile } ?: g.picture() }.takeIf { page == 0 })
-        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth > maxHeight
-            Column(Modifier.fillMaxSize()) {
-                if (wide) Tabs(page, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), bottom = false) { page = it }
+            if (page == 0) Scene(front, wide, play = !adding && options == null) else Backdrop(null)
+            Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+                if (wide) TabRow(pages, page, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), fill = false) { page = it }
                 else Text("DirectGames", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
-                        0 -> if (wide) Shelf(games, front, { shown = it.id }, { files { adding = true } }, { GameActivity.open(activity, it) }, { options = it })
-                        else Grid(games, { files { adding = true } }, { GameActivity.open(activity, it) }, { options = it }) { shown = it.id }
+                        0 -> Shelf(games, front, wide, { shown = it.id }, { files { adding = true } }, { GameActivity.open(activity, it) }, { options = it })
                         1 -> SavesPage(activity, games, { files(it) }) { reload() }
                         2 -> ComponentsPage(activity) { files(it) }
                         3 -> SettingsPage(activity)
                     }
                 }
-                if (!wide) Tabs(page, Modifier.padding(12.dp), bottom = true) { page = it }
+                if (!wide) TabRow(pages, page, Modifier.padding(12.dp)) { page = it }
             }
         }
     }
@@ -84,27 +96,18 @@ fun Home(activity: MainActivity) {
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) }
 }
 
+/** One cover. The chosen one stands forward and turns with the sway, its neighbours lean away from it. */
 @Composable
-private fun Tabs(page: Int, modifier: Modifier, bottom: Boolean, onPage: (Int) -> Unit) {
-    Row(modifier.then(if (bottom) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        pages.forEachIndexed { i, name ->
-            Box(
-                (if (bottom) Modifier.weight(1f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPage(i) }
-                    .then(if (i == page) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
-                    .heightIn(min = 48.dp).padding(horizontal = if (bottom) 2.dp else 18.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(name, color = Color.White.copy(alpha = if (i == page) 1f else 0.7f), fontWeight = if (i == page) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (bottom) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium) }
-        }
-    }
-}
-
-@Composable
-private fun Cover(game: GameEntry, modifier: Modifier, focus: FocusRequester? = null, onFocus: () -> Unit, onLong: () -> Unit, onClick: () -> Unit) {
+private fun Cover(game: GameEntry, side: Int, modifier: Modifier, focus: FocusRequester? = null, onFocus: () -> Unit, onLong: () -> Unit, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    val picture = rememberPicture(game.picture(), 300)
+    val picture = rememberPicture(game.picture(), 420, game.artDate)
+    val deep = Settings.art == "3d" && moving()
+    val lean by animateFloatAsState(if (!deep) 0f else side * -16f, tween(260), label = "lean")
+    val near by animateFloatAsState(if (side == 0) 1f else 0.9f, if (moving()) tween(260) else snap(), label = "near")
     Box(
-        modifier.onPreviewKeyEvent { e -> if (e.key == Key.ButtonX && e.type == KeyEventType.KeyUp) { onLong(); true } else false }
-            .choice(shape, 1.07f, focus, onFocus, onLong, onClick = onClick).glass(shape),
+        modifier.graphicsLayer { cameraDistance = 9f * density; rotationY = lean + if (deep && side == 0) Sway.x * 7f else 0f; rotationX = if (deep && side == 0) Sway.y * -4f else 0f; scaleX = near; scaleY = near }
+            .onPreviewKeyEvent { e -> if (e.key == Key.ButtonX && e.type == KeyEventType.KeyUp) { onLong(); true } else false }
+            .choice(shape, 1.05f, focus, onFocus, onLong, onClick = onClick).glass(shape),
         contentAlignment = Alignment.Center,
     ) {
         if (picture != null && game.cover.isFile) Image(picture, game.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -112,47 +115,60 @@ private fun Cover(game: GameEntry, modifier: Modifier, focus: FocusRequester? = 
             if (picture != null) Image(picture, null, Modifier.fillMaxWidth(0.55f).aspectRatio(1f))
             Text(game.name, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         }
+        // A light that wanders over the front cover.
+        if (deep && side == 0) Box(Modifier.fillMaxSize().drawBehind {
+            val at = size.width * (0.5f + Sway.x * 0.6f)
+            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), Offset(at - size.width * 0.5f, 0f), Offset(at + size.width * 0.5f, size.height)))
+        })
     }
 }
 
 @Composable
 private fun AddCard(modifier: Modifier, focus: FocusRequester? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    Column(modifier.choice(shape, 1.07f, focus, onClick = onClick).glass(shape).padding(8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(modifier.scale(0.9f).choice(shape, 1.05f, focus, onClick = onClick).glass(shape).padding(8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Text("+", style = MaterialTheme.typography.displaySmall, color = Cyan)
         Text("Add game", color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
-/** Portrait: covers in columns. */
+/** The game's own logo, or its name in letters. */
 @Composable
-private fun Grid(games: List<GameEntry>, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit, onFocus: (GameEntry) -> Unit) {
-    LazyVerticalGrid(GridCells.Adaptive(130.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        items(games, key = { it.id }) { g -> Cover(g, Modifier.aspectRatio(2f / 3f), onFocus = { onFocus(g) }, onLong = { onOptions(g) }) { onPlay(g) } }
-        item("add") { AddCard(Modifier.aspectRatio(2f / 3f), onClick = onAdd) }
+private fun Title(game: GameEntry?, wide: Boolean, height: Dp) {
+    val logo = rememberPicture(game?.logo?.takeIf { it.isFile && Settings.art != "off" }, 640, game?.artDate)
+    val side = if (wide) Alignment.CenterStart else Alignment.Center
+    Box(Modifier.fillMaxWidth().height(height).floating(Settings.art == "3d" && moving(), 7f, 5f), contentAlignment = side) {
+        if (logo != null) Image(logo, game?.name, Modifier.fillMaxHeight().widthIn(max = 340.dp), alignment = side, contentScale = ContentScale.Fit)
+        else Text(game?.name ?: "Add your first game", style = if (height > 60.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, textAlign = if (wide) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Landscape: the chosen game large, all covers on a shelf below. */
+/** The chosen game large, all covers on a shelf below: the same page upright and sideways. */
 @Composable
-private fun Shelf(games: List<GameEntry>, front: GameEntry?, onFocus: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
+private fun Shelf(games: List<GameEntry>, front: GameEntry?, wide: Boolean, onFront: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
     val first = remember { FocusRequester() }
     FocusFirst(first, games.isEmpty())
+    val list = rememberLazyListState()
+    val at = games.indexOfFirst { it.id == front?.id }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The title needs about 110 dp; on very low screens the shelf has the page to itself.
+        // On very low screens the shelf has the page to itself; the rest grows with the room there is.
         val title = maxHeight > 230.dp
-        val height: Dp = (maxHeight - (if (title) 128.dp else 0.dp) - 40.dp).coerceIn(90.dp, 330.dp)
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            if (title) Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp).verticalScroll(rememberScrollState()).weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(front?.name ?: "Add your first game", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val logo: Dp = (maxHeight * 0.2f).coerceIn(44.dp, 110.dp)
+        val cover: Dp = (if (wide) maxHeight - (if (title) logo + 76.dp else 0.dp) - 32.dp else maxHeight * 0.4f).coerceIn(90.dp, 320.dp)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+            if (title) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Title(front, wide, logo)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (front != null) { PillButton("Play", main = true) { onPlay(front) }; PillButton("Options") { onOptions(front) } }
                     else PillButton("Add game", main = true, onClick = onAdd)
                 }
             }
-            LazyRow(contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(games, key = { it.id }) { g -> Cover(g, Modifier.height(height).aspectRatio(2f / 3f), if (g.id == games.first().id) first else null, { onFocus(g) }, { onOptions(g) }) { onPlay(g) } }
-                item("add") { AddCard(Modifier.height(height).aspectRatio(2f / 3f), if (games.isEmpty()) first else null, onAdd) }
+            LazyRow(state = list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                itemsIndexed(games, key = { _, g -> g.id }) { i, g ->
+                    // A touch brings a game to the front, the next one starts it; the controller's focus has already done the first.
+                    Cover(g, (i - at).coerceIn(-1, 1), Modifier.height(cover).aspectRatio(2f / 3f), if (i == 0) first else null, { onFront(g) }, { onFront(g); onOptions(g) }) { if (g.id == front?.id) onPlay(g) else onFront(g) }
+                }
+                item("add") { AddCard(Modifier.height(cover).aspectRatio(2f / 3f), if (games.isEmpty()) first else null, onAdd) }
             }
         }
     }
