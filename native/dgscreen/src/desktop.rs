@@ -115,10 +115,15 @@ impl Desktop {
     }
 }
 
-/// Where the desktop lands on the display: as large as fits, centred, proportions kept.
-pub fn fit(desktop: (i32, i32), display: (i32, i32)) -> Area {
+/// How the picture sits on the display: whole with its proportions kept, stretched over all of it,
+/// or filling it with the edges cut off.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum Shape { #[default] Whole, Stretched, Filling }
+
+/// Where the desktop lands on the display, centred.
+pub fn fit(desktop: (i32, i32), display: (i32, i32), shape: Shape) -> Area {
     let (dw, dh, w, h) = (desktop.0.max(1) as i64, desktop.1.max(1) as i64, display.0 as i64, display.1 as i64);
-    let (fw, fh) = if w * dh <= h * dw { (w, w * dh / dw) } else { (h * dw / dh, h) };
+    let (fw, fh) = if shape == Shape::Stretched { (w, h) } else if (w * dh <= h * dw) == (shape == Shape::Whole) { (w, w * dh / dw) } else { (h * dw / dh, h) };
     Area { x: ((w - fw) / 2) as i32, y: ((h - fh) / 2) as i32, w: fw as i32, h: fh as i32 }
 }
 
@@ -190,8 +195,10 @@ mod tests {
 
     #[test]
     fn the_desktop_keeps_its_shape() {
-        assert_eq!(fit((1280, 720), (1920, 1080)), Area { x: 0, y: 0, w: 1920, h: 1080 });
-        assert_eq!(fit((1280, 720), (2688, 1216)), Area { x: 263, y: 0, w: 2161, h: 1216 });
-        assert_eq!(fit((1024, 768), (1080, 1920)), Area { x: 0, y: 555, w: 1080, h: 810 });
+        assert_eq!(fit((1280, 720), (1920, 1080), Shape::Whole), Area { x: 0, y: 0, w: 1920, h: 1080 });
+        assert_eq!(fit((1280, 720), (2688, 1216), Shape::Whole), Area { x: 263, y: 0, w: 2161, h: 1216 });
+        assert_eq!(fit((1024, 768), (1080, 1920), Shape::Whole), Area { x: 0, y: 555, w: 1080, h: 810 });
+        assert_eq!(fit((1024, 768), (1920, 1080), Shape::Stretched), Area { x: 0, y: 0, w: 1920, h: 1080 });
+        assert_eq!(fit((1024, 768), (1920, 1080), Shape::Filling), Area { x: 0, y: -180, w: 1920, h: 1440 });
     }
 }

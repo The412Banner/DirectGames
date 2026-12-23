@@ -9,6 +9,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct Instance {
     pub raw: ash::Instance,
+    /// What draws through it: 0 the game itself, 1 OpenGL, 2 DirectX 8 to 11, 3 DirectX 12.
+    pub api: i32,
+}
+
+fn api(engine: &CStr) -> i32 {
+    match engine.to_bytes() {
+        b"mesa zink" => 1,
+        n if n.starts_with(b"DXVK") => 2,
+        n if n.starts_with(b"vkd3d") => 3,
+        _ => 0,
+    }
 }
 
 pub struct Device {
@@ -134,7 +145,8 @@ pub unsafe extern "system" fn create_instance(info: *const vk::InstanceCreateInf
     match e.create_instance(&copy, None) {
         Ok(raw) => {
             *out = raw.handle();
-            INSTANCES.lock().unwrap().push(Arc::new(Instance { raw }));
+            let api = if app.p_engine_name.is_null() { 0 } else { api(CStr::from_ptr(app.p_engine_name)) };
+            INSTANCES.lock().unwrap().push(Arc::new(Instance { raw, api }));
             vk::Result::SUCCESS
         }
         Err(r) => { log!("driver refuses an instance: {r:?}"); r }
@@ -228,6 +240,11 @@ pub unsafe extern "system" fn destroy_device(d: vk::Device, _: *const vk::Alloca
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_draws() {
+        assert_eq!([c"mesa zink", c"DXVK", c"vkd3d", c"idTech"].map(api), [1, 2, 3, 0]);
+    }
 
     #[test]
     fn window_extensions_are_told_apart() {

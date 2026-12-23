@@ -8,6 +8,7 @@ use dglink::{kind, Message, RecvError};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -75,7 +76,17 @@ struct Image {
     drawn: vk::Semaphore,
 }
 
+/// The user's live choices: vsync (0 = as the game wants, 1 = on, 2 = off), OpenGL's frame graph.
+static VSYNC: AtomicI32 = AtomicI32::new(0);
+static GRAPH: AtomicI32 = AtomicI32::new(0);
+
+/// Our OpenGL part (wine/opengl) asks this every frame.
+#[no_mangle]
+pub extern "C" fn dg_graph() -> i32 { GRAPH.load(Relaxed) }
+
 struct State {
+    /// Buffers the game draws into at the moment.
+    drawing: usize,
     /// Buffers the game may draw into, longest free first, with the fence that ends their display.
     free: VecDeque<(u32, Option<OwnedFd>)>,
     last_drawn: Vec<Option<OwnedFd>>,
@@ -173,13 +184,14 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
     let every_frame = matches!(info.present_mode, vk::PresentModeKHR::FIFO | vk::PresentModeKHR::FIFO_RELAXED);
     // Without vsync one buffer is on the display, one on its way there, one waiting, and the game
     // draws into the rest: with fewer than five it would have to wait after all.
-    let count = info.min_image_count.clamp(if every_frame { 3 } else { 5 }, 8);
+    // With vsync `take` keeps the line short; the user may switch between the two at any time.
+    let count = info.min_image_count.clamp(5, 8);
     let mut chain = Swapchain {
         device,
         link,
         images: Vec::new(),
         every_frame,
-        state: Mutex::new(State { free: (0..count).map(|i| (i, None)).collect(), last_drawn: (0..count).map(|_| None).collect(), closed: false }),
+        state: Mutex::new(State { drawing: 0, free: (0..count).map(|i| (i, None)).collect(), last_drawn: (0..count).map(|_| None).collect(), closed: false }),
     };
     for _ in 0..count {
         match make_image(&chain.device, info) {
@@ -191,7 +203,7 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
         }
     }
     let s = chain.link.as_raw_fd();
-    let mut sent = dglink::send(s, &Message::new(kind::HELLO, &[dglink::VERSION, dglink::ROLE_FRAMES, libc::getpid(), window as i32]), None)
+    let mut sent = dglink::send(s, &Message::new(kind::HELLO, &[dglink::VERSION, dglink::ROLE_FRAMES, libc::getpid(), window as i32, chain.device.instance.api]), None)
         .and_then(|_| dglink::send(s, &Message::new(kind::SWAPCHAIN, &[info.image_extent.width as i32, info.image_extent.height as i32, count as i32]), None));
     for (n, i) in chain.images.iter().enumerate() {
         sent = sent.and_then(|_| dglink::send(s, &Message::new(kind::BUFFER, &[n as i32]), None)).and_then(|_| {
@@ -217,6 +229,11 @@ pub unsafe extern "system" fn images(_: vk::Device, s: vk::SwapchainKHR, count: 
 }
 
 impl Swapchain {
+    /// Whether every frame is shown, by the game's wish or the user's.
+    fn every(&self) -> bool {
+        match VSYNC.load(Relaxed) { 1 => true, 2 => false, _ => self.every_frame }
+    }
+
     /// Takes the longest free buffer, waiting up to `timeout` for the app to hand one back.
     fn take(&self, timeout: u64) -> Result<(u32, Option<OwnedFd>), vk::Result> {
         let end = Instant::now().checked_add(Duration::from_nanos(timeout));
@@ -226,13 +243,19 @@ impl Swapchain {
             while !state.closed {
                 match dglink::recv(s, false) {
                     Ok((m, fence)) if m.kind == kind::RELEASED && (m.v[0] as usize) < self.images.len() => state.free.push_back((m.v[0] as u32, fence)),
+                    Ok((m, _)) if m.kind == kind::OPTIONS => { VSYNC.store(m.v[0], Relaxed); GRAPH.store(m.v[1], Relaxed); }
                     Ok((m, _)) => log!("unexpected message {}", m.kind),
                     Err(RecvError::Empty) => break,
                     Err(_) => state.closed = true,
                 }
             }
             if state.closed { return Err(vk::Result::ERROR_SURFACE_LOST_KHR); }
-            if let Some(x) = state.free.pop_front() { return Ok(x); }
+            // With vsync no more than three frames are under way, or each button press would be seen
+            // later than needed.
+            let under_way = self.images.len() - state.free.len() - state.drawing;
+            if !self.every() || state.drawing > 0 || under_way < 3 {
+                if let Some(x) = state.free.pop_front() { state.drawing += 1; return Ok(x); }
+            }
             if timeout == 0 { return Err(vk::Result::NOT_READY); }
             let left = end.map_or(Duration::from_secs(1), |e| e.saturating_duration_since(Instant::now()));
             if left.is_zero() { return Err(vk::Result::TIMEOUT); }
@@ -263,7 +286,9 @@ unsafe fn acquire_into(s: vk::SwapchainKHR, timeout: u64, semaphore: vk::Semapho
     }
     if let Err(e) = result {
         log!("the driver does not take the display's fence: {e:?}");
-        chain.state.lock().unwrap().free.push_front((n, None));
+        let mut state = chain.state.lock().unwrap();
+        state.drawing -= 1;
+        state.free.push_front((n, None));
         return e;
     }
     *index = n;
@@ -298,9 +323,12 @@ pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::Present
         let result = match d.semaphore_fd.get_semaphore_fd(&get_fd) {
             Ok(fd) => {
                 let fence = (fd >= 0).then(|| OwnedFd::from_raw_fd(fd));
-                let m = Message::new(kind::PRESENT, &[i as i32, chain.every_frame as i32]);
+                let m = Message::new(kind::PRESENT, &[i as i32, chain.every() as i32]);
                 let sent = dglink::send(chain.link.as_raw_fd(), &m, fence.as_ref().map(AsRawFd::as_raw_fd));
-                chain.state.lock().unwrap().last_drawn[i as usize] = fence;
+                let mut state = chain.state.lock().unwrap();
+                state.last_drawn[i as usize] = fence;
+                state.drawing = state.drawing.saturating_sub(1);
+                drop(state);
                 if sent.is_ok() { vk::Result::SUCCESS } else { vk::Result::ERROR_SURFACE_LOST_KHR }
             }
             Err(e) => e,

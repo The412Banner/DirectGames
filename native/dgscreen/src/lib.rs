@@ -73,13 +73,25 @@ pub extern "system" fn Java_com_directgames_play_Screen_limit(_: JNIEnv, _: JCla
     post(Event::Limit(fps));
 }
 
+/// 0 = whole picture, 1 = stretched, 2 = filling.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_shape(_: JNIEnv, _: JClass, shape: jint) {
+    post(Event::Shape(match shape { 1 => desktop::Shape::Stretched, 2 => desktop::Shape::Filling, _ => desktop::Shape::Whole }));
+}
+
+/// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_options(_: JNIEnv, _: JClass, vsync: jint, graph: jboolean) {
+    post(Event::Options([vsync, graph as i32]));
+}
+
 /// Fills: processes, games, frames per second, slowest 1 % in ms, frames, width, height, relative
 /// pointer (0/1), ms to the first picture, ordinary windows on screen
 /// (0/1), slowest 0.1 % and 0.01 % in ms, frames per second
-/// that reached the display, shaders being built, shaders built.
+/// that reached the display, shaders being built, shaders built, what the game draws with.
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
     let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };
-    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32];
+    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32, s.api as f32];
     let _ = env.set_float_array_region(&out, 0, &v);
 }

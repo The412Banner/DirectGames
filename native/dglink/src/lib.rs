@@ -40,6 +40,9 @@ pub mod kind {
     pub const PRESENT: u32 = 42;
     /// buffer number; + fence that ends when the display is done with it
     pub const RELEASED: u32 = 43;
+    /// From the app, at any time: vsync (0 = as the game wants, 1 = on, 2 = off), OpenGL's own
+    /// frame graph (0/1)
+    pub const OPTIONS: u32 = 44;
     /// shaders being built now, shaders finished so far
     pub const SHADERS: u32 = 50;
 }

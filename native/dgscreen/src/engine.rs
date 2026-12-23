@@ -1,7 +1,7 @@
 //! One thread that owns the whole screen: it takes frames and windows from the Wine processes,
 //! hands them to the display and passes the input on.
 
-use crate::desktop::{fit, Area, Desktop, Game, Pixels};
+use crate::desktop::{fit, Area, Desktop, Game, Pixels, Shape};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
 use std::collections::{HashMap, VecDeque};
@@ -20,6 +20,9 @@ pub enum Event {
     Send(Message),
     /// Frames per second, 0 = no limit.
     Limit(f32),
+    Shape(Shape),
+    /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
+    Options([i32; 2]),
     Taken { chain: u64, epoch: u32 },
     Shown { chain: u64, epoch: u32, before: Option<usize>, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
     WindowsTaken { epoch: u32 },
@@ -48,6 +51,8 @@ pub struct Stats {
     /// Shaders being built at the moment, and built since the start.
     pub building: i32,
     pub built: i32,
+    /// What the shown game draws with: 0 Vulkan, 1 OpenGL, 2 DirectX 8 to 11, 3 DirectX 12.
+    pub api: i32,
 }
 
 #[derive(Clone)]
@@ -68,6 +73,7 @@ struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool }
 /// The screen buffers of one game window.
 struct Chain {
     window: i32,
+    api: i32,
     size: (i32, i32),
     expected: usize,
     buffers: Vec<Buffer>,
@@ -132,6 +138,8 @@ struct Engine {
     cursor: Cursor,
     clip: bool,
     limit: Option<Duration>,
+    shape: Shape,
+    options: [i32; 2],
     stats_due: Instant,
     /// Set DG_TRACE to print every message (for the headless test).
     trace: bool,
@@ -156,7 +164,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
-            clip: false, limit: None, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
+            clip: false, limit: None, shape: Shape::Whole, options: [0; 2], stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -208,6 +216,16 @@ impl Engine {
             Event::Surface(s) => self.set_surface(s),
             Event::Send(m) => self.to_input(&m),
             Event::Limit(f) => self.limit = (f > 0.0).then(|| Duration::from_secs_f32(1.0 / f)),
+            Event::Shape(s) => {
+                self.shape = s;
+                self.windows.dirty = true;
+                self.replace_all();
+                self.move_cursor();
+            }
+            Event::Options(o) => {
+                self.options = o;
+                for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
+            }
             Event::Pointer { flags, x, y, wheel } => self.pointer(flags, x, y, wheel),
             Event::Taken { chain, epoch } => {
                 if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) { c.waiting = false; }
@@ -264,7 +282,7 @@ impl Engine {
         let (mut mx, mut my) = (0, 0);
         if flags & ABSOLUTE != 0 {
             let Some((_, dw, dh)) = self.surface else { return };
-            let a = fit((w, h), (dw, dh));
+            let a = fit((w, h), (dw, dh), self.shape);
             mx = ((x - a.x as f32) * w as f32 / a.w.max(1) as f32) as i32;
             my = ((y - a.y as f32) * h as f32 / a.h.max(1) as f32) as i32;
             (mx, my) = (mx.clamp(0, w - 1), my.clamp(0, h - 1));
@@ -324,10 +342,11 @@ impl Engine {
                     dglink::ROLE_FRAMES => {
                         let now = Instant::now();
                         self.chains.insert(id, Chain {
-                            window: v[3], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
+                            window: v[3], api: v[4], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
                             pending: VecDeque::new(), waiting: false, last: None, held: Vec::new(), back: VecDeque::new(), next_back: now,
                             placed: None, live: false, times: VecDeque::new(), made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
+                        if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
                     }
                     dglink::ROLE_SHADERS => {}
                     _ => return false,
@@ -457,7 +476,7 @@ impl Engine {
     /// Where a game goes on the display, or None while its window is hidden.
     fn place_of(&self, c: &Chain) -> Option<(Area, i32)> {
         let (_, w, h) = self.surface.as_ref()?;
-        let d = fit((self.desktop.w, self.desktop.h), (*w, *h));
+        let d = fit((self.desktop.w, self.desktop.h), (*w, *h), self.shape);
         let g = self.desktop.games.get(&c.window).copied().filter(|g| g.top != 0)
             .unwrap_or(Game { area: Area { x: 0, y: 0, w: self.desktop.w, h: self.desktop.h }, visible: true, top: 0 });
         if !g.visible || g.area.w <= 0 || g.area.h <= 0 { return None; }
@@ -571,7 +590,7 @@ impl Engine {
         t.buffer(l, &o.buffers[n], None);
         t.opaque(l, false);
         t.visible(l, true);
-        put(&mut t, l, (d.w, d.h), fit((d.w, d.h), (*w, *h)), Z_WINDOWS);
+        put(&mut t, l, (d.w, d.h), fit((d.w, d.h), (*w, *h), self.shape), Z_WINDOWS);
         let (me, epoch, before) = (self.me.clone(), self.epoch, o.last);
         t.report(l, move |r| me.post(match r {
             Report::Taken => Event::WindowsTaken { epoch },
@@ -603,10 +622,12 @@ impl Engine {
             t.opaque(l, false);
         }
         let Some(l) = &c.layer else { return };
-        let d = fit((self.desktop.w, self.desktop.h), (*w, *h));
+        let d = fit((self.desktop.w, self.desktop.h), (*w, *h), self.shape);
         let (iw, ih) = image.size();
-        let k = d.w as f32 / self.desktop.w.max(1) as f32;
-        let at = Area { x: d.x + ((c.x - c.hot.0) as f32 * k) as i32, y: d.y + ((c.y - c.hot.1) as f32 * k) as i32,
+        let (kx, ky) = (d.w as f32 / self.desktop.w.max(1) as f32, d.h as f32 / self.desktop.h.max(1) as f32);
+        // The arrow itself keeps its proportions.
+        let k = kx.min(ky);
+        let at = Area { x: d.x + (c.x as f32 * kx - c.hot.0 as f32 * k) as i32, y: d.y + (c.y as f32 * ky - c.hot.1 as f32 * k) as i32,
             w: ((iw as f32 * k) as i32).max(1), h: ((ih as f32 * k) as i32).max(1) };
         t.visible(l, true);
         put(&mut t, l, (iw, ih), at, Z_CURSOR);
@@ -628,6 +649,7 @@ impl Engine {
             (s.fps, s.slow_ms) = pace(&c.made);
             s.shown = pace(&c.times).0;
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
+            if c.live { s.api = c.api; }
         }
         if s.games == 0 && (self.windows.shown || self.chains.is_empty()) {
             // No 3D picture: the game paints its window. Nothing painted for a second is 0.

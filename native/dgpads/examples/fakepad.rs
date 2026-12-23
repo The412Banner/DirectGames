@@ -1,5 +1,6 @@
 //! Stands in for the app: fakepad FILE SECONDS [still] writes a controller file and keeps pressing A
-//! (half a second down, half a second up) with the left stick to the right; "still" touches nothing.
+//! (half a second down, half a second up) with the left stick to the right; "still" touches nothing,
+//! "sticks" moves the left stick to and fro and the cross, without buttons.
 use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,11 @@ fn main() {
         let at = 0x100 + (n as u64 % 4) * 128;
         let mut w = [0u32; 23];
         (w[0], w[1]) = (n, 1);
-        if a.len() < 4 { (w[4], w[15]) = (n, 20000); }
+        match a.get(3).map(String::as_str) {
+            None => (w[4], w[15]) = (n, 20000),
+            Some("sticks") => (w[15], w[21]) = ((n % 4 * 8000) as u32, (n / 4) % 2),
+            _ => {}
+        }
         f.write_all_at(&(2 * n - 1).to_le_bytes(), at).unwrap();
         let bytes: Vec<u8> = w.iter().flat_map(|w| w.to_le_bytes()).collect();
         f.write_all_at(&bytes, at + 4).unwrap();

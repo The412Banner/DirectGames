@@ -12,6 +12,62 @@ index 6f84c52..9702e19 100644
        /* From the EGL_MESA_platform_surfaceless spec (v1):
         *
         *    eglCreatePlatformWindowSurface fails when called with a <display>
+diff --git a/src/gallium/auxiliary/hud/hud_context.c b/src/gallium/auxiliary/hud/hud_context.c
+index 14315ae..c62c415 100644
+--- a/src/gallium/auxiliary/hud/hud_context.c
++++ b/src/gallium/auxiliary/hud/hud_context.c
+@@ -34,6 +34,7 @@
+  */
+ 
+ #include <inttypes.h>
++#include <dlfcn.h>
+ #include <signal.h>
+ #include <stdio.h>
+ 
+@@ -483,6 +484,23 @@ hud_prepare_vertices(struct hud_context *hud, struct vertex_queue *v,
+  * Draw the HUD to the texture \p tex.
+  * The texture is usually the back buffer being displayed.
+  */
++/* DirectGames: the graph is there from the start and shown when the player wants it. Our Vulkan part
++ * hears that from the app. */
++static bool
++hud_wanted(void)
++{
++   static int (*wanted)(void);
++   static bool looked;
++
++   if (!looked) {
++      void *lib = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_NOLOAD);
++      if (lib)
++         wanted = (int (*)(void))dlsym(lib, "dg_graph");
++      looked = true;
++   }
++   return wanted && wanted();
++}
++
+ static void
+ hud_draw_results(struct hud_context *hud, struct pipe_resource *tex)
+ {
+@@ -767,6 +785,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
+ {
+    struct pipe_context *pipe = cso ? cso->pipe : NULL;
+ 
++   if (!hud_wanted())
++      return;
++
+    /* If "cso" is the recording or drawing context or NULL, execute
+     * the operation. Otherwise, don't do anything.
+     */
+@@ -796,6 +817,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
+ void
+ hud_record_only(struct hud_context *hud, struct pipe_context *pipe)
+ {
++   if (!hud_wanted())
++      return;
++
+    assert(pipe);
+ 
+    /* If it's a drawing context, only hud_run() records query results. */
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
 index 6920ed7..d3dee22 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
