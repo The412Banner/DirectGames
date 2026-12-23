@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-23 1:33 PM EST — First APK staged (main, code afa2a573), NOT installed, NOT device-tested
+- App run 51406844617 green (unit tests included); winedirect run 51404639767 green, later driver fixes compiled on the device with tools/winedirect-local.sh and packed. Winedirect CI on afa2a573 or later has the same source: rebuild from CI before any public build.
+- APK: /sdcard/Download/DirectGames-afa2a573.apk, 81.6 MB, sha256 7ddd20aa (host == device), test key.
+- Headless proof with native/dgscreen/examples/headless (stand-in app, ordinary user, no display): test window at the right place, clicks and keys exact; DirectX 11 swapchain; DiRT Showdown (32-bit) draws 1280x720 frames. The 61/s seen there is the stand-in's own pace, not a speed result.
+- Found on the way: Wine has two desktops and gives input to the "active" one (NtUserSwitchDesktop needed); this Wine's default Z: points into another app's folder (we set our own); DiRT needs OpenAL32.dll (OpenAL Soft bundled); Wine's desktop stays open when a game fails (the app watches the game itself).
+- Untested: app on a real display (look, layers, no-copy proof), sound, controllers, downloads/imports, Mali, phones with SELinux enforcing.
+- Next: owner's yes to install, first start, DiRT on screen, logcat, then the comparison with Bannerlator.
+
 ## 2026-12-23 1:10 PM EST — First full version written (main), builds running
 - winedirect (our Wine display part, C): Wine keeps its own desktop, we only report windows, pictures, pointer and the game's place. Windows are found, stacked and activated by Wine itself, so there is no window manager. Built on Actions (winedirect.yml) against proton-wine da03271e with `make dlls/winedirect.drv/all` only.
 - dgvk (Rust): is Wine's libvulkan.so.1. Uses VK_EXT_headless_surface with the window number in `flags`; swapchain images are Android display buffers; fences go both ways as sync files. No thread of its own.
