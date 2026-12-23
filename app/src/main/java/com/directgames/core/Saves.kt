@@ -23,7 +23,7 @@ object Saves {
     private const val KEEP = 5
     private const val AUTO = " auto"
 
-    var root = File(Environment.getExternalStorageDirectory(), "DirectGames/Saves")
+    private val root get() = File(Environment.getExternalStorageDirectory(), "DirectGames/Saves")
 
     fun folder(game: GameEntry) = File(root, game.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "").trim(' ', '.').ifEmpty { game.id })
 

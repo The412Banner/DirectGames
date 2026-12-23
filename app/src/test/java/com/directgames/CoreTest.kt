@@ -159,4 +159,19 @@ class CoreTest {
         assertEquals(setOf(WindowsPart.DIRECTPLAY), WindowsPart.needed(exe) { it in setOf("xaudio2_7.dll", "msvcr100.dll") })
         assertEquals(emptySet<String>(), ExeInfo.imports(File(temp.root, "nothing.exe")))
     }
+
+    @Test fun `community lists give only what can work`() {
+        val list = Repo.parse("""[{"type":"DXVK","verName":"dxvk-2.4.1","remoteUrl":"https://x/a.wcp"},{"type":"DXVK","verName":"dxvk-2.10","remoteUrl":"https://x/b.wcp"},
+            {"type":"DXVK","verName":"bad","remoteUrl":"http://x/c.wcp"},{"type":"Box64","verName":"n","remoteUrl":"https://x/d"},{"type":"GpuDriver","verName":"T-Linux","remoteUrl":"https://x/e"},
+            {"type":"GpuDriver","verName":"T","remoteUrl":"https://x/f"},{"type":"Proton","verName":"DroidDeck-Proton-11.0-19.1-arm64ec (v21)","remoteUrl":"https://x/g"},{"type":"Proton","verName":"Proton-9-x86_64","remoteUrl":"https://x/h"}]""")
+        assertEquals(listOf("dxvk-2.10", "dxvk-2.4.1"), Repo.pick(list, PartType.DXVK).map { it.name })
+        assertEquals(listOf("T"), Repo.pick(list, PartType.DRIVER).map { it.name })
+        assertEquals(listOf("DroidDeck-Proton-11.0-19.1-arm64ec (v21)"), Repo.pick(list, PartType.WINE).map { it.name })
+        val rel = Repo.releases("""[{"assets":[{"name":"DD-Turnip-v1.6.0.zip","browser_download_url":"https://x/1"},{"name":"notes.txt","browser_download_url":"https://x/2"}]}]""", Regex("""(?i)\.zip$"""))
+        assertEquals(listOf("DD-Turnip-v1.6.0"), rel.map { it.name })
+    }
+
+    @Test fun `every kind has somewhere to come from`() {
+        for (t in PartType.entries) for (gpu in listOf("Adreno (TM) 830", "Mali-G57 MC2")) assertTrue("$t $gpu", Repo.all.any { it.has(t, Phone(gpu)) })
+    }
 }

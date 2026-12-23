@@ -2,6 +2,8 @@ package com.directgames.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,57 +37,83 @@ private const val RECOMMENDED = "Recommended"
 
 @Composable
 fun ComponentsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
-    val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<PartType?>(null) }
-    var importing by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var addType by remember { mutableStateOf<PartType?>(null) }
+    Page {
+        key(version) { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
+        Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
+    }
+    open?.let { t ->
+        PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
+            Settings.setPart(t, it); version++; open = null
+        }
+    }
+    if (adding) AddComponent(activity, addType, { adding = false; addType = null; version++ })
+}
+
+/** Adding a part: first its kind, then where it comes from, then which one. */
+@Composable
+private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var type by remember { mutableStateOf(start) }
+    var repo by remember { mutableStateOf<Repo?>(null) }
+    var local by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0f) }
 
-    fun install(name: String, work: suspend () -> Part) {
+    fun install(name: String, work: () -> Part) {
         busy = name; progress = 0f
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { work() } }
-            busy = null; version++
-            r.onSuccess { Settings.setPart(it.type, it.name); version++ }
+            busy = null
+            r.onSuccess { Settings.setPart(it.type, it.name) }
             Toast.makeText(activity, r.fold({ "${it.name} added" }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
+            if (r.isSuccess) onClose()
         }
     }
 
-    Page {
-        key(version) {
-            for (t in PartType.entries) {
-                val general = Settings.part(t)
-                Line(t.title, general ?: RECOMMENDED) { open = t }
+    val t = type
+    val from = repo
+    val name = busy
+    when {
+        name != null -> Sheet(name, {}) { LinearProgressIndicator({ progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(16.dp)) }
+        t == null -> Sheet("Add component", onClose) { for (k in PartType.entries) Line(k.title) { type = k } }
+        local -> FilePicker(t.title, { local = false }, folder = false, accept = { it.extension.lowercase() in setOf("wcp", "zip", "tzst", "zst", "txz", "xz") }) { f ->
+            local = false
+            install(f.nameWithoutExtension) { f.inputStream().use { i -> Components.install(i, f.nameWithoutExtension, t) { n -> progress = n.toFloat() / f.length().coerceAtLeast(1) } } }
+        }
+        from != null -> {
+            var problem by remember(from) { mutableStateOf(false) }
+            val offers by produceState<List<Offer>?>(null, from) {
+                value = runCatching { withContext(Dispatchers.IO) { from.offers(t) } }.onFailure { android.util.Log.w("DirectGames", "repo", it); problem = true }.getOrNull()
+            }
+            val have = remember { Components.list(t).map { it.name }.toSet() }
+            Sheet(from.title, { repo = null }, scroll = false) {
+                val list = offers
+                when {
+                    problem -> Text("No connection", Modifier.padding(12.dp), color = Color.White)
+                    list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                    list.isEmpty() -> Text("Nothing for this phone yet", Modifier.padding(12.dp), color = Color.White)
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(list, key = { it.url }) { o -> Line(o.name, if (o.name in have) "Installed" else null) { install(o.name) { Components.download(o) { progress = it } } } }
+                    }
+                }
             }
         }
-        Row(Modifier.padding(top = 8.dp)) { PillButton("Import file", main = true) { files { importing = true } } }
+        else -> Sheet(t.title, { if (start == null) type = null else onClose() }) {
+            Line("📁 From this phone") { local = true }
+            for (r in Repo.of(t)) Line(r.title) { repo = r }
+        }
     }
-
-    open?.let { t ->
-        PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onDownload = { offer ->
-            open = null
-            install(offer.name) { Components.download(offer) { progress = it } }
-        }) { Settings.setPart(t, it); version++; open = null }
-    }
-    if (importing) FilePicker("Import file", { importing = false }, folder = false, accept = { it.extension.lowercase() in setOf("wcp", "zip", "tzst", "zst", "txz", "xz") }) { f ->
-        importing = false
-        install(f.nameWithoutExtension) { f.inputStream().use { Components.install(it, f.nameWithoutExtension) { n -> progress = n.toFloat() / f.length().coerceAtLeast(1) } } }
-    }
-    busy?.let { Sheet(it, {}) { LinearProgressIndicator({ progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(16.dp)) } }
 }
 
-/** Installed parts of one kind, and what the community offers. */
+/** Installed parts of one kind. */
 @Composable
-fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> Unit, removable: Boolean = false, onDownload: ((Offer) -> Unit)? = null, onChoose: (String?) -> Unit) {
+fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> Unit, removable: Boolean = false, onAdd: (() -> Unit)? = null, onChoose: (String?) -> Unit) {
     var parts by remember { mutableStateOf(Components.list(type)) }
-    var offers by remember { mutableStateOf<List<Offer>?>(null) }
-    var more by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf<Part?>(null) }
-    LaunchedEffect(more) {
-        if (more && offers == null) runCatching { withContext(Dispatchers.IO) { Components.catalog() } }.onSuccess { offers = it.filter { o -> o.type == type } }.onFailure { problem = true }
-    }
     remove?.let { p ->
         Sheet("Remove ${p.name}?", { remove = null }, bottom = {
             PillButton("Keep") { remove = null }
@@ -93,24 +121,10 @@ fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> U
         }) {}
         return
     }
-    if (more) {
-        Sheet("Download", { more = false }) {
-            val list = offers
-            when {
-                problem -> Text("No connection", Modifier.padding(12.dp), color = Color.White)
-                list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
-                else -> for (o in list) {
-                    val have = parts.any { it.name == o.name }
-                    Line(o.name, if (have) "Installed" else null) { if (!have) onDownload?.invoke(o) }
-                }
-            }
-        }
-        return
-    }
-    Sheet(type.title, onClose, bottom = if (onDownload != null) ({ PillButton("Download more", main = true) { more = true } }) else null) {
+    Sheet(type.title, onClose, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd() } }) else null) {
         Line(none, chosen = current == null) { onChoose(null) }
         if (type == PartType.DRIVER) Line(Components.PHONE_DRIVER, chosen = current == Components.PHONE_DRIVER) { onChoose(Components.PHONE_DRIVER) }
-        for (p in parts) Line(p.name, chosen = current == p.name, onLong = if (removable && !p.ours) ({ remove = p }) else null) { onChoose(p.name) }
+        for (p in parts) Line(p.name, chosen = current == p.name) { onChoose(p.name) }
         if (removable && parts.any { !it.ours }) {
             Heading("Remove")
             for (p in parts.filter { !it.ours }) Line(p.name, warn = true) { remove = p }

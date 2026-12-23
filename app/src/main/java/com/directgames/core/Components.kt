@@ -13,7 +13,7 @@ import java.security.MessageDigest
 
 /** The exchangeable parts a game runs on. */
 enum class PartType(val title: String, val catalogNames: Set<String>) {
-    DRIVER("Graphics driver", setOf("Turnip")),
+    DRIVER("Graphics driver", setOf("Turnip", "GpuDriver")),
     DXVK("DirectX 8-11", setOf("DXVK")),
     VKD3D("DirectX 12", setOf("VKD3D")),
     FEX("PC code translator", setOf("FEXCore")),
@@ -26,7 +26,6 @@ data class Part(val type: PartType, val name: String, val dir: File, val ours: B
 data class Offer(val type: PartType, val name: String, val url: String)
 
 object Components {
-    private const val CATALOG = "https://raw.githubusercontent.com/The412Banner/winlator-contents/main/contents.json"
     private const val INFO = "part.json"
 
     fun ready(): Boolean = File(Paths.components, "ready").exists()
@@ -94,22 +93,12 @@ object Components {
         File(wine, "lib/wine/aarch64-unix").listFiles().orEmpty().forEach { it.setExecutable(true, true) }
     }
 
-    // ---- the community list
-
-    fun catalog(): List<Offer> {
-        val list = JSONArray(open(CATALOG).use { it.reader().readText() })
-        return (0 until list.length()).mapNotNull { i ->
-            val o = list.getJSONObject(i)
-            val type = PartType.entries.firstOrNull { o.optString("type") in it.catalogNames } ?: return@mapNotNull null
-            val url = o.optString("remoteUrl")
-            if (!url.startsWith("https://")) null else Offer(type, o.optString("verName"), url)
-        }.asReversed().distinctBy { it.type to it.name }
-    }
+    // ---- downloads
 
     fun download(offer: Offer, progress: (Float) -> Unit): Part {
         val c = connect(offer.url)
         val size = c.contentLengthLong
-        return c.inputStream.use { install(it, offer.name) { n -> if (size > 0) progress(n.toFloat() / size) } }
+        return c.inputStream.use { install(it, offer.name, offer.type) { n -> if (size > 0) progress(n.toFloat() / size) } }
     }
 
     fun open(url: String): InputStream = connect(url).inputStream
@@ -136,12 +125,13 @@ object Components {
     // ---- import
 
     /** Installs any package we know. Nothing changes when the file turns out to be unusable. */
-    fun install(input: InputStream, fallbackName: String, progress: (Long) -> Unit = {}): Part {
+    fun install(input: InputStream, fallbackName: String, wanted: PartType, progress: (Long) -> Unit = {}): Part {
         val temp = File(Paths.files, "import").apply { deleteRecursively() }
         try {
             Archive.unpack(input, temp, progress)
             val root = rootOf(temp)
             val (type, name) = recognise(root, fallbackName)
+            if (type != wanted) throw Archive.Bad("This file is for \"${type.title}\"")
             check(type, root)
             val target = folder(type, name)
             if (list(type).any { it.ours && it.dir == target }) throw Archive.Bad("Already part of the app")
