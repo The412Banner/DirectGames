@@ -69,10 +69,12 @@ pub struct Desktop {
 /// Swaps red and blue: Wine has blue first, the display buffer red first.
 fn swap(p: u32) -> u32 { (p & 0xff00_ff00) | (p & 0xff) << 16 | (p >> 16 & 0xff) }
 
+/// All four parts of a pixel times a / 255.
 fn scale(p: u32, a: u32) -> u32 {
-    let lo = (p & 0x00ff_00ff) * a / 255 & 0x00ff_00ff;
-    let hi = ((p >> 8) & 0x00ff_00ff) * a / 255 & 0x00ff_00ff;
-    hi << 8 | lo
+    let a = a + (a >> 7); // 0-255 to 0-256, so that a shift can stand for the division
+    let low = (p & 0x00ff_00ff) * a + 0x0080_0080 >> 8 & 0x00ff_00ff;
+    let high = (p >> 8 & 0x00ff_00ff) * a + 0x0080_0080 & 0xff00_ff00;
+    high | low
 }
 
 impl Desktop {

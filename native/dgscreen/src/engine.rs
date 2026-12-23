@@ -612,7 +612,8 @@ impl Chain {
     }
 }
 
-/// Frames per second over the last second, and the slowest 1 % of all kept frames in milliseconds.
+/// Frames per second over the last second, and the average of the slowest 1 % of the kept frames in
+/// milliseconds.
 fn pace(times: &VecDeque<u64>) -> (f32, f32) {
     let Some(&end) = times.back() else { return (0.0, 0.0) };
     let from = end.saturating_sub(1_000_000_000);
@@ -621,7 +622,8 @@ fn pace(times: &VecDeque<u64>) -> (f32, f32) {
     let fps = if end > first { (n - 1) as f32 * 1e9 / (end - first) as f32 } else { 0.0 };
     let mut gaps: Vec<u64> = times.iter().zip(times.iter().skip(1)).map(|(a, b)| b.saturating_sub(*a)).collect();
     gaps.sort_unstable();
-    let slow = gaps.get((gaps.len() * 99 / 100).min(gaps.len().saturating_sub(1))).copied().unwrap_or(0);
+    let worst = &gaps[gaps.len() - (gaps.len() / 100).max(1).min(gaps.len())..];
+    let slow = worst.iter().sum::<u64>() / worst.len().max(1) as u64;
     (fps, slow as f32 / 1e6)
 }
 
