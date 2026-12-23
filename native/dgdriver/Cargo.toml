@@ -1,0 +1,9 @@
+[package]
+name = "dgdriver"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ash.workspace = true
+libc.workspace = true
