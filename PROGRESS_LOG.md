@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-23 5:17 PM EST — v0.7.2 (branch feat/opengl, building): controller in Balatro, in-game menu with tabs and live choices
+- Owner on v0.7.1: Balatro runs, but no controller, and the start screen says "LÖVE". Wishes: OpenGL frame graph and vsync switch, shown by themselves for OpenGL games, in the game's side menu, with tabs, as much as possible live.
+- Controller: Balatro reads it through SDL 2.28, whose raw input way finds the pad but gets no buttons (reproduced with a small program of ours on Balatro's own engine; a plain SDL program does get them, why is open). SDL_JOYSTICK_RAWINPUT=0 leads SDL to XInput, our direct way: Balatro's intro skips and its menu marks buttons.
+- Live, through a new message on the frame link (OPTIONS): vsync (game's choice / on / off) for every graphics interface, OpenGL's own frame graph (patch in Mesa: it asks our Vulkan part each frame). All screen buffer sets are now five; with vsync at most three frames are under way, as before.
+- The side that draws names itself (OpenGL, DirectX, DirectX 12), so the graph's line appears only for OpenGL.
+- Menu tabs: Game; Picture (limit, vsync, shape, graph); HUD (style, size, opacity, lock, nine groups); Controls (vibration, dead zone, swapped buttons, touchpad, pointer speed). Picture choices stay with the game.
+- Names of engines (LÖVE, Godot, Flash ...) no longer count as a game's name.
+
 ## 2026-12-23 4:58 PM EST — v0.7.1 (bd9fb751, run 51447376885 green, WipeCheck SAFE, staged sha 46c554cc, NOT installed): pictures in the file picker
 - Owner's request: storages are two picture tiles, "Internal storage" and "SD card" with free space (the card's own label "android" was shown before), programs show their own icon, folders and files have drawn icons instead of emoji. New `ui/Files.kt`; replaces the staged 0.7.0 and includes its OpenGL. Icons looked at as pictures, the picker itself NOT seen on the device yet.
 
