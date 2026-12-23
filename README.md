@@ -11,6 +11,8 @@ Private test version. Android 11 or newer, 64-bit ARM.
 | `native/dgvk` | The Vulkan library games load; hands the screen buffers to the app |
 | `native/dglink`, `dgdriver`, `dgprobe` | Messages, driver loading, driver check |
 | `wine/winedirect.drv` | Our display part for Wine |
+| `wine/winegstreamer` | Our video and sound decoding for Wine, on FFmpeg |
+| `wine/ffmpeg.sh` | Builds the few FFmpeg parts it needs |
 | `app/prebuilt` | The app side of our Direct controller (from Bannerlator, GPL-3.0) |
 | `pack/` | Puts Wine, drivers and translators into the app |
 

@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
 """Makes the parts that go into the app (app/src/main/assets/base).
 
-pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS OUT
+pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS FFMPEG OUT
   WORK        folder for downloads (kept, so a second run is quick)
   WINE        unpacked Proton 11.0-19.1 arm64ec layer
   HELPERS     folder with the libraries named in wine/helpers.txt
-  WINEDIRECT  output of the winedirect build
+  WINEDIRECT  output of the winedirect build, with our winegstreamer.so in aarch64-unix
   PADS        our Direct controller from Bannerlator: system32 (arm64x) and syswow64 (i386)
+  FFMPEG      output of the ffmpeg build
   EXTRAS      folder with system32 and syswow64 files games often need (OpenAL Soft)
 """
 import hashlib, json, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-if len(sys.argv) != 8:
+if len(sys.argv) != 9:
     sys.exit(__doc__)
-work, wine, helpers, direct, pads, extras, out = map(Path, sys.argv[1:8])
-SKIP = {"winewayland", "winex11", "winegstreamer", "winealsa", "winepulse", "winebth"}
+work, wine, helpers, direct, pads, extras, ffmpeg, out = map(Path, sys.argv[1:9])
+SKIP = {"winewayland", "winex11", "winealsa", "winepulse", "winebth"}
 
 
 def tree(src, dst, keep=lambda p: True):
@@ -46,7 +47,8 @@ def wine_files(rel):
         return False
     if top == "share" and (len(rel.parts) < 2 or rel.parts[1] in ("X11", "vulkan", "man", "applications")):
         return False
-    return rel.name.split(".")[0] not in SKIP
+    # The Unix half of winegstreamer is ours and comes with WINEDIRECT.
+    return rel.name.split(".")[0] not in SKIP and rel.name != "winegstreamer.so"
 
 
 shutil.rmtree(out, ignore_errors=True)
@@ -89,6 +91,10 @@ for line in (here.parent / "wine/helpers.txt").read_text().splitlines():
     else:
         shutil.copy(helpers / name, h / name)
         last = name
+# FFmpeg, for game videos: Wine asks for the names with a version.
+for name, version in (("avcodec", 62), ("avformat", 62), ("avutil", 60), ("swresample", 6), ("swscale", 9)):
+    shutil.copy(ffmpeg / "lib" / f"lib{name}.so", h / f"lib{name}.so.{version}")
+    (h / f"lib{name}.so").symlink_to(f"lib{name}.so.{version}")
 add(h, "helpers", dir="helpers")
 add(pads, "pads", dir="pads")
 add(extras, "extras", dir="extras")

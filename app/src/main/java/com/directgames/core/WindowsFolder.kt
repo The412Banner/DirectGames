@@ -12,13 +12,16 @@ object WindowsFolder {
     val pads = listOf("xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll", "xinputuap.dll", "dinput.dll", "dinput8.dll")
     private val fex = listOf("libarm64ecfex", "libwow64fex")
 
+    /** Goes up when our video part has to be set up again. */
+    private const val VIDEO = "video1"
+
     private fun template(wine: Part) = File(Paths.template, wine.dir.name)
 
     /** Makes the pattern all folders are copied from: Wine sets one up, then its copies become links. */
     fun makeTemplate(wine: Part, translator: Part) {
         val dir = template(wine)
         // Another build of the same Wine needs a new pattern.
-        val mark = wine.dir.name + " " + File(wine.dir, "lib/wine/aarch64-unix/ntdll.so").length() + " " + File(wine.dir, "lib/wine/aarch64-unix/win32u.so").length()
+        val mark = wine.dir.name + " " + File(wine.dir, "lib/wine/aarch64-unix/ntdll.so").length() + " " + File(wine.dir, "lib/wine/aarch64-unix/win32u.so").length() + " " + VIDEO
         if (File(dir, "ready").takeIf { it.isFile }?.readText() == mark) return
         Wipe.folder(dir)
         val windows = File(dir, "drive_c/windows")
@@ -41,7 +44,7 @@ object WindowsFolder {
         File(dir, ".update-timestamp").writeText("disable\n")
         File(dir, "user.reg").appendText(
             "\n[Software\\\\Wine\\\\Drivers]\n\"Graphics\"=\"direct\"\n\"Audio\"=\"directaudio\"\n" +
-                "\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n"
+                READ_VIDEOS + "\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n"
         )
         File(dir, "ready").writeText(mark)
     }
@@ -87,6 +90,7 @@ object WindowsFolder {
         if (!File(dir, "system.reg").isFile) {
             Wipe.folder(dir)
             copy(template(wine), dir)
+            File(game.folder, "video.txt").writeText(VIDEO)
         } else if (usedWine.takeIf { it.isFile }?.readText() != wine.dir.name) {
             // Another Wine: its files are linked in, the game's own files and saves stay.
             relink(dir, wine)
@@ -119,7 +123,32 @@ object WindowsFolder {
         // Without these Wine offers games 60 Hz only. (The first name is misleading: "Y" switches it off.)
         val registry = File(dir, "user.reg")
         if ("EmulateModeset" !in registry.readText()) registry.appendText("\n[Software\\\\Wine\\\\X11 Driver]\n\"EmulateModelist\"=\"Y\"\n\"EmulateModeset\"=\"N\"\n")
+        videos(game, dir, wine)
         return dir
+    }
+
+    /** Has Wine read video files itself (with FFmpeg), instead of with GStreamer, which is not here. */
+    private const val READ_VIDEOS = "\n[Software\\\\Wine\\\\MediaFoundation]\n\"DisableGstByteStreamHandler\"=dword:00000001\n"
+
+    /** Games set up before our video part came get it now; this takes a few seconds, once. */
+    private fun videos(game: GameEntry, dir: File, wine: Part) {
+        val done = File(game.folder, "video.txt")
+        if (done.takeIf { it.isFile }?.readText() == VIDEO) return
+        val registry = File(dir, "user.reg")
+        if ("DisableGstByteStreamHandler" !in registry.readText()) registry.appendText(READ_VIDEOS)
+        val env = Runner.environment(dir, wine, driver = null) - "DG_SOCKET" + ("WINEDEBUG" to "-all")
+        for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
+            val dll = File(wine.dir, "lib/wine/$builtin/winegstreamer.dll")
+            if (!dll.isFile) return
+            link(File(dir, "drive_c/windows/$folder/winegstreamer.dll"), dll)
+            val b = ProcessBuilder(File(wine.dir, "bin/wine").path, "C:\\windows\\$folder\\regsvr32.exe", "/s", "winegstreamer.dll").redirectErrorStream(true).redirectOutput(File(Paths.run, "video.log"))
+            b.environment().apply { clear(); putAll(env) }
+            val p = b.start()
+            if (!p.waitFor(30, TimeUnit.SECONDS)) p.destroyForcibly()
+        }
+        Runner.server(env, wine, "-k").waitFor(5, TimeUnit.SECONDS)
+        Runner.server(env, wine, "-w").waitFor(10, TimeUnit.SECONDS)
+        done.writeText(VIDEO)
     }
 
     private fun relink(dir: File, wine: Part) {
