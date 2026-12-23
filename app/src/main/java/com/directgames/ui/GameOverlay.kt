@@ -1,5 +1,7 @@
 package com.directgames.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
@@ -36,7 +38,12 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 Text(game?.name ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.White)
                 val problem = a.problem
                 if (problem == null) {
-                    LinearProgressIndicator(Modifier.width(220.dp))
+                    // While the game closes there is nothing to measure.
+                    if (a.leaving) LinearProgressIndicator(Modifier.width(240.dp))
+                    else {
+                        val full by animateFloatAsState(a.progress, tween(200), label = "loading")
+                        LinearProgressIndicator({ full }, Modifier.width(240.dp).height(6.dp), gapSize = 0.dp, drawStopIndicator = {})
+                    }
                     if (a.step.isNotEmpty()) Text(a.step, color = Color.White)
                 } else {
                     Text(problem, textAlign = TextAlign.Center, color = Color.White)

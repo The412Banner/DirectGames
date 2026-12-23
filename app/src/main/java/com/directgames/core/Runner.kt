@@ -9,7 +9,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
-class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File, /** The game has left a list of its shaders. */ val known: Boolean) {
+class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File) {
     fun isAlive() = process.isAlive
 
     /** Whether a program that is not one of Wine's own helpers is running. */
@@ -131,7 +131,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
-            val caches = File(game.folder, "cache").apply { mkdirs() }
+            val caches = caches(game).apply { mkdirs() }
             // Turnip keeps finished shaders by itself, but on Android only when told to.
             env["MESA_SHADER_CACHE_DIR"] = caches.path
             env["MESA_SHADER_CACHE_DISABLE"] = "false"
@@ -177,8 +177,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val command = listOf(File(wine.dir, "bin/wine").path, "explorer", "/desktop=dg,$size") + what
             val b = ProcessBuilder(command).directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
-            val known = caches.listFiles().orEmpty().any { it.name.endsWith(".dxvk-cache") && it.length() > 4096 }
-            return Runner(b.start(), env, wine, log, known)
+            return Runner(b.start(), env, wine, log)
         }
 
         /** The Windows components a game gets: the user's choice, or what its files ask for. */
@@ -189,6 +188,11 @@ class Runner private constructor(private val process: Process, private val env: 
             val builtin = if (ExeInfo.is64Bit(exe) == false) "i386-windows" to "syswow64" else "aarch64-windows" to "system32"
             return WindowsPart.needed(exe) { File(wine.dir, "lib/wine/${builtin.first}/$it").isFile || File(Paths.files, "extras/${builtin.second}/$it").isFile }
         }
+
+        fun caches(game: GameEntry) = File(game.folder, "cache")
+
+        /** The game has left a list of its shaders. */
+        fun knowsShaders(game: GameEntry) = caches(game).listFiles().orEmpty().any { it.name.endsWith(".dxvk-cache") && it.length() > 4096 }
 
         fun size(game: GameEntry) = game.size ?: Settings.size ?: GameEntry.DEFAULT_SIZE
 

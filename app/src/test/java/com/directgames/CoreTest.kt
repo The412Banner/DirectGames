@@ -271,4 +271,19 @@ class CoreTest {
         val exe = File(temp.newFolder("Games", "Balatro"), "Balatro.exe").apply { writeText("x") }
         assertEquals("Balatro", GameNames.known(exe, "LÖVE").names.first())
     }
+
+    @Test fun `the loading bar only goes forward and learns`() {
+        val f = File(temp.root, "start.txt")
+        val first = com.directgames.play.Loading(f, true)
+        val seen = (0..200).map { first.at(it * 100L, it >= 50, if (it < 50) 0 else (it - 50) * 20) }
+        assertEquals(seen.sorted(), seen)
+        assertTrue(seen.first() == 0f && seen.last() < 1f)
+        first.done(3000)
+        assertEquals("5000 3000", f.readText())
+        // The next start takes the same: about two fifths at the picture, half the rest at half the shaders.
+        val next = com.directgames.play.Loading(f, true)
+        next.at(4900, false, 0)
+        assertEquals(0.4f, next.at(5000, true, 0), 0.01f)
+        assertEquals(0.7f, next.at(6000, true, 1500), 0.01f)
+    }
 }

@@ -48,6 +48,8 @@ class GameActivity : ComponentActivity() {
     private var pads: Pads? = null
     @Volatile private var runner: Runner? = null
     @Volatile private var ending = false
+    /** The game is being closed. */
+    var leaving by mutableStateOf(false); private set
     private var relative = false
     private val ui = Handler(Looper.getMainLooper())
 
@@ -94,14 +96,16 @@ class GameActivity : ComponentActivity() {
         ui.post(tick)
     }
 
+    /** What is being downloaded, and how far the start or the download has come. */
     var step by mutableStateOf(""); private set
+    var progress by mutableStateOf(0f); private set
 
     /** Gets [parts] that are not there yet. Without a connection the game starts without them. */
     private fun fetch(parts: Set<WindowsPart>) {
         for (p in parts.filter { !it.installed }) {
-            runCatching { p.install { f -> ui.post { step = "${p.title}  ${(f * 100).toInt()} %" } } }.onFailure { android.util.Log.w("DirectGames", "component", it) }
+            runCatching { p.install { f -> ui.post { step = p.title; progress = f } } }.onFailure { android.util.Log.w("DirectGames", "component", it) }
         }
-        ui.post { step = "" }
+        ui.post { step = ""; progress = 0f }
     }
 
     private fun play(entry: GameEntry, extra: Set<WindowsPart> = emptySet()) {
@@ -109,6 +113,9 @@ class GameActivity : ComponentActivity() {
             fetch(Runner.windowsParts(entry) + extra)
             if (ending) { ui.post { finish() }; return }
             val began = System.currentTimeMillis()
+            val shaders = Runner.knowsShaders(entry)
+            val fresh = Loading(java.io.File(Runner.caches(entry), "start.txt"), shaders)
+            ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
             Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
             val r = Runner.start(this, entry, program, extra)
@@ -151,7 +158,14 @@ class GameActivity : ComponentActivity() {
             val s = Screen.stats()
             hud?.read(s)
             if (openGl != s.openGl) { openGl = s.openGl; engine = null }
-            if (loading && !ending && (s.games > 0 || s.windows) && !preparing(s)) { loading = false; step = ""; hud?.holder?.visibility = View.VISIBLE }
+            if (loading && !ending) bar?.let { l ->
+                val now = System.currentTimeMillis()
+                val there = s.games > 0 || s.windows
+                if (fullAt == 0L) {
+                    progress = l.at(now - startedAt, there, s.built)
+                    if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
+                } else if (now - fullAt >= 250) { loading = false; hud?.holder?.visibility = View.VISIBLE }
+            }
             engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
             if (relative != s.relative) {
                 relative = s.relative
@@ -161,6 +175,10 @@ class GameActivity : ComponentActivity() {
         }
     }
 
+    private var bar: Loading? = null
+    private var known = false
+    private var startedAt = 0L
+    private var fullAt = 0L
     private var built = 0
     private var builtAt = 0L
     private var pictureAt = 0L
@@ -174,10 +192,8 @@ class GameActivity : ComponentActivity() {
         if (pictureAt == 0L) { pictureAt = now; builtAt = now }
         if (s.built != built) { built = s.built; builtAt = now }
         // The first time there is no list yet, and a game that builds all the time must not wait for ever.
-        if (runner?.known != true || now - pictureAt > 60_000) return false
-        val busy = s.building > 0 || now - builtAt < 800
-        if (busy && s.built > 0) step = "Shaders ${s.built}"
-        return busy
+        if (!known || now - pictureAt > 60_000) return false
+        return s.building > 0 || now - builtAt < 800
     }
 
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -216,6 +232,7 @@ class GameActivity : ComponentActivity() {
     fun quit() {
         ending = true
         menu = false
+        leaving = true
         loading = true
         thread(name = "quit") {
             // First politely, so that the game can save.
