@@ -64,7 +64,7 @@ class CoreTest {
         assertFalse(Phone("Adreno (TM) 512").wantsTurnip)
         assertEquals(Phone.Family.MALI, Phone("Mali-G57 MC2").family)
         assertEquals(925, Phone("Immortalis-G925 MC12").model)
-        assertTrue(Phone("Mali-G57 MC2").wantsOldDxvk)
+        assertFalse(Phone("Mali-G57 MC2").wantsTurnip)
         assertFalse(Phone("Xclipse 940").wantsTurnip)
     }
 
@@ -249,5 +249,12 @@ class CoreTest {
         val sources = File("src/main/java").walkTopDown().filter { it.extension == "kt" && it.name != "Wipe.kt" }.toList()
         assertTrue(sources.size > 10)
         for (f in sources) assertFalse(f.name, "deleteRecursively" in f.readText())
+    }
+
+    @Test fun `start options and variables`() {
+        assertEquals(emptyMap<String, String>() to listOf("-windowed", "-name", "A B"), Runner.startOptions("""-windowed -name "A B""""))
+        assertEquals(mapOf("DXVK_HUD" to "fps", "WINEDLLOVERRIDES" to "d3d9=n,b") to listOf("-dx11"), Runner.startOptions("""DXVK_HUD=fps WINEDLLOVERRIDES="d3d9=n,b" %command% -dx11"""))
+        assertEquals(mapOf("A" to "1") to listOf("-x", "B=2"), Runner.startOptions("A=1 -x B=2"))
+        assertEquals(mapOf("A" to "1", "B" to "x y"), Runner.variables("A=1\n  B=x y \nnonsense\n=3"))
     }
 }

@@ -20,6 +20,8 @@ pub enum Way {
     Export,
     /// Android makes the memory and the driver takes it in.
     Buffer,
+    /// The same, for chips that do not watch the processor's cache: slower to read, always right.
+    PlainBuffer,
 }
 
 /// `at`: where we mapped it; `theirs`: where the driver did.
@@ -53,14 +55,16 @@ extern "C" {
 const BLOB: u32 = 0x21;
 /// Read and written by the processor often, used by the graphics chip as plain data.
 const DATA: u64 = 3 | 3 << 4 | 1 << 24;
+/// The same, used by the processor rarely: such memory goes past its cache.
+const PLAIN_DATA: u64 = 2 | 2 << 4 | 1 << 24;
 
 struct Buffer(*mut c_void);
 unsafe impl Send for Buffer {}
 impl Drop for Buffer { fn drop(&mut self) { unsafe { AHardwareBuffer_release(self.0) } } }
 
 impl Buffer {
-    fn new(size: u64) -> Option<Buffer> {
-        let desc = BufferDesc { width: size.try_into().ok()?, height: 1, layers: 1, format: BLOB, usage: DATA, stride: 0, rfu0: 0, rfu1: 0 };
+    fn new(size: u64, usage: u64) -> Option<Buffer> {
+        let desc = BufferDesc { width: size.try_into().ok()?, height: 1, layers: 1, format: BLOB, usage, stride: 0, rfu0: 0, rfu1: 0 };
         let mut b = std::ptr::null_mut();
         (unsafe { AHardwareBuffer_allocate(&desc, &mut b) } == 0 && !b.is_null()).then_some(Buffer(b))
     }
@@ -113,8 +117,8 @@ unsafe fn make(d: &Device, way: Way, info: &vk::MemoryAllocateInfo) -> Result<(v
             copy.p_next = &export as *const _ as *const c_void;
             d.raw.allocate_memory(&copy, None).map(|m| (m, None))
         }
-        Way::Buffer => {
-            let buffer = Buffer::new(whole_pages(info.allocation_size as usize) as u64).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+        Way::Buffer | Way::PlainBuffer => {
+            let buffer = Buffer::new(whole_pages(info.allocation_size as usize) as u64, if way == Way::Buffer { DATA } else { PLAIN_DATA }).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
             let mut p = vk::AndroidHardwareBufferPropertiesANDROID::default();
             d.buffers.get_android_hardware_buffer_properties(buffer.0 as *const _, &mut p)?;
             let wanted = info.memory_type_index;
@@ -152,32 +156,50 @@ unsafe fn map_file(fd: &OwnedFd, size: usize, at: Option<usize>) -> Option<usize
     (p != libc::MAP_FAILED).then_some(p as usize)
 }
 
-/// Tries which way works with this driver: what is written through our own mapping must be seen
-/// through the driver's, and the other way round.
+/// Has the graphics chip copy one half of the memory to the other and looks whether it saw what the
+/// processor wrote, and the processor what the chip wrote, with nobody cleaning a cache.
+unsafe fn chip_agrees(d: &Device, memory: vk::DeviceMemory, at: usize, size: usize) -> Result<bool, vk::Result> {
+    let r = &d.raw;
+    let half = size / 2;
+    let words = std::slice::from_raw_parts_mut(at as *mut u32, size / 4);
+    for (i, w) in words.iter_mut().enumerate() { *w = if i < half / 4 { i as u32 ^ 0x5a5a_1234 } else { 0 }; }
+    let buffer = r.create_buffer(&vk::BufferCreateInfo::default().size(size as u64).usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST), None)?;
+    let pool = r.create_command_pool(&vk::CommandPoolCreateInfo::default().queue_family_index(d.family), None);
+    let fence = r.create_fence(&vk::FenceCreateInfo::default(), None);
+    let done = (|| {
+        r.bind_buffer_memory(buffer, memory, 0)?;
+        let c = r.allocate_command_buffers(&vk::CommandBufferAllocateInfo::default().command_pool(pool?).command_buffer_count(1))?[0];
+        r.begin_command_buffer(c, &vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT))?;
+        r.cmd_copy_buffer(c, buffer, buffer, &[vk::BufferCopy { src_offset: 0, dst_offset: half as u64, size: half as u64 }]);
+        r.cmd_pipeline_barrier(c, vk::PipelineStageFlags::TRANSFER, vk::PipelineStageFlags::HOST, vk::DependencyFlags::empty(),
+            &[vk::MemoryBarrier::default().src_access_mask(vk::AccessFlags::TRANSFER_WRITE).dst_access_mask(vk::AccessFlags::HOST_READ)], &[], &[]);
+        r.end_command_buffer(c)?;
+        r.queue_submit(r.get_device_queue(d.family, 0), &[vk::SubmitInfo::default().command_buffers(&[c])], fence?)?;
+        r.wait_for_fences(&[fence?], true, 2_000_000_000)?;
+        Ok((0..half / 4).all(|i| std::ptr::read_volatile(&words[half / 4 + i]) == i as u32 ^ 0x5a5a_1234))
+    })();
+    if let Ok(f) = fence { r.destroy_fence(f, None); }
+    if let Ok(p) = pool { r.destroy_command_pool(p, None); }
+    r.destroy_buffer(buffer, None);
+    done
+}
+
+/// Tries which way works with this driver.
 pub unsafe fn choose(d: &Device) -> Option<Way> {
-    let kind = (0..32).find(|&i| d.visible(i))?;
+    let good = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
+    let kind = (0..32).find(|&i| d.kind(i).contains(good | vk::MemoryPropertyFlags::HOST_CACHED)).or((0..32).find(|&i| d.kind(i).contains(good)))?;
     const SIZE: usize = 1 << 20;
-    'way: for way in [Way::Export, Way::Buffer] {
+    for way in [Way::Export, Way::Buffer, Way::PlainBuffer] {
         let info = vk::MemoryAllocateInfo::default().allocation_size(SIZE as u64).memory_type_index(kind);
-        let (memory, buffer) = match make(d, way, &info) { Ok(m) => m, Err(e) => { log!("memory by {way:?}: {e:?}"); continue 'way; } };
+        let (memory, buffer) = match make(d, way, &info) { Ok(m) => m, Err(e) => { log!("memory by {way:?}: {e:?}"); continue; } };
         let ours = file(d, memory, buffer.as_ref(), SIZE).and_then(|fd| map_file(&fd, SIZE, None));
-        let mut good = false;
-        if let Some(ours) = ours {
-            if let Ok(theirs) = d.raw.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty()) {
-                let (a, b) = (ours as *mut u32, theirs as *mut u32);
-                let last = SIZE / 4 - 1;
-                a.write_volatile(0x1234_5678);
-                b.add(last).write_volatile(0x8765_4321);
-                clean(ours, SIZE);
-                clean(theirs as usize, SIZE);
-                good = b.read_volatile() == 0x1234_5678 && a.add(last).read_volatile() == 0x8765_4321;
-                d.raw.unmap_memory(memory);
-            }
-            libc::munmap(ours as *mut c_void, whole_pages(SIZE));
-        }
+        let good = ours.map(|at| chip_agrees(d, memory, at, SIZE));
+        if let Some(at) = ours { libc::munmap(at as *mut c_void, whole_pages(SIZE)); }
         d.raw.free_memory(memory, None);
-        if good { return Some(way); }
-        log!("memory by {way:?} is not shared");
+        match good {
+            Some(Ok(true)) => return Some(way),
+            other => log!("memory by {way:?} does not do: {other:?}"),
+        }
     }
     None
 }

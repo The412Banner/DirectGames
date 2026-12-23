@@ -1,7 +1,7 @@
 //! Instance and device creation: hides the driver's own window extensions and adds what our screen
 //! buffers need.
 
-use crate::{driver, fill, log, memory, textures};
+use crate::{driver, fill, log, memory, shaders, textures};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
@@ -24,6 +24,10 @@ pub struct Device {
     pub placed: Option<memory::Way>,
     /// Set when we unpack textures, see textures.rs.
     pub textures: bool,
+    /// Names the driver and chip that finished shaders belong to.
+    pub cache_id: [u8; 16],
+    /// A family of queues the game uses.
+    pub family: u32,
 }
 
 impl Device {
@@ -196,6 +200,8 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         kinds: all.memory_types_as_slice().iter().map(|t| t.property_flags).collect(),
         placed: None,
         textures: unpack,
+        family: (*info).p_queue_create_infos.as_ref().map_or(0, |q| q.queue_family_index),
+        cache_id: instance.raw.get_physical_device_properties(gpu).pipeline_cache_uuid,
         instance,
         raw,
     };
@@ -205,13 +211,15 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
     }
     let d = Arc::new(d);
     *out = d.raw.handle();
-    DEVICES.lock().unwrap().get_or_insert_with(HashMap::new).insert(d.raw.handle().as_raw(), d);
+    DEVICES.lock().unwrap().get_or_insert_with(HashMap::new).insert(d.raw.handle().as_raw(), d.clone());
+    shaders::start(&d);
     vk::Result::SUCCESS
 }
 
 pub unsafe extern "system" fn destroy_device(d: vk::Device, _: *const vk::AllocationCallbacks) {
     let found = DEVICES.lock().unwrap().as_mut().and_then(|m| m.remove(&d.as_raw()));
     if let Some(d) = found {
+        shaders::stop(&d);
         if d.textures { textures::forget(&d); }
         d.raw.destroy_device(None);
     }

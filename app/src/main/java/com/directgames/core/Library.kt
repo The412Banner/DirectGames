@@ -15,6 +15,8 @@ data class GameEntry(
     val limit: Int? = null,
     val parts: Map<PartType, String> = emptyMap(),
     val sync: String? = null,
+    /** Environment variables of the user, one per line: NAME=value. */
+    val variables: String = "",
     /** Null: found out from the game's files. */
     val windowsParts: Set<WindowsPart>? = null,
     /** A folder with saves outside the game's Windows, for games that write beside their .exe. */
@@ -60,7 +62,7 @@ object Library {
             o.getString("id"), name, o.getString("exe"), o.optString("arguments"), o.optLong("played"),
             o.optString("size").ifEmpty { null }, if (o.has("limit")) o.getInt("limit") else null,
             PartType.entries.mapNotNull { t -> parts.optString(t.name).ifEmpty { null }?.let { t to it } }.toMap(),
-            o.optString("sync").ifEmpty { null },
+            o.optString("sync").ifEmpty { null }, o.optString("variables"),
             o.optJSONArray("windowsParts")?.let { a -> (0 until a.length()).mapNotNull { i -> WindowsPart.entries.firstOrNull { it.id == a.optString(i) } } }?.toSet(),
             o.optString("saveFolder").ifEmpty { null },
             o.optString("title").ifEmpty { null }, o.optInt("steam").takeIf { it > 0 }, o.optInt("grid").takeIf { it > 0 }, o.optLong("artDate"),
@@ -73,7 +75,7 @@ object Library {
         val a = JSONArray()
         for (g in games) a.put(
             JSONObject().put("id", g.id).put("name", g.name).put("exe", g.exe).put("arguments", g.arguments).put("played", g.lastPlayed)
-                .apply { g.size?.let { put("size", it) }; g.limit?.let { put("limit", it) }; g.sync?.let { put("sync", it) }; g.saveFolder?.let { put("saveFolder", it) } }
+                .apply { if (g.variables.isNotEmpty()) put("variables", g.variables); g.size?.let { put("size", it) }; g.limit?.let { put("limit", it) }; g.sync?.let { put("sync", it) }; g.saveFolder?.let { put("saveFolder", it) } }
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })

@@ -13,7 +13,7 @@ fn main() {
     for s in 0..seconds {
         std::thread::sleep(Duration::from_secs(1));
         let t = e.stats.lock().unwrap().clone();
-        println!("{s:3} processes {} games {} frames +{} size {}x{} relative {}", t.processes, t.games, t.frames - last, t.width, t.height, t.relative);
+        println!("{s:3} processes {} games {} frames +{} size {}x{} relative {} shaders {}/{}", t.processes, t.games, t.frames - last, t.width, t.height, t.relative, t.building, t.built);
         last = t.frames;
         if a.get(5).is_some() && s % 3 == 2 {
             // Without a surface only messages can go out, so the click is sent as it is.

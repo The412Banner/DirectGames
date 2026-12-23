@@ -42,7 +42,10 @@ object Screen {
         val slow01Ms get() = v[10]
         val slow001Ms get() = v[11]
         val shown get() = v[12]
+        /** Shaders being built at the moment, and built since the start. */
+        val building get() = v[13].toInt()
+        val built get() = v[14].toInt()
     }
 
-    fun stats() = Stats(FloatArray(13).also { stats(it) })
+    fun stats() = Stats(FloatArray(15).also { stats(it) })
 }

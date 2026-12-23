@@ -43,20 +43,21 @@ object Components {
     }.sortedWith(compareByDescending<Part> { it.ours }.thenBy { it.name })
 
     /** What we suggest on this phone; null means the phone's own driver. */
-    fun recommended(type: PartType, phone: Phone = Phone.current): Part? {
+    fun recommended(type: PartType, phone: Phone = Phone.current, phoneDriver: Boolean = !phone.wantsTurnip): Part? {
         val ours = list(type).filter { it.ours }
         return when (type) {
             PartType.DRIVER -> if (phone.wantsTurnip) ours.firstOrNull() else null
-            PartType.DXVK -> ours.firstOrNull { it.forMali == phone.wantsOldDxvk } ?: ours.firstOrNull()
+            // The newest DXVK asks for more than phone makers' drivers have.
+            PartType.DXVK -> ours.firstOrNull { it.forMali == phoneDriver } ?: ours.firstOrNull()
             else -> ours.firstOrNull()
         }
     }
 
     /** The part a game uses: its own choice, then the user's general choice, then our suggestion. */
-    fun chosen(type: PartType, own: String?): Part? {
+    fun chosen(type: PartType, own: String?, phoneDriver: Boolean = !Phone.current.wantsTurnip): Part? {
         val name = own ?: Settings.part(type)
         if (name == PHONE_DRIVER && type == PartType.DRIVER) return null
-        return list(type).firstOrNull { it.name == name } ?: recommended(type)
+        return list(type).firstOrNull { it.name == name } ?: recommended(type, phoneDriver = phoneDriver)
     }
 
     const val PHONE_DRIVER = "Phone's own"

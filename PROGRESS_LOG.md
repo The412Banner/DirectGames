@@ -1,5 +1,15 @@
 # Progress log
 
+## 2026-12-23 4:17 PM EST — v0.6.0: phones without our driver (Mali), shaders kept and prepared, variables (building)
+- Owner confirmed v0.5.0: Ninja Gaiden (videos, controller), Streets of Rage (size, controller, FPS), Android's buttons.
+- 32-bit games on phone makers' drivers: `native/dgvk/src/memory.rs`. Wine needs memory below 4 GB, which such drivers cannot give (reproduced on the Odin with Qualcomm's driver). We answer VK_EXT_map_memory_placed ourselves; memory comes as an Android buffer whose file we map in the right place. Which way works is found out at the start by a real copy on the graphics chip.
+- PC textures (BC1-7) on chips that cannot read them: `textures.rs` unpacks them on the way in. Forced with DG_TEXTURES=1 for tests.
+- Shaders: Turnip did NOT keep finished shaders on Android (needs MESA_SHADER_CACHE_DISABLE=false): fixed. For phone drivers `shaders.rs` saves the driver's cache. Translated program code is kept too (FEX), DirectX 12's file is one per driver. The loading screen stays while DXVK rebuilds what the game used before.
+- The app takes DXVK Sarek whenever the phone's own driver is in use, not only on Mali.
+- Environment variables per game; start options also as NAME=value %command% -option.
+- Proof without a display (Odin, Qualcomm's driver, memory + textures + Sarek as on Mali): DiRT Showdown runs, pictures looked at (logos, text, ground). NOT tested on any Mali phone, NOT tested in the app.
+- New for tests: DG_SHOTS=folder saves a picture every two seconds.
+
 ## 2026-12-23 3:28 PM EST — v0.5.0 (818c36be, app run 51429358973 green) with GAME VIDEOS, staged, NOT installed
 - `wine/winegstreamer/media.c`: our own Unix half of winegstreamer.dll on FFmpeg (decoders, picture and sound conversion), 43 KB; no GStreamer, no GLib. FFmpeg 8.0.1 cut down to what games use (`wine/ffmpeg.sh`, workflow ffmpeg.yml, run 51429569413): 4.5 MB installed instead of 17 MB. Wine reads files with winedmo (`DisableGstByteStreamHandler`=1). App package 107 -> about 110 MB.
 - Proof without a display (Odin): 1080p WMV2 + WMA through Media Foundation in 64-bit and 32-bit programs, about 6x real time as NV12, picture and colours looked at; Ninja Gaiden Sigma plays its first clip to the end (20 s) and goes on to the main intro at normal pace. In the app itself NOT tested.

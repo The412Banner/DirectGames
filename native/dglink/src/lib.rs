@@ -10,6 +10,7 @@ pub const SIZE: usize = size_of::<Message>();
 
 pub const ROLE_WINDOWS: i32 = 1;
 pub const ROLE_FRAMES: i32 = 2;
+pub const ROLE_SHADERS: i32 = 3;
 
 pub mod kind {
     pub const HELLO: u32 = 1;
@@ -39,6 +40,8 @@ pub mod kind {
     pub const PRESENT: u32 = 42;
     /// buffer number; + fence that ends when the display is done with it
     pub const RELEASED: u32 = 43;
+    /// shaders being built now, shaders finished so far
+    pub const SHADERS: u32 = 50;
 }
 
 #[repr(C)]

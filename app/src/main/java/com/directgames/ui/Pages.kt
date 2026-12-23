@@ -228,6 +228,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
         open == "name" -> TextSheet("Name", game.name, { open = "" }) { n -> if (n.isNotBlank()) save { it.copy(name = n.trim()) } else open = "" }
         open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { n -> save { it.copy(arguments = n.trim()) } }
+        open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
         open == "remove" -> {
             var saves by remember { mutableStateOf(false) }
             Sheet("Remove ${game.name}?", { open = "" }, bottom = {
@@ -254,6 +255,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 2 -> {
                     for (t in listOf(PartType.WINE, PartType.FEX)) Line(t.title, part(t)) { open = t.name }
                     Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
+                    Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                     Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
                 }
                 else -> {
@@ -267,10 +269,10 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
 }
 
 @Composable
-private fun TextSheet(title: String, start: String, onClose: () -> Unit, onDone: (String) -> Unit) {
+private fun TextSheet(title: String, start: String, onClose: () -> Unit, lines: Int = 1, example: String? = null, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(start) }
     Sheet(title, onClose, bottom = { PillButton("Done", main = true) { onDone(text) } }) {
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(6.dp), singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onDone(text) }))
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(6.dp), singleLine = lines == 1, minLines = lines, placeholder = example?.let { { Text(it) } }, keyboardOptions = KeyboardOptions(imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { onDone(text) }))
     }
 }
 

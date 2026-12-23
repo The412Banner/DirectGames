@@ -9,7 +9,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
-class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File) {
+class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File, /** The game has left a list of its shaders. */ val known: Boolean) {
     fun isAlive() = process.isAlive
 
     /** Whether a program that is not one of Wine's own helpers is running. */
@@ -115,7 +115,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
             val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
             val driver = part(PartType.DRIVER)
-            val dxvk = part(PartType.DXVK)
+            val dxvk = Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = driver == null)
             val vkd3d = part(PartType.VKD3D)
             Paths.run.mkdirs()
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
@@ -123,9 +123,19 @@ class Runner private constructor(private val process: Process, private val env: 
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
             val caches = File(game.folder, "cache").apply { mkdirs() }
+            // Turnip keeps finished shaders by itself, but on Android only when told to.
             env["MESA_SHADER_CACHE_DIR"] = caches.path
+            env["MESA_SHADER_CACHE_DISABLE"] = "false"
+            env["MESA_SHADER_CACHE_MAX_SIZE"] = "1G"
+            // For the phone's own driver our Vulkan part does it.
+            if (driver == null) env["DG_SHADERS"] = caches.path
+            // Translated program code, too; it fits only the translator that made it.
+            env["FEX_DISKCACHE"] = "1"
+            env["FEX_DISKCACHEPATH"] = WindowsFolder.path(File(caches, "code-" + fex.dir.name).apply { mkdirs() }) + "\\"
+            env["FEX_DISKCACHEMAXFILESIZE"] = "1073741824"
             env["DXVK_STATE_CACHE_PATH"] = WindowsFolder.path(caches)
-            env["VKD3D_SHADER_CACHE_PATH"] = WindowsFolder.path(caches)
+            // DirectX 12 starts all over when it finds another driver's file, so each driver has its own.
+            env["VKD3D_SHADER_CACHE_PATH"] = WindowsFolder.path(File(caches, "dx12-" + (driver?.dir?.name ?: "phone")).apply { mkdirs() })
             val size = size(game)
             val sync = Sync.of(game)
             env -= Sync.names
@@ -137,6 +147,9 @@ class Runner private constructor(private val process: Process, private val env: 
             env["DXVK_ASYNC"] = "1"
             env["DXVK_GPLASYNCCACHE"] = "1"
 
+            val (typed, arguments) = startOptions(game.arguments)
+            env += variables(game.variables) + typed
+
             val logs = Paths.logs(context).apply { mkdirs() }
             logs.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(19).forEach { it.delete() }
             val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
@@ -145,17 +158,18 @@ class Runner private constructor(private val process: Process, private val env: 
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
                     "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
-                    "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nSize: $size\n\n"
+                    "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val what = when {
                 exe.extension.equals("msi", true) -> listOf("msiexec", "/i", WindowsFolder.path(exe))
                 exe.extension.equals("bat", true) || exe.extension.equals("cmd", true) -> listOf("cmd", "/c", WindowsFolder.path(exe))
-                else -> listOf(WindowsFolder.path(exe)) + if (program == null) split(game.arguments) else emptyList()
+                else -> listOf(WindowsFolder.path(exe)) + if (program == null) arguments else emptyList()
             }
             val command = listOf(File(wine.dir, "bin/wine").path, "explorer", "/desktop=dg,$size") + what
             val b = ProcessBuilder(command).directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
-            return Runner(b.start(), env, wine, log)
+            val known = caches.listFiles().orEmpty().any { it.name.endsWith(".dxvk-cache") && it.length() > 4096 }
+            return Runner(b.start(), env, wine, log, known)
         }
 
         /** The Windows components a game gets: the user's choice, or what its files ask for. */
@@ -169,8 +183,21 @@ class Runner private constructor(private val process: Process, private val env: 
 
         fun size(game: GameEntry) = game.size ?: Settings.size ?: GameEntry.DEFAULT_SIZE
 
+        private val variable = Regex("([A-Za-z_][A-Za-z0-9_]*)=(.*)")
+
+        /** NAME=value, one per line; anything else is passed over. */
+        fun variables(text: String): Map<String, String> = text.lines().mapNotNull { variable.matchEntire(it.trim()) }.associate { it.groupValues[1] to it.groupValues[2].trim().removeSurrounding("\"") }
+
+        /** Start options as Steam takes them too: NAME=value %command% -option. */
+        fun startOptions(text: String): Pair<Map<String, String>, List<String>> {
+            val all = split(text)
+            val first = all.indexOf("%command%")
+            val before = if (first >= 0) all.take(first) else all.takeWhile { variable.matches(it) }
+            return before.mapNotNull { variable.matchEntire(it) }.associate { it.groupValues[1] to it.groupValues[2] } to all.drop(if (first >= 0) first + 1 else before.size)
+        }
+
         /** Splits arguments at spaces, keeping "quoted parts" together. */
-        fun split(text: String): List<String> = Regex("\"([^\"]*)\"|(\\S+)").findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
+        fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
 
         private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe")
 

@@ -45,6 +45,9 @@ pub struct Stats {
     pub first_ms: i64,
     /// Ordinary windows are on screen.
     pub windows: bool,
+    /// Shaders being built at the moment, and built since the start.
+    pub building: i32,
+    pub built: i32,
 }
 
 #[derive(Clone)]
@@ -326,8 +329,13 @@ impl Engine {
                             placed: None, live: false, times: VecDeque::new(), made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
                     }
+                    dglink::ROLE_SHADERS => {}
                     _ => return false,
                 }
+            }
+            (dglink::ROLE_SHADERS, kind::SHADERS) => {
+                let mut s = self.me.stats.lock().unwrap();
+                (s.building, s.built) = (v[0], v[1]);
             }
             (dglink::ROLE_FRAMES, kind::SWAPCHAIN) => {
                 let Some(c) = self.chains.get_mut(&id) else { return false };
@@ -621,7 +629,7 @@ impl Engine {
             s.shown = pace(&c.times).0;
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
         }
-        if s.games == 0 {
+        if s.games == 0 && (self.windows.shown || self.chains.is_empty()) {
             // No 3D picture: the game paints its window. Nothing painted for a second is 0.
             let o = &self.windows;
             let still = o.made.back().map_or(true, |&t| self.started.elapsed().as_nanos() as u64 > t + 1_000_000_000);

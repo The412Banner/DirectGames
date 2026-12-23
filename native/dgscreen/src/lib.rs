@@ -76,10 +76,10 @@ pub extern "system" fn Java_com_directgames_play_Screen_limit(_: JNIEnv, _: JCla
 /// Fills: processes, games, frames per second, slowest 1 % in ms, frames, width, height, relative
 /// pointer (0/1), ms to the first picture, ordinary windows on screen
 /// (0/1), slowest 0.1 % and 0.01 % in ms, frames per second
-/// that reached the display.
+/// that reached the display, shaders being built, shaders built.
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
     let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };
-    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown];
+    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32];
     let _ = env.set_float_array_region(&out, 0, &v);
 }

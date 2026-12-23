@@ -147,7 +147,7 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
-            if (loading && !ending && (s.games > 0 || s.windows)) { loading = false; hud?.holder?.visibility = View.VISIBLE }
+            if (loading && !ending && (s.games > 0 || s.windows) && !preparing(s)) { loading = false; step = ""; hud?.holder?.visibility = View.VISIBLE }
             engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
             if (relative != s.relative) {
                 relative = s.relative
@@ -155,6 +155,25 @@ class GameActivity : ComponentActivity() {
             }
             ui.postDelayed(this, 100)
         }
+    }
+
+    private var built = 0
+    private var builtAt = 0L
+    private var pictureAt = 0L
+
+    /**
+     * What a game has used before is built anew right at its start, for this driver, from the lists
+     * DXVK keeps. The loading screen stays until that is done, so it does not make the game stutter.
+     */
+    private fun preparing(s: Screen.Stats): Boolean {
+        val now = System.currentTimeMillis()
+        if (pictureAt == 0L) { pictureAt = now; builtAt = now }
+        if (s.built != built) { built = s.built; builtAt = now }
+        // The first time there is no list yet, and a game that builds all the time must not wait for ever.
+        if (runner?.known != true || now - pictureAt > 60_000) return false
+        val busy = s.building > 0 || now - builtAt < 800
+        if (busy && s.built > 0) step = "Shaders ${s.built}"
+        return busy
     }
 
     fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()) }

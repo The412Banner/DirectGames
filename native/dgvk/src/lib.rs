@@ -4,6 +4,7 @@
 
 mod instance;
 mod memory;
+mod shaders;
 mod surface;
 mod swapchain;
 mod textures;
@@ -60,6 +61,16 @@ fn placing(name: &CStr) -> Option<Function> {
         b"vkUnmapMemory2KHR" => memory::unmap as vk::PFN_vkUnmapMemory2KHR,
         b"vkFlushMappedMemoryRanges" => memory::flush as vk::PFN_vkFlushMappedMemoryRanges,
         b"vkInvalidateMappedMemoryRanges" => memory::invalidate as vk::PFN_vkInvalidateMappedMemoryRanges,
+    }
+}
+
+/// What we answer for every device.
+fn building(name: &CStr) -> Option<Function> {
+    table! { name;
+        b"vkCreateGraphicsPipelines" => shaders::graphics as vk::PFN_vkCreateGraphicsPipelines,
+        b"vkCreateComputePipelines" => shaders::compute as vk::PFN_vkCreateComputePipelines,
+        b"vkCreatePipelineCache" => shaders::create_cache as vk::PFN_vkCreatePipelineCache,
+        b"vkDestroyPipelineCache" => shaders::destroy_cache as vk::PFN_vkDestroyPipelineCache,
     }
 }
 
@@ -151,6 +162,7 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(device: vk::Device, name: *con
     if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
     let d = instance::device(device)?;
     let name_text = CStr::from_ptr(name);
+    if let Some(f) = building(name_text) { return Some(f); }
     if d.placed.is_some() || d.textures { if let Some(f) = placing(name_text) { return Some(f); } }
     if d.textures { if let Some(f) = unpacking(name_text) { return Some(f); } }
     let gdpa = d.instance.raw.fp_v1_0().get_device_proc_addr;

@@ -22,9 +22,6 @@ data class Phone(val gpu: String) {
     /** Our own driver works on Adreno 600 and newer. Elsewhere the phone's driver is the safe choice. */
     val wantsTurnip get() = family == Family.ADRENO && model >= 600
 
-    /** Phone makers' drivers lack what the newest DXVK asks for. */
-    val wantsOldDxvk get() = !wantsTurnip
-
     companion object {
         val current: Phone by lazy { Phone(readRenderer()) }
 
