@@ -1,3 +1,4 @@
 -keep class com.directgames.play.Screen { *; }
 -keep class com.github.luben.zstd.** { *; }
 -dontobfuscate
+-keep class com.winlator.star.inputcontrols.BannerinWriter { *; }

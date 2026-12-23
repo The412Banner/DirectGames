@@ -56,8 +56,6 @@ class Runner private constructor(private val process: Process, private val env: 
     }
 
     companion object {
-        const val PADS_SIZE = 512
-        val padsFile get() = File(Paths.run, "pads")
         const val SOCKET = "com.directgames.screen"
 
         fun environment(prefix: File, wine: Part, driver: File?): Map<String, String> {
@@ -90,7 +88,6 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("HODLL", "libwow64fex.dll")
                 put("DG_SOCKET", SOCKET)
                 driver?.let { put("DG_DRIVER", it.path) }
-                put("DG_PADS", WindowsFolder.path(padsFile))
                 put("TU_DEBUG", "noconform,sysmem")
                 put("FEX_TSOENABLED", "1")
                 put("FEX_VECTORTSOENABLED", "0")
@@ -128,7 +125,6 @@ class Runner private constructor(private val process: Process, private val env: 
             Paths.run.mkdirs()
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
-            java.io.RandomAccessFile(padsFile, "rw").use { it.setLength(PADS_SIZE.toLong()) }
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
             val caches = File(game.folder, "cache").apply { mkdirs() }
@@ -139,6 +135,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val sync = Sync.of(game)
             env -= Sync.names
             env += sync.environment
+            env += com.directgames.play.Pads.environment()
             val own = windowsParts.flatMap { it.overrides() }
             if (own.isNotEmpty()) env["WINEDLLOVERRIDES"] = own.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
             // Finish drawing while new shaders are still being built, instead of stopping for each.

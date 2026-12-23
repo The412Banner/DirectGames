@@ -7,37 +7,69 @@ import android.os.Vibrator
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import com.directgames.core.Runner
-import java.io.RandomAccessFile
+import com.directgames.core.Paths
+import com.winlator.star.inputcontrols.BannerinWriter
+import java.io.File
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.MappedByteBuffer
-import java.nio.channels.FileChannel
+import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /**
- * Controllers for games: a shared page our XInput part (native/pads/xinput.c) reads. Each of the
- * four places has 64 bytes: connected, change counter, buttons, triggers, sticks, and the rumble
- * the game asks for.
+ * Controllers through our Direct controller: each pad's state lies in a file the game's XInput and
+ * DirectInput read straight from memory. Vibration comes back as small local messages.
  */
 class Pads(private val context: Context) {
-    private val page: MappedByteBuffer = RandomAccessFile(Runner.padsFile, "rw").use {
-        it.channel.map(FileChannel.MapMode.READ_WRITE, 0, Runner.PADS_SIZE.toLong()).apply { order(ByteOrder.LITTLE_ENDIAN) }
-    }
-    private val devices = arrayOfNulls<Int>(4)
-    private val buttons = IntArray(4)
-    private val shown = IntArray(4)
-    private val counters = IntArray(4)
+    companion object {
+        const val PLACES = 4
+        private const val PORT = 7957
+        private val folder get() = File(Paths.run, "pads").apply { if (isFile) delete(); mkdirs() }
 
-    init { for (i in 0 until 256 step 4) page.putInt(i, 0) }
+        /** Sets up the four places and says how a game finds them. Before the game starts. */
+        fun environment(): Map<String, String> {
+            val at = folder.path
+            val ready = (0 until PLACES).filter { BannerinWriter.nativePrepare(at, it) }
+            for (p in ready) BannerinWriter.nativeSetSlotIdentity(p, 3, 0x045e, 0x028e, 0x0114, "xbox360", "Controller (XBOX 360 For Windows)")
+            BannerinWriter.nativeSetSessionControl(1, 0, 0, 1, 0)
+            BannerinWriter.nativeSetDInputMode(1, 1)
+            BannerinWriter.nativeSetFfMode(1)
+            return mapOf("FAKE_EVDEV_MEMFD_PATHS" to ready.joinToString(";") { "$it=$at/pad$it" }, "BANNERIN_XINPUT_RUMBLE_PORT" to "$PORT")
+        }
+
+        fun isPad(d: InputDevice?) = d != null && !d.isVirtual &&
+            (d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD || d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) &&
+            d.motionRanges.any { it.axis == MotionEvent.AXIS_X && abs(it.min) > 0 }
+    }
+
+    private class State {
+        var device: Int? = null
+        var buttons = 0
+        var keys = 0
+        var hat = 0
+        val axes = FloatArray(6)
+        /** This pad's triggers arrive as buttons. */
+        var digital = false
+        var vibrating = false
+    }
+
+    private val places = Array(PLACES) { State() }
+    private val socket = runCatching { DatagramSocket(PORT, InetAddress.getByName("127.0.0.1")) }.getOrNull()
+
+    init { if (socket != null) thread(name = "vibration", isDaemon = true) { listen(socket) } }
 
     private fun place(device: Int): Int {
-        val known = devices.indexOf(device)
-        if (known >= 0) return known
-        val free = devices.indexOfFirst { it == null || InputDevice.getDevice(it) == null }
+        places.indexOfFirst { it.device == device }.let { if (it >= 0) return it }
+        val free = places.indexOfFirst { p -> p.device.let { it == null || InputDevice.getDevice(it) == null } }
         if (free < 0) return -1
-        devices[free] = device
-        buttons[free] = 0
-        page.putInt(free * 64, 1)
+        places[free] = State().apply {
+            this.device = device
+            digital = InputDevice.getDevice(device)?.motionRanges?.none { it.axis == MotionEvent.AXIS_LTRIGGER || it.axis == MotionEvent.AXIS_BRAKE } ?: false
+        }
+        BannerinWriter.nativeOpen(free, folder.path)
+        publish(free)
         return free
     }
 
@@ -45,100 +77,117 @@ class Pads(private val context: Context) {
         for (id in InputDevice.getDeviceIds()) if (isPad(InputDevice.getDevice(id))) place(id)
     }
 
-    private fun changed(p: Int) = page.putInt(p * 64 + 4, ++counters[p])
-
-    fun key(e: KeyEvent): Boolean {
-        val bit = when (e.keyCode) {
-            KeyEvent.KEYCODE_DPAD_UP -> 0x1
-            KeyEvent.KEYCODE_DPAD_DOWN -> 0x2
-            KeyEvent.KEYCODE_DPAD_LEFT -> 0x4
-            KeyEvent.KEYCODE_DPAD_RIGHT -> 0x8
-            KeyEvent.KEYCODE_BUTTON_START -> 0x10
-            KeyEvent.KEYCODE_BUTTON_SELECT -> 0x20
-            KeyEvent.KEYCODE_BUTTON_THUMBL -> 0x40
-            KeyEvent.KEYCODE_BUTTON_THUMBR -> 0x80
-            KeyEvent.KEYCODE_BUTTON_L1 -> 0x100
-            KeyEvent.KEYCODE_BUTTON_R1 -> 0x200
-            KeyEvent.KEYCODE_BUTTON_A -> 0x1000
-            KeyEvent.KEYCODE_BUTTON_B -> 0x2000
-            KeyEvent.KEYCODE_BUTTON_X -> 0x4000
-            KeyEvent.KEYCODE_BUTTON_Y -> 0x8000
-            KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2 -> 0
-            else -> return false
-        }
-        val p = place(e.deviceId)
-        if (p < 0) return true
-        val down = e.action == KeyEvent.ACTION_DOWN
-        if (bit == 0) {
-            // Pads with real triggers report them as an axis; this is for those that do not.
-            val device = e.device
-            val axis = device?.motionRanges?.any { it.axis == MotionEvent.AXIS_LTRIGGER || it.axis == MotionEvent.AXIS_BRAKE } == true
-            if (!axis) { page.put(p * 64 + (if (e.keyCode == KeyEvent.KEYCODE_BUTTON_L2) 10 else 11), if (down) -1 else 0); changed(p) }
-            return true
-        }
-        buttons[p] = if (down) buttons[p] or bit else buttons[p] and bit.inv()
-        write(p, buttons[p])
-        return true
+    private fun publish(n: Int) {
+        val p = places[n]
+        val a = p.axes
+        BannerinWriter.nativePublish(n, p.buttons, a[0], a[1], a[2], a[3], a[4], a[5], p.keys or p.hat)
     }
 
-    private fun write(p: Int, b: Int) {
-        if (shown[p] == b) return
-        shown[p] = b
-        page.putShort(p * 64 + 8, b.toShort())
-        changed(p)
+    fun key(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val bit = when (e.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A -> 0
+            KeyEvent.KEYCODE_BUTTON_B -> 1
+            KeyEvent.KEYCODE_BUTTON_X -> 2
+            KeyEvent.KEYCODE_BUTTON_Y -> 3
+            KeyEvent.KEYCODE_BUTTON_L1 -> 4
+            KeyEvent.KEYCODE_BUTTON_R1 -> 5
+            KeyEvent.KEYCODE_BUTTON_SELECT -> 6
+            KeyEvent.KEYCODE_BUTTON_START -> 7
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> 8
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> 9
+            KeyEvent.KEYCODE_BUTTON_MODE -> 12
+            else -> -1
+        }
+        val direction = when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP -> 1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 2
+            KeyEvent.KEYCODE_DPAD_DOWN -> 4
+            KeyEvent.KEYCODE_DPAD_LEFT -> 8
+            else -> 0
+        }
+        val trigger = when (e.keyCode) { KeyEvent.KEYCODE_BUTTON_L2 -> 4; KeyEvent.KEYCODE_BUTTON_R2 -> 5; else -> -1 }
+        if (bit < 0 && direction == 0 && trigger < 0) return false
+        val n = place(e.deviceId)
+        if (n < 0) return true
+        val p = places[n]
+        when {
+            bit >= 0 -> p.buttons = if (down) p.buttons or (1 shl bit) else p.buttons and (1 shl bit).inv()
+            direction != 0 -> p.keys = if (down) p.keys or direction else p.keys and direction.inv()
+            p.digital -> p.axes[trigger] = if (down) 1f else 0f
+        }
+        publish(n)
+        return true
     }
 
     fun motion(e: MotionEvent): Boolean {
-        val p = place(e.deviceId)
-        if (p < 0) return true
-        fun stick(axis: Int): Int = (e.getAxisValue(axis) * 32767).toInt().coerceIn(-32768, 32767)
-        fun trigger(a: Int, b: Int): Byte = (maxOf(e.getAxisValue(a), e.getAxisValue(b)) * 255).toInt().coerceIn(0, 255).toByte()
+        val n = place(e.deviceId)
+        if (n < 0) return true
+        val p = places[n]
         val device = e.device
         fun has(axis: Int) = device?.getMotionRange(axis) != null
-        val rx = if (has(MotionEvent.AXIS_Z)) MotionEvent.AXIS_Z else MotionEvent.AXIS_RX
-        val ry = if (has(MotionEvent.AXIS_RZ)) MotionEvent.AXIS_RZ else MotionEvent.AXIS_RY
-        val at = p * 64
-        page.put(at + 10, trigger(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE))
-        page.put(at + 11, trigger(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS))
-        page.putShort(at + 12, stick(MotionEvent.AXIS_X).toShort())
-        page.putShort(at + 14, (-stick(MotionEvent.AXIS_Y)).coerceAtMost(32767).toShort())
-        page.putShort(at + 16, stick(rx).toShort())
-        page.putShort(at + 18, (-stick(ry)).coerceAtMost(32767).toShort())
-        val hx = e.getAxisValue(MotionEvent.AXIS_HAT_X)
-        val hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
-        val hat = (if (hy < -0.5f) 1 else 0) or (if (hy > 0.5f) 2 else 0) or (if (hx < -0.5f) 4 else 0) or (if (hx > 0.5f) 8 else 0)
-        write(p, buttons[p] or hat)
-        changed(p)
+        p.axes[0] = e.getAxisValue(MotionEvent.AXIS_X)
+        p.axes[1] = e.getAxisValue(MotionEvent.AXIS_Y)
+        p.axes[2] = e.getAxisValue(if (has(MotionEvent.AXIS_Z)) MotionEvent.AXIS_Z else MotionEvent.AXIS_RX)
+        p.axes[3] = e.getAxisValue(if (has(MotionEvent.AXIS_RZ)) MotionEvent.AXIS_RZ else MotionEvent.AXIS_RY)
+        if (!p.digital) {
+            p.axes[4] = maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE))
+            p.axes[5] = maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS))
+        }
+        val x = e.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val y = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        p.hat = (if (y < -0.5f) 1 else 0) or (if (x > 0.5f) 2 else 0) or (if (y > 0.5f) 4 else 0) or (if (x < -0.5f) 8 else 0)
+        publish(n)
         return true
     }
 
-    private val rumble = IntArray(4)
+    /** Lets go of everything, so that no button stays pressed while the menu is open. */
+    fun release() {
+        for ((n, p) in places.withIndex()) if (p.device != null) { p.buttons = 0; p.keys = 0; p.hat = 0; p.axes.fill(0f); publish(n) }
+    }
 
-    /** Called often: passes on the rumble a game wrote. */
-    fun poll() {
-        for (p in 0 until 4) {
-            val want = page.getInt(p * 64 + 20)
-            if (want == rumble[p]) continue
-            rumble[p] = want
-            val power = maxOf(want and 0xffff, want ushr 16 and 0xffff) / 257
-            val device = devices[p]?.let { InputDevice.getDevice(it) }
-            if (android.os.Build.VERSION.SDK_INT >= 31 && device != null && device.vibratorManager.vibratorIds.isNotEmpty()) {
-                if (power < 3) device.vibratorManager.cancel() else device.vibratorManager.vibrate(CombinedVibration.createParallel(VibrationEffect.createOneShot(5000, power.coerceIn(1, 255))))
-            } else {
-                @Suppress("DEPRECATION") val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-                if (power < 3) v.cancel() else v.vibrate(VibrationEffect.createOneShot(5000, power.coerceIn(1, 255)))
-            }
+    fun close() {
+        socket?.close()
+        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); if (p.device != null) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
+    }
+
+    // ---- vibration
+
+    private fun listen(s: DatagramSocket) {
+        val packet = DatagramPacket(ByteArray(64), 64)
+        while (!s.isClosed) {
+            if (runCatching { s.receive(packet) }.isFailure) return
+            // Kind 14, "BXR1", place, strong, weak, milliseconds.
+            if (packet.length < 12) continue
+            val b = ByteBuffer.wrap(packet.data, 0, packet.length).order(ByteOrder.LITTLE_ENDIAN)
+            if (b.get().toInt() != 14 || b.int != 0x31525842) continue
+            val n = b.get().toInt() and 0xff
+            if (n < PLACES) vibrate(n, b.short.toInt() and 0xffff, b.short.toInt() and 0xffff, b.short.toInt() and 0xffff)
         }
     }
 
-    fun silence() {
-        for (p in 0 until 4) page.putInt(p * 64 + 20, 0)
-        poll()
-    }
+    private fun effect(power: Int, ms: Int) = VibrationEffect.createOneShot(ms.coerceIn(20, 10_000).toLong(), (power / 257).coerceIn(1, 255))
 
-    companion object {
-        fun isPad(d: InputDevice?) = d != null && !d.isVirtual &&
-            (d.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD || d.sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) &&
-            d.motionRanges.any { it.axis == MotionEvent.AXIS_X && abs(it.min) > 0 }
+    private fun vibrate(n: Int, strong: Int, weak: Int, ms: Int) {
+        val p = places[n]
+        val device = p.device?.let { InputDevice.getDevice(it) }
+        val stop = strong < 512 && weak < 512
+        p.vibrating = !stop
+        if (android.os.Build.VERSION.SDK_INT >= 31 && device != null && device.vibratorManager.vibratorIds.isNotEmpty()) {
+            val m = device.vibratorManager
+            val ids = m.vibratorIds
+            when {
+                stop -> m.cancel()
+                // Two motors: the left one is the strong one.
+                ids.size >= 2 -> m.vibrate(CombinedVibration.startParallel().apply {
+                    if (strong >= 512) addVibrator(ids[0], effect(strong, ms))
+                    if (weak >= 512) addVibrator(ids[1], effect(weak, ms))
+                }.combine())
+                else -> m.vibrate(CombinedVibration.createParallel(effect(maxOf(strong, weak), ms)))
+            }
+        } else {
+            @Suppress("DEPRECATION") val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            if (stop) v.cancel() else v.vibrate(effect(maxOf(strong, weak), ms))
+        }
     }
 }

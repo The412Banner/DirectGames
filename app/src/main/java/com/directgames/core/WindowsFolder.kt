@@ -8,7 +8,8 @@ import java.util.concurrent.TimeUnit
 /** A game's own Windows folder. Wine's files are linked into it, so it stays small. */
 object WindowsFolder {
     private val directX = listOf("d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll", "d3d12.dll", "d3d12core.dll")
-    val pads = listOf("xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll")
+    /** Our Direct controller stands in for these. */
+    val pads = listOf("xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll", "xinputuap.dll", "dinput.dll", "dinput8.dll")
     private val fex = listOf("libarm64ecfex", "libwow64fex")
 
     private fun template(wine: Part) = File(Paths.template, wine.dir.name)
@@ -16,7 +17,9 @@ object WindowsFolder {
     /** Makes the pattern all folders are copied from: Wine sets one up, then its copies become links. */
     fun makeTemplate(wine: Part, translator: Part) {
         val dir = template(wine)
-        if (File(dir, "ready").exists()) return
+        // Another build of the same Wine needs a new pattern.
+        val mark = wine.dir.name + " " + File(wine.dir, "lib/wine/aarch64-unix/ntdll.so").length() + " " + File(wine.dir, "lib/wine/aarch64-unix/win32u.so").length()
+        if (File(dir, "ready").takeIf { it.isFile }?.readText() == mark) return
         dir.deleteRecursively()
         val windows = File(dir, "drive_c/windows")
         File(windows, "system32").mkdirs()
@@ -38,7 +41,7 @@ object WindowsFolder {
             "\n[Software\\\\Wine\\\\Drivers]\n\"Graphics\"=\"direct\"\n\"Audio\"=\"directaudio\"\n" +
                 "\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n"
         )
-        File(dir, "ready").writeText("1")
+        File(dir, "ready").writeText(mark)
     }
 
     private fun share(copies: File, originals: File) {
@@ -102,7 +105,12 @@ object WindowsFolder {
                 val own = File(wine.dir, "lib/wine/$builtin/${f.name}")
                 if (p in windowsParts) link(File(d, f.name), f) else if (own.isFile) link(File(d, f.name), own) else File(d, f.name).delete()
             }
-            for (name in pads) File(Paths.files, "pads/$folder/xinput.dll").takeIf { it.isFile }?.let { link(File(d, name), it) }
+            for (name in pads) File(Paths.files, "pads/$folder/$name").takeIf { it.isFile }?.let { link(File(d, name), it) }
+            // It passes keyboard and mouse on to Wine's own DirectInput, under these names.
+            for (name in listOf("dinput", "dinput8")) File(wine.dir, "lib/wine/$builtin/$name.dll").takeIf { it.isFile }?.let { own ->
+                val at = File(d, "bannerin_wine_$name.dll")
+                if (at.length() != own.length()) own.copyTo(at, overwrite = true)
+            }
         }
         linkTranslator(dir, wine, translator)
         drives(dir)

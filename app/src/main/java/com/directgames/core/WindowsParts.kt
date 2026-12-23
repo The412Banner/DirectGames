@@ -48,9 +48,11 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
          * taken whenever a game names one, because Wine's own versions draw some games wrongly.
          */
         fun needed(exe: File, has: (String) -> Boolean): Set<WindowsPart> {
-            val beside = exe.parentFile?.listFiles().orEmpty().filter { it.isFile && it.extension.equals("dll", true) }
+            // Many games start through a small program that opens the real one deeper inside.
+            val programs = listOf(exe) + exe.parentFile?.let { d -> GameFinder.programs(d, 4) }.orEmpty().filter { it != exe }.sortedByDescending { it.length() }.take(5)
+            val beside = programs.mapNotNull { it.parentFile }.distinct().flatMap { d -> d.listFiles().orEmpty().filter { it.isFile && it.extension.equals("dll", true) } }
             val there = beside.map { it.name.lowercase() }.toSet()
-            return (beside.take(80) + exe).flatMap { ExeInfo.imports(it) }.toSet().filter { it !in there }
+            return (beside.take(120) + programs).flatMap { ExeInfo.imports(it) }.toSet().filter { it !in there }
                 .mapNotNull { n -> bringing(n)?.takeIf { it == DIRECT3D || !has(n) } }.toSet()
         }
 

@@ -99,7 +99,8 @@ object GameFinder {
             .mapNotNull { dir -> best(dir, programs(dir, 4))?.let { Found(title(dir, it), it) } }
     }
 
-    private fun programs(dir: File, depth: Int): List<File> {
+    /** Programs in [dir] that are not installers or helpers. */
+    fun programs(dir: File, depth: Int): List<File> {
         val out = ArrayList<File>()
         fun walk(d: File, left: Int) {
             for (f in d.listFiles().orEmpty()) {

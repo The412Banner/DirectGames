@@ -28,7 +28,12 @@ data class Offer(val type: PartType, val name: String, val url: String)
 object Components {
     private const val INFO = "part.json"
 
-    fun ready(): Boolean = File(Paths.components, "ready").exists()
+    private val installed get() = File(Paths.components, "base.json")
+    private fun bundled(context: Context) = context.assets.open("base/base.json").use { it.reader().readText() }
+
+    /** Whether the parts that came with this version of the app are in place. */
+    fun ready(context: Context): Boolean = runCatching { installed.readText() == bundled(context) }.getOrDefault(false)
+    fun isUpdate() = installed.isFile || File(Paths.components, "ready").exists()
 
     fun list(): List<Part> = PartType.entries.flatMap { list(it) }
 
@@ -64,8 +69,12 @@ object Components {
 
     /** Unpacks the parts that come with the app. [progress] gets 0 to 1. */
     fun installBase(context: Context, progress: (Float) -> Unit) {
-        val manifest = JSONArray(context.assets.open("base/base.json").use { it.reader().readText() })
-        val entries = (0 until manifest.length()).map { manifest.getJSONObject(it) }
+        val text = bundled(context)
+        fun parse(t: String) = JSONArray(t).let { m -> (0 until m.length()).map { m.getJSONObject(it) } }
+        // After an update only the parts that changed are unpacked again.
+        val old = runCatching { parse(installed.readText()).associate { it.getString("file") to it.getString("sha256") } }.getOrDefault(emptyMap())
+        val all = parse(text)
+        val entries = all.filter { old[it.getString("file")] != it.getString("sha256") }
         val total = entries.sumOf { it.getLong("bytes") }.coerceAtLeast(1)
         var done = 0L
         for (e in entries) {
@@ -79,7 +88,7 @@ object Components {
             progress(done.toFloat() / total)
         }
         for (wine in list(PartType.WINE)) makeRunnable(wine.dir)
-        File(Paths.components, "ready").writeText("1")
+        installed.writeText(text)
     }
 
     private fun folder(type: PartType, name: String) =

@@ -149,7 +149,6 @@ class GameActivity : ComponentActivity() {
             hud?.read(s)
             if (loading && !ending && (s.games > 0 || s.windows)) { loading = false; hud?.holder?.visibility = View.VISIBLE }
             engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
-            pads?.poll()
             if (relative != s.relative) {
                 relative = s.relative
                 if (relative && hasMouse()) view.requestPointerCapture() else view.releasePointerCapture()
@@ -193,7 +192,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(tick)
-        pads?.silence()
+        pads?.close()
         ending = true
         runner?.let { r -> thread { r.stop() } }
         if (game != null) Screen.stop()
@@ -221,7 +220,7 @@ class GameActivity : ComponentActivity() {
         if (e.keyCode == KeyEvent.KEYCODE_BUTTON_START) start = down
         if (inGame && select && start) {
             // Let the game see both buttons go up before the menu takes over.
-            for (k in listOf(KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START)) pads?.key(KeyEvent(e.downTime, e.eventTime, KeyEvent.ACTION_UP, k, 0, 0, e.deviceId, 0))
+            pads?.release()
             select = false; start = false
             menu = true
             return true
@@ -235,7 +234,7 @@ class GameActivity : ComponentActivity() {
             KeyEvent.KEYCODE_BACK -> {
                 // Some mice send "back" for their second button.
                 if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) return true
-                if (e.action == KeyEvent.ACTION_UP) menu = true
+                if (e.action == KeyEvent.ACTION_UP) { pads?.release(); menu = true }
                 return true
             }
         }

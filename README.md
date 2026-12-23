@@ -10,8 +10,8 @@ Private test version. Android 11 or newer, 64-bit ARM.
 | `native/dgscreen` | Screen engine inside the app |
 | `native/dgvk` | The Vulkan library games load; hands the screen buffers to the app |
 | `native/dglink`, `dgdriver`, `dgprobe` | Messages, driver loading, driver check |
-| `native/pads` | XInput for controllers |
 | `wine/winedirect.drv` | Our display part for Wine |
+| `app/prebuilt` | The app side of our Direct controller (from Bannerlator, GPL-3.0) |
 | `pack/` | Puts Wine, drivers and translators into the app |
 
 Design: [docs/superpowers/specs](docs/superpowers/specs/2026-12-23-directgames-design.md) · Work log: [PROGRESS_LOG.md](PROGRESS_LOG.md)

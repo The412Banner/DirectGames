@@ -6,7 +6,7 @@ pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS OUT
   WINE        unpacked Proton 11.0-19.1 arm64ec layer
   HELPERS     folder with the libraries named in wine/helpers.txt
   WINEDIRECT  output of the winedirect build
-  PADS        folder with system32/xinput.dll and syswow64/xinput.dll
+  PADS        our Direct controller from Bannerlator: system32 (arm64x) and syswow64 (i386)
   EXTRAS      folder with system32 and syswow64 files games often need (OpenAL Soft)
 """
 import hashlib, json, os, shutil, subprocess, sys, zipfile
@@ -57,7 +57,8 @@ base = []
 
 
 def add(folder, file, **info):
-    base.append({**info, "file": f"{file}.tzst", "bytes": pack(folder, file)})
+    size = pack(folder, file)
+    base.append({**info, "file": f"{file}.tzst", "bytes": size, "sha256": hashlib.sha256((out / f"{file}.tzst").read_bytes()).hexdigest()})
     print(f"{file:14} {base[-1]['bytes'] / 1048576:6.1f} MB")
 
 

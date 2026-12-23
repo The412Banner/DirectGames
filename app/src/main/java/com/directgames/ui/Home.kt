@@ -41,7 +41,7 @@ private val pages = listOf("Games", "Saves", "Components", "Settings")
 
 @Composable
 fun Home(activity: MainActivity) {
-    var ready by remember { mutableStateOf(Components.ready()) }
+    var ready by remember { mutableStateOf(Components.ready(activity)) }
     if (!ready) { Setup(activity) { ready = true }; return }
 
     var page by activity.page
@@ -166,7 +166,6 @@ private fun Setup(activity: MainActivity, onDone: () -> Unit) {
     var step by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     fun begin() {
         problem = null; progress = 0f; step = "Unpacking"
         scope.launch {
@@ -185,6 +184,8 @@ private fun Setup(activity: MainActivity, onDone: () -> Unit) {
             }
         }
     }
+    // The first start waits for the button; after an update there is nothing to decide.
+    LaunchedEffect(Unit) { if (Components.isUpdate()) begin() else runCatching { first.requestFocus() } }
     Box(Modifier.fillMaxSize()) {
         Backdrop(null)
         Column(Modifier.align(Alignment.Center).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {

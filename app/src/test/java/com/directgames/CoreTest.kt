@@ -158,6 +158,11 @@ class CoreTest {
         File(temp.root, "d3dx9_43.dll").writeBytes(program())
         assertEquals(setOf(WindowsPart.DIRECTPLAY), WindowsPart.needed(exe) { it in setOf("xaudio2_7.dll", "msvcr100.dll") })
         assertEquals(emptySet<String>(), ExeInfo.imports(File(temp.root, "nothing.exe")))
+        // A starter program: the real game lies deeper.
+        val stub = File(temp.newFolder("Stub"), "Stub.exe").apply { writeBytes(program("KERNEL32.dll")) }
+        File(stub.parentFile, "Stub/Binaries/Win64").mkdirs()
+        File(stub.parentFile, "Stub/Binaries/Win64/Stub-Shipping.exe").writeBytes(program("xapofx1_5.dll"))
+        assertEquals(setOf(WindowsPart.XAUDIO), WindowsPart.needed(stub) { false })
     }
 
     @Test fun `community lists give only what can work`() {

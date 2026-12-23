@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths: ['app/**', 'native/**', '*.gradle.kts', 'gradle*', '.github/workflows/app.yml']
   workflow_dispatch:
+    inputs:
+      small:
+        description: 'Shrink the app (slow, for releases)'
+        type: boolean
+        default: false
 
 concurrency:
   group: app-${{ github.ref }}
@@ -15,22 +20,31 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.14.3' }
-      - uses: actions/cache@v4
+
+      # The finished native libraries are kept under a hash of their source: unchanged source, no build.
+      - name: Finished native parts
+        id: libs
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/arm64-v8a
+          key: native-libs-${{ hashFiles('native/**') }}
+      - name: Compiled Rust packages
+        if: steps.libs.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
         with:
           path: |
-            ~/.cargo/registry
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
             native/target
-          key: rust-${{ hashFiles('native/Cargo.lock', 'native/**/*.rs') }}
-          restore-keys: rust-
-      - name: Native parts
+          key: rust-${{ hashFiles('native/Cargo.lock') }}-${{ hashFiles('native/**/*.rs') }}
+          restore-keys: |
+            rust-${{ hashFiles('native/Cargo.lock') }}-
+            rust-
+      - name: Build native parts
+        if: steps.libs.outputs.cache-hit != 'true'
         working-directory: native
         run: |
-          rustup toolchain install stable --profile minimal --target aarch64-linux-android
-          rustup default stable
+          rustup target add aarch64-linux-android
           N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$N/aarch64-linux-android30-clang
           export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384"
@@ -38,14 +52,21 @@ jobs:
           mkdir -p ../app/src/main/jniLibs/arm64-v8a
           cp target/aarch64-linux-android/release/lib{dgvk,dgscreen}.so ../app/src/main/jniLibs/arm64-v8a/
           $N/llvm-readelf -d ../app/src/main/jniLibs/arm64-v8a/*.so | grep NEEDED
+
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: App and its tests
-        run: gradle --no-daemon testReleaseUnitTest assembleRelease
+        run: gradle --configuration-cache testReleaseUnitTest assembleRelease ${{ inputs.small && '-Psmall' || '' }}
       - name: Result
         run: |
           mkdir out && cp app/build/outputs/apk/release/app-release.apk out/DirectGames.apk
           ls -l out; sha256sum out/*
       - uses: actions/upload-artifact@v4
-        with: { name: DirectGames-app-only, path: out, retention-days: 14 }
+        with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: failure()
         with: { name: test-report, path: app/build/reports/tests, retention-days: 5, if-no-files-found: ignore }

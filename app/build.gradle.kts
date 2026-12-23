@@ -29,8 +29,10 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Shrinking takes longer than everything else together, so test builds go without it.
+            val small = providers.gradleProperty("small").isPresent
+            isMinifyEnabled = small
+            isShrinkResources = small
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("test")
         }
@@ -39,6 +41,8 @@ android {
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    // libbannerin.so: the app side of our Direct controller, built in the Bannerlator repo.
+    sourceSets["main"].jniLibs.srcDir("prebuilt")
     // Wine opens our Vulkan library by its path, so libraries must be real files.
     packaging { jniLibs.useLegacyPackaging = true }
     androidResources { noCompress += listOf("tzst") }
