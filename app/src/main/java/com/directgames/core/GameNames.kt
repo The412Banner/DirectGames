@@ -87,7 +87,7 @@ object GameNames {
     private val junk = Regex("(?i)launcher|redirector|bootstrap|loader|goldberg|\\bgse\\b|unity|unreal|crash|setup|install|nw\\.?js|electron|project ?name|microsoft|game ?maker|runtime")
 
     /** Some games are only an engine's own program with their files added, and carry its name. */
-    private val engine = Regex("(?i)l(ö|o)ve( ?2d)?|godot( engine)?|ren'?py|rpg ?maker.*|adobe (flash|air).*|(flash|macromedia) .*player.*|java.*|openjdk.*|python|mono|monogame|sdl2?|unity ?player|unreal ?engine|wolf ?rpg.*|game")
+    private val engine = Regex("(?i)l[oöÖ]ve( ?2d)?|godot( engine)?|ren'?py|rpg ?maker.*|adobe (flash|air).*|(flash|macromedia) .*player.*|java.*|openjdk.*|python|mono|monogame|sdl2?|unity ?player|unreal ?engine|wolf ?rpg.*|game")
 
     fun isEngine(name: String) = engine.matches(name.trim())
 
