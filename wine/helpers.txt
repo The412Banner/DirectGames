@@ -1,0 +1,18 @@
+# Libraries Wine opens by name, plus what those need. link = the name is a link to the file before it.
+libfreetype.so.6
+libfreetype.so link
+libfontconfig.so
+libexpat.so.1
+libpng16.so
+libz.so.1
+libbz2.so.1.0
+libbrotlidec.so.1
+libbrotlicommon.so.1
+libgnutls.so
+libnettle.so.8
+libhogweed.so.6
+libgmp.so.10
+libgmp.so link
+libidn2.so.0
+libunistring.so
+libiconv.so
