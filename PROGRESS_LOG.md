@@ -1,5 +1,12 @@
 # Progress log
 
+## 2026-12-23 2:19 PM EST — v0.3.0: fixes from the v0.2.0 test, 3D art, art finder, previews, tabs (main), build running, NOT device-tested
+- Owner's test of v0.2.0: FPS stuck at the screen's 120, no controller in panels, in-game refresh list stuck at 60. Fixed in c4a0b3a: newest frame wins without vsync (dgvk 5 images, dgscreen drops older ones), Wine desktop raised to the screen's best rate and the mode list opened (registry `EmulateModelist`/`EmulateModeset`, NtUserChangeDisplaySettings crash came from a missing vkGetPhysicalDeviceProperties2KHR), focus on the first line of every panel and menu. Headless check: list 60 + 120, now @120.
+- Bug in v0.2.0: Windows components could not download (broken address). Fixed, address checked.
+- "Why low FPS": DiRT ran 1280x720 with 8x MSAA, GPU 99 %, 95 °C; Bannerlator's DiRT is 1024x768. The game was held back by the GPU, not by our path.
+- Art (written fresh, Bannerlator's rules as the model): GameNames (steam_appid, Steam manifests, GOG info, program and folder names; numbers must agree, editions may differ, unsure = nothing), Artwork (Steam's listed files, then SteamGridDB, also for games that left Steam such as DiRT Showdown), Scene (sharp art, slow sway, tilted covers, floating logo), trailers through media3 (off by default, Wi-Fi only, silent). One shelf page for both directions instead of the portrait grid. No grid lines over the art.
+- Settings: Picture / Games / Art / About. Game options: Game / Picture / System / Art. L2/R2 (in panels also L1/R1) change tabs.
+
 ## 2026-12-23 1:57 PM EST — v0.2.0 built (app run 51411887908, tests green), staged, NOT installed, NOT device-tested
 - New: Direct controller from Bannerlator (XInput + DirectInput + vibration, files from BL 3.5.0-pre2), FusionHUD v1.2, save manager (automatic backups, restore, import), Windows components (found from the game's files, downloaded and switched on by themselves; retry once when a file is missing), Run installer, sync choice (esync / ntsync / Wine server), phone keyboard, add component = kind -> community repos or a local file.
 - Owner's DiRT save copied from Bannerlator (19 files identical; backup Download/DirectGames-backup/dirt-20261223-134002).
