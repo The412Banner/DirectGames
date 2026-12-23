@@ -1,7 +1,7 @@
 //! Instance and device creation: hides the driver's own window extensions and adds what our screen
 //! buffers need.
 
-use crate::{driver, fill, log, memory};
+use crate::{driver, fill, log, memory, textures};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
@@ -22,6 +22,8 @@ pub struct Device {
     kinds: Vec<vk::MemoryPropertyFlags>,
     /// Set when we map memory for a 32-bit game, see memory.rs.
     pub placed: Option<memory::Way>,
+    /// Set when we unpack textures, see textures.rs.
+    pub textures: bool,
 }
 
 impl Device {
@@ -49,6 +51,12 @@ pub fn device(d: vk::Device) -> Option<Arc<Device>> {
 
 pub fn latest() -> Option<Arc<Instance>> {
     INSTANCES.lock().unwrap().last().cloned()
+}
+
+/// The device of a command buffer. Games have one; with several of the same driver any will do, as
+/// only its functions are used.
+pub fn any_device() -> Option<Arc<Device>> {
+    DEVICES.lock().unwrap().as_ref()?.values().find(|d| d.textures).cloned()
 }
 
 /// Instance extensions we answer ourselves.
@@ -169,6 +177,9 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         const FILE: &CStr = c"VK_KHR_external_memory_fd";
         if placed && !list.contains(&FILE) && have.iter().any(|x| x.extension_name_as_c_str() == Ok(FILE)) { list.push(FILE); }
     }
+    let unpack = textures::needed(&instance, gpu);
+    let mut features = vk::PhysicalDeviceFeatures::default();
+    if unpack { textures::take_feature(&mut copy, &mut features); }
     let pointers: Vec<*const c_char> = list.iter().map(|n| n.as_ptr()).collect();
     copy.pp_enabled_extension_names = pointers.as_ptr();
     copy.enabled_extension_count = pointers.len() as u32;
@@ -184,6 +195,7 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         memory_fd: ash::khr::external_memory_fd::Device::new(&instance.raw, &raw),
         kinds: all.memory_types_as_slice().iter().map(|t| t.property_flags).collect(),
         placed: None,
+        textures: unpack,
         instance,
         raw,
     };
@@ -199,7 +211,10 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
 
 pub unsafe extern "system" fn destroy_device(d: vk::Device, _: *const vk::AllocationCallbacks) {
     let found = DEVICES.lock().unwrap().as_mut().and_then(|m| m.remove(&d.as_raw()));
-    if let Some(d) = found { d.raw.destroy_device(None); }
+    if let Some(d) = found {
+        if d.textures { textures::forget(&d); }
+        d.raw.destroy_device(None);
+    }
 }
 
 #[cfg(test)]

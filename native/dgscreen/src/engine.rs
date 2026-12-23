@@ -132,6 +132,8 @@ struct Engine {
     stats_due: Instant,
     /// Set DG_TRACE to print every message (for the headless test).
     trace: bool,
+    /// Set DG_SHOTS to a folder to save a picture of the game every two seconds (also for tests).
+    shots: Option<(String, Instant)>,
 }
 
 /// Starts the engine. `name` is the socket the Wine processes connect to.
@@ -152,6 +154,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
             clip: false, limit: None, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
+            shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
     Ok(handle)
@@ -344,6 +347,11 @@ impl Engine {
                 if b >= c.buffers.len() || c.held.contains(&b) || c.pending.iter().any(|f| f.buffer == b) { return false; }
                 c.frames += 1;
                 c.drawn(Instant::now());
+                if let Some((folder, due)) = self.shots.as_mut().filter(|s| s.1 <= Instant::now()) {
+                    *due = Instant::now() + Duration::from_secs(2);
+                    if let Some(f) = &extra { dglink::wait_readable(f.as_raw_fd(), 500); }
+                    c.buffers[b].save(&format!("{folder}/shot-{:03}.raw", self.started.elapsed().as_secs()));
+                }
                 // Without vsync only the newest frame counts. The one it replaces goes back at once,
                 // so the game never waits for the display and runs as fast as it can.
                 if v[1] == 0 {

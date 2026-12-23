@@ -10,5 +10,6 @@ crate-type = ["cdylib"]
 [dependencies]
 ash.workspace = true
 libc.workspace = true
+bcdec_rs = "0.2"
 dgdriver = { path = "../dgdriver" }
 dglink = { path = "../dglink" }

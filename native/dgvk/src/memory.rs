@@ -6,7 +6,7 @@
 //! wanted place ourselves. Only 32-bit games switch this on; all others use the driver directly.
 
 use crate::instance::{self, Device};
-use crate::log;
+use crate::{log, textures};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr};
@@ -22,7 +22,13 @@ pub enum Way {
     Buffer,
 }
 
-struct Block { size: usize, at: Option<usize>, buffer: Option<Buffer> }
+/// `at`: where we mapped it; `theirs`: where the driver did.
+struct Block { size: usize, at: Option<usize>, theirs: Option<usize>, buffer: Option<Buffer> }
+
+/// Where the processor can read this memory now, and how much of it.
+pub fn mapped(memory: u64) -> Option<(usize, usize)> {
+    blocks(|b| b.get(&memory).and_then(|b| b.at.or(b.theirs).map(|at| (at, b.size))))
+}
 
 static BLOCKS: Mutex<Option<HashMap<u64, Block>>> = Mutex::new(None);
 
@@ -79,11 +85,21 @@ impl Buffer {
 // ---- making memory
 
 /// The entry of a list of Vulkan structures with the given type.
-unsafe fn find<T>(mut next: *const c_void, kind: vk::StructureType) -> Option<&'static T> {
+pub unsafe fn find<T>(mut next: *const c_void, kind: vk::StructureType) -> Option<&'static T> {
     while !next.is_null() {
         let s = next as *const vk::BaseInStructure;
         if (*s).s_type == kind { return Some(&*(next as *const T)); }
         next = (*s).p_next as *const c_void;
+    }
+    None
+}
+
+/// The same, to change what is in it. Wine makes these lists anew for every call.
+pub unsafe fn find_mut<T>(next: *const c_void, kind: vk::StructureType) -> Option<&'static mut T> {
+    let mut next = next as *mut vk::BaseOutStructure;
+    while !next.is_null() {
+        if (*next).s_type == kind { return Some(&mut *(next as *mut T)); }
+        next = (*next).p_next;
     }
     None
 }
@@ -181,7 +197,7 @@ pub unsafe extern "system" fn allocate(device: vk::Device, info: *const vk::Memo
     };
     match made {
         Ok((memory, buffer)) => {
-            blocks(|b| b.insert(memory.as_raw(), Block { size: info.allocation_size as usize, at: None, buffer }));
+            blocks(|b| b.insert(memory.as_raw(), Block { size: info.allocation_size as usize, at: None, theirs: None, buffer }));
             *out = memory;
             vk::Result::SUCCESS
         }
@@ -209,7 +225,7 @@ pub unsafe extern "system" fn map(device: vk::Device, info: *const vk::MemoryMap
     let place = find::<vk::MemoryMapPlacedInfoEXT>(info.p_next, vk::StructureType::MEMORY_MAP_PLACED_INFO_EXT)
         .filter(|_| info.flags.contains(vk::MemoryMapFlags::PLACED_EXT)).map(|p| p.p_placed_address as usize);
     let Some(place) = place else {
-        return match d.raw.map_memory(info.memory, info.offset, info.size, vk::MemoryMapFlags::empty()) { Ok(p) => { *out = p; vk::Result::SUCCESS } Err(e) => e };
+        return map1(device, info.memory, info.offset, info.size, vk::MemoryMapFlags::empty(), out);
     };
     let done = blocks(|b| {
         let block = b.get_mut(&info.memory.as_raw())?;
@@ -223,9 +239,25 @@ pub unsafe extern "system" fn map(device: vk::Device, info: *const vk::MemoryMap
     }
 }
 
+pub unsafe extern "system" fn map1(device: vk::Device, memory: vk::DeviceMemory, offset: u64, size: u64, flags: vk::MemoryMapFlags, out: *mut *mut c_void) -> vk::Result {
+    let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
+    match d.raw.map_memory(memory, offset, size, flags) {
+        Ok(p) => {
+            blocks(|b| if let Some(b) = b.get_mut(&memory.as_raw()) { b.theirs = Some(p as usize - offset as usize); });
+            *out = p;
+            vk::Result::SUCCESS
+        }
+        Err(e) => e,
+    }
+}
+
+pub unsafe extern "system" fn unmap1(device: vk::Device, memory: vk::DeviceMemory) {
+    let _ = unmap(device, &vk::MemoryUnmapInfoKHR::default().memory(memory));
+}
+
 pub unsafe extern "system" fn unmap(device: vk::Device, info: *const vk::MemoryUnmapInfoKHR) -> vk::Result {
     let (Some(d), memory) = (instance::device(device), (*info).memory) else { return vk::Result::ERROR_DEVICE_LOST };
-    match blocks(|b| b.get_mut(&memory.as_raw()).and_then(|b| b.at.take().map(|at| (at, b.size)))) {
+    match blocks(|b| b.get_mut(&memory.as_raw()).and_then(|b| { b.theirs = None; b.at.take().map(|at| (at, b.size)) })) {
         Some((at, size)) => leave(at, size),
         None => d.raw.unmap_memory(memory),
     }
@@ -284,10 +316,10 @@ pub const OURS: [&CStr; 2] = [c"VK_EXT_map_memory_placed", c"VK_KHR_map_memory2"
 pub unsafe extern "system" fn features(gpu: vk::PhysicalDevice, out: *mut vk::PhysicalDeviceFeatures2) {
     let Some(i) = instance::latest() else { return };
     (i.raw.fp_v1_1().get_physical_device_features2)(gpu, out);
+    if textures::needed(&i, gpu) { (*out).features.texture_compression_bc = vk::TRUE; }
     if !instance::places(&i, gpu) { return; }
-    if let Some(f) = find::<vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT) {
-        let f = f as *const _ as *mut vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT;
-        ((*f).memory_map_placed, (*f).memory_map_range_placed, (*f).memory_unmap_reserve) = (vk::TRUE, vk::FALSE, vk::TRUE);
+    if let Some(f) = find_mut::<vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT) {
+        (f.memory_map_placed, f.memory_map_range_placed, f.memory_unmap_reserve) = (vk::TRUE, vk::FALSE, vk::TRUE);
     }
 }
 
@@ -295,8 +327,8 @@ pub unsafe extern "system" fn properties(gpu: vk::PhysicalDevice, out: *mut vk::
     let Some(i) = instance::latest() else { return };
     (i.raw.fp_v1_1().get_physical_device_properties2)(gpu, out);
     if !instance::places(&i, gpu) { return; }
-    if let Some(p) = find::<vk::PhysicalDeviceMapMemoryPlacedPropertiesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_PROPERTIES_EXT) {
-        (*(p as *const _ as *mut vk::PhysicalDeviceMapMemoryPlacedPropertiesEXT)).min_placed_memory_map_alignment = page() as u64;
+    if let Some(p) = find_mut::<vk::PhysicalDeviceMapMemoryPlacedPropertiesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_PROPERTIES_EXT) {
+        p.min_placed_memory_map_alignment = page() as u64;
     }
 }
 

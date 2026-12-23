@@ -30,6 +30,8 @@ extern "C" {
 const GPU_READ: u64 = 1 << 8;
 const GPU_DRAW: u64 = 1 << 9;
 const DISPLAY: u64 = 1 << 11;
+/// Only for saving pictures in tests.
+const CPU_READ: u64 = 3;
 
 /// Android's number for a Vulkan format, or None when the display cannot take it.
 fn buffer_format(f: vk::Format) -> Option<u32> {
@@ -43,7 +45,7 @@ fn buffer_format(f: vk::Format) -> Option<u32> {
 }
 
 fn allocate(width: u32, height: u32, format: u32) -> Option<*mut c_void> {
-    let desc = BufferDesc { width, height, layers: 1, format, usage: GPU_READ | GPU_DRAW | DISPLAY, stride: 0, rfu0: 0, rfu1: 0 };
+    let desc = BufferDesc { width, height, layers: 1, format, usage: GPU_READ | GPU_DRAW | DISPLAY | if std::env::var_os("DG_SHOTS").is_some() { CPU_READ } else { 0 }, stride: 0, rfu0: 0, rfu1: 0 };
     let mut b = std::ptr::null_mut();
     // SAFETY: valid description and place for the result.
     (unsafe { AHardwareBuffer_allocate(&desc, &mut b) } == 0 && !b.is_null()).then_some(b)

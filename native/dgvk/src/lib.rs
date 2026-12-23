@@ -6,6 +6,7 @@ mod instance;
 mod memory;
 mod surface;
 mod swapchain;
+mod textures;
 
 use ash::vk;
 use std::ffi::{c_char, CStr, CString};
@@ -48,15 +49,38 @@ macro_rules! table {
     };
 }
 
-/// What we answer only for a device whose memory we place.
+/// What we answer only for a device whose memory we have to know: to place it, or to unpack textures.
 fn placing(name: &CStr) -> Option<Function> {
     table! { name;
         b"vkAllocateMemory" => memory::allocate as vk::PFN_vkAllocateMemory,
         b"vkFreeMemory" => memory::free as vk::PFN_vkFreeMemory,
+        b"vkMapMemory" => memory::map1 as vk::PFN_vkMapMemory,
+        b"vkUnmapMemory" => memory::unmap1 as vk::PFN_vkUnmapMemory,
         b"vkMapMemory2KHR" => memory::map as vk::PFN_vkMapMemory2KHR,
         b"vkUnmapMemory2KHR" => memory::unmap as vk::PFN_vkUnmapMemory2KHR,
         b"vkFlushMappedMemoryRanges" => memory::flush as vk::PFN_vkFlushMappedMemoryRanges,
         b"vkInvalidateMappedMemoryRanges" => memory::invalidate as vk::PFN_vkInvalidateMappedMemoryRanges,
+    }
+}
+
+/// What we answer only where textures are unpacked.
+fn unpacking(name: &CStr) -> Option<Function> {
+    table! { name;
+        b"vkCreateImage" => textures::create_image as vk::PFN_vkCreateImage,
+        b"vkDestroyImage" => textures::destroy_image as vk::PFN_vkDestroyImage,
+        b"vkCreateImageView" => textures::create_view as vk::PFN_vkCreateImageView,
+        b"vkBindBufferMemory" => textures::bind as vk::PFN_vkBindBufferMemory,
+        b"vkBindBufferMemory2" => textures::bind2 as vk::PFN_vkBindBufferMemory2,
+        b"vkBindBufferMemory2KHR" => textures::bind2 as vk::PFN_vkBindBufferMemory2,
+        b"vkDestroyBuffer" => textures::destroy_buffer as vk::PFN_vkDestroyBuffer,
+        b"vkCmdCopyBufferToImage" => textures::copy as vk::PFN_vkCmdCopyBufferToImage,
+        b"vkCmdCopyBufferToImage2" => textures::copy2 as vk::PFN_vkCmdCopyBufferToImage2,
+        b"vkCmdCopyBufferToImage2KHR" => textures::copy2 as vk::PFN_vkCmdCopyBufferToImage2,
+        b"vkBeginCommandBuffer" => textures::begin as vk::PFN_vkBeginCommandBuffer,
+        b"vkAllocateCommandBuffers" => textures::allocate_commands as vk::PFN_vkAllocateCommandBuffers,
+        b"vkFreeCommandBuffers" => textures::free_commands as vk::PFN_vkFreeCommandBuffers,
+        b"vkResetCommandPool" => textures::reset_pool as vk::PFN_vkResetCommandPool,
+        b"vkDestroyCommandPool" => textures::destroy_pool as vk::PFN_vkDestroyCommandPool,
     }
 }
 
@@ -76,6 +100,13 @@ fn ours(name: &CStr) -> Option<Function> {
         b"vkGetPhysicalDeviceFeatures2KHR" => memory::features as vk::PFN_vkGetPhysicalDeviceFeatures2,
         b"vkGetPhysicalDeviceProperties2" => memory::properties as vk::PFN_vkGetPhysicalDeviceProperties2,
         b"vkGetPhysicalDeviceProperties2KHR" => memory::properties as vk::PFN_vkGetPhysicalDeviceProperties2,
+        b"vkGetPhysicalDeviceFeatures" => textures::features1 as vk::PFN_vkGetPhysicalDeviceFeatures,
+        b"vkGetPhysicalDeviceFormatProperties" => textures::format1 as vk::PFN_vkGetPhysicalDeviceFormatProperties,
+        b"vkGetPhysicalDeviceFormatProperties2" => textures::format2 as vk::PFN_vkGetPhysicalDeviceFormatProperties2,
+        b"vkGetPhysicalDeviceFormatProperties2KHR" => textures::format2 as vk::PFN_vkGetPhysicalDeviceFormatProperties2,
+        b"vkGetPhysicalDeviceImageFormatProperties" => textures::image_format1 as vk::PFN_vkGetPhysicalDeviceImageFormatProperties,
+        b"vkGetPhysicalDeviceImageFormatProperties2" => textures::image_format2 as vk::PFN_vkGetPhysicalDeviceImageFormatProperties2,
+        b"vkGetPhysicalDeviceImageFormatProperties2KHR" => textures::image_format2 as vk::PFN_vkGetPhysicalDeviceImageFormatProperties2,
         b"vkCreateHeadlessSurfaceEXT" => surface::create as vk::PFN_vkCreateHeadlessSurfaceEXT,
         b"vkDestroySurfaceKHR" => surface::destroy as vk::PFN_vkDestroySurfaceKHR,
         b"vkGetPhysicalDeviceSurfaceSupportKHR" => surface::support as vk::PFN_vkGetPhysicalDeviceSurfaceSupportKHR,
@@ -119,7 +150,9 @@ pub unsafe extern "system" fn vkGetDeviceProcAddr(device: vk::Device, name: *con
     if name.is_null() { return None; }
     if let Some(f) = ours(CStr::from_ptr(name)) { return Some(f); }
     let d = instance::device(device)?;
-    if d.placed.is_some() { if let Some(f) = placing(CStr::from_ptr(name)) { return Some(f); } }
+    let name_text = CStr::from_ptr(name);
+    if d.placed.is_some() || d.textures { if let Some(f) = placing(name_text) { return Some(f); } }
+    if d.textures { if let Some(f) = unpacking(name_text) { return Some(f); } }
     let gdpa = d.instance.raw.fp_v1_0().get_device_proc_addr;
     gdpa(device, name).or_else(|| gdpa(device, core_name(CStr::from_ptr(name))?.as_ptr()))
 }

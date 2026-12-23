@@ -126,6 +126,23 @@ impl Buffer {
         (d.width as i32, d.height as i32)
     }
 
+    /// Writes the picture to a file, for tests: width, height, line length in points, Android's
+    /// format, then the points. The game's part must have made it readable (DG_SHOTS there too).
+    pub fn save(&self, path: &str) {
+        let mut d = BufferDesc::default();
+        let mut p = std::ptr::null_mut();
+        // SAFETY: the memory is ours between lock and unlock.
+        unsafe {
+            AHardwareBuffer_describe(self.0, &mut d);
+            if AHardwareBuffer_lock(self.0, 3, -1, std::ptr::null(), &mut p) != 0 { return; }
+            let mut out: Vec<u8> = [d.width, d.height, d.stride, d.format].iter().flat_map(|v| v.to_le_bytes()).collect();
+            let size = if d.format == 0x16 { 8 } else { 4 };
+            out.extend_from_slice(std::slice::from_raw_parts(p as *const u8, (d.stride * d.height * size) as usize));
+            AHardwareBuffer_unlock(self.0, std::ptr::null_mut());
+            let _ = std::fs::write(path, out);
+        }
+    }
+
     /// Lets `draw` fill the pixels, given the row length in pixels.
     pub fn paint(&self, draw: impl FnOnce(&mut [u32], usize)) -> bool {
         let mut d = BufferDesc::default();
