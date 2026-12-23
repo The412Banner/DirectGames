@@ -56,7 +56,9 @@ jobs:
           bash build-scripts/build-step0-autogen.sh
       - name: Wine build tools
         working-directory: wine
-        run: CC="ccache gcc" bash build-scripts/build-step0.sh
+        run: |
+          sed -i 's|--without-wayland|--without-wayland --without-freetype|' build-scripts/build-step0.sh
+          CC="ccache gcc" bash build-scripts/build-step0.sh
       - name: Configure
         working-directory: wine
         run: |

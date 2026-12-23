@@ -1,0 +1,83 @@
+//! The app's screen engine and its door to Kotlin (com.directgames.play.Screen).
+
+mod desktop;
+mod engine;
+mod ndk;
+
+use dglink::{kind, Message};
+use engine::{Event, Handle};
+use jni::objects::{JClass, JFloatArray, JObject, JString};
+use jni::sys::{jboolean, jfloat, jint, JNIEnv as RawEnv, jobject};
+use jni::JNIEnv;
+use std::ffi::c_void;
+use std::sync::Mutex;
+
+static ENGINE: Mutex<Option<Handle>> = Mutex::new(None);
+
+extern "C" { fn ANativeWindow_fromSurface(env: *mut RawEnv, surface: jobject) -> *mut c_void; }
+
+fn post(e: Event) {
+    if let Some(h) = ENGINE.lock().unwrap().as_ref() { h.post(e); }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_start(mut env: JNIEnv, _: JClass, name: JString, w: jint, h: jint, hz: jfloat) -> jboolean {
+    let Ok(name) = env.get_string(&name) else { return 0 };
+    let mut slot = ENGINE.lock().unwrap();
+    if let Some(old) = slot.take() { old.post(Event::Stop); }
+    match engine::start(&String::from(name), w, h, hz) {
+        Ok(handle) => { *slot = Some(handle); 1 }
+        Err(e) => { ndk::log(&format!("screen does not start: {e}")); 0 }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_stop(_: JNIEnv, _: JClass) {
+    if let Some(h) = ENGINE.lock().unwrap().take() { h.post(Event::Stop); }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_surface(env: JNIEnv, _: JClass, surface: JObject, w: jint, h: jint) {
+    let window = (!surface.is_null()).then(|| {
+        // SAFETY: a valid surface object; the returned reference is handed to Window.
+        unsafe {
+            let p = ANativeWindow_fromSurface(env.get_raw(), surface.as_raw());
+            (!p.is_null()).then(|| ndk::Window::from_raw(p))
+        }
+    }).flatten();
+    post(Event::Surface(window.map(|x| (x, w, h))));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_pointer(_: JNIEnv, _: JClass, flags: jint, x: jfloat, y: jfloat, wheel: jint) {
+    post(Event::Pointer { flags, x, y, wheel });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_key(_: JNIEnv, _: JClass, scan: jint, flags: jint) {
+    post(Event::Send(Message::new(kind::KEY, &[scan, flags])));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_text(_: JNIEnv, _: JClass, unit: jint) {
+    post(Event::Send(Message::new(kind::TEXT, &[unit])));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_close(_: JNIEnv, _: JClass) {
+    post(Event::Send(Message::new(kind::CLOSE, &[])));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_limit(_: JNIEnv, _: JClass, fps: jfloat) {
+    post(Event::Limit(fps));
+}
+
+/// Fills: processes, games, frames per second, slowest 1 % in ms, frames, width, height, relative
+/// pointer (0/1), ms to the first picture.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
+    let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };
+    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms, s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32];
+    let _ = env.set_float_array_region(&out, 0, &v);
+}

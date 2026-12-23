@@ -1,0 +1,643 @@
+//! One thread that owns the whole screen: it takes frames and windows from the Wine processes,
+//! hands them to the display and passes the input on.
+
+use crate::desktop::{fit, Area, Desktop, Game, Pixels};
+use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
+use dglink::{kind, Message, RecvError};
+use std::collections::{HashMap, VecDeque};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const Z_GAME: i32 = 10;
+const Z_WINDOWS: i32 = 1000;
+const Z_CURSOR: i32 = 2000;
+
+pub enum Event {
+    Surface(Option<(Window, i32, i32)>),
+    /// Windows mouse flags, position in display pixels or movement, wheel.
+    Pointer { flags: i32, x: f32, y: f32, wheel: i32 },
+    Send(Message),
+    /// Frames per second, 0 = no limit.
+    Limit(f32),
+    Taken { chain: u64, epoch: u32 },
+    Shown { chain: u64, epoch: u32, before: Option<usize>, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
+    WindowsTaken { epoch: u32 },
+    WindowsShown { epoch: u32, before: Option<usize>, previous: Option<OwnedFd> },
+    Stop,
+}
+
+#[derive(Clone, Default)]
+pub struct Stats {
+    pub processes: i32,
+    pub games: i32,
+    pub fps: f32,
+    /// The slowest 1 % of the last frames, in milliseconds.
+    pub slow_ms: f32,
+    pub frames: i64,
+    pub width: i32,
+    pub height: i32,
+    /// The game hides the pointer or keeps it inside its window: movement matters, not position.
+    pub relative: bool,
+    /// Milliseconds from start to the first game picture, 0 = none yet.
+    pub first_ms: i64,
+}
+
+#[derive(Clone)]
+pub struct Handle { send: mpsc::Sender<Event>, wake: Arc<OwnedFd>, pub stats: Arc<Mutex<Stats>> }
+
+impl Handle {
+    pub fn post(&self, e: Event) {
+        if self.send.send(e).is_ok() {
+            let one = 1u64;
+            // SAFETY: eventfd takes 8 bytes.
+            unsafe { libc::write(self.wake.as_raw_fd(), &one as *const u64 as *const _, 8) };
+        }
+    }
+}
+
+struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool }
+
+/// The screen buffers of one game window.
+struct Chain {
+    window: i32,
+    size: (i32, i32),
+    expected: usize,
+    buffers: Vec<Buffer>,
+    layer: Option<Layer>,
+    epoch: u32,
+    pending: VecDeque<Frame>,
+    waiting: bool,
+    /// The buffer handed to the display last.
+    last: Option<usize>,
+    /// Buffers the display may still read.
+    held: Vec<usize>,
+    /// Buffers to hand back, not before the given time.
+    back: VecDeque<(Instant, usize, Option<OwnedFd>)>,
+    next_back: Instant,
+    placed: Option<(Area, i32)>,
+    live: bool,
+    times: VecDeque<u64>,
+    unread: Option<OwnedFd>,
+    frames: i64,
+}
+
+struct Connection { fd: OwnedFd, role: i32, id: u64 }
+
+struct Overlay {
+    layer: Option<Layer>,
+    buffers: Vec<Buffer>,
+    /// For each buffer: free, and the fence that ends its last display.
+    free: Vec<(bool, Option<OwnedFd>)>,
+    last: Option<usize>,
+    waiting: bool,
+    shown: bool,
+    dirty: bool,
+}
+
+struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool }
+
+struct Engine {
+    listener: OwnedFd,
+    events: mpsc::Receiver<Event>,
+    me: Handle,
+    hz: f32,
+    started: Instant,
+    surface: Option<(Window, i32, i32)>,
+    epoch: u32,
+    connections: Vec<Connection>,
+    next_id: u64,
+    input: Option<u64>,
+    owner: HashMap<i32, u64>,
+    desktop: Desktop,
+    chains: HashMap<u64, Chain>,
+    windows: Overlay,
+    cursor: Cursor,
+    clip: bool,
+    limit: Option<Duration>,
+    stats_due: Instant,
+}
+
+/// Starts the engine. `name` is the socket the Wine processes connect to.
+pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Handle> {
+    let listener = dglink::listen(name)?;
+    // SAFETY: a new descriptor.
+    let wake = unsafe { OwnedFd::from_raw_fd(libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)) };
+    let (send, events) = mpsc::channel();
+    let me = Handle { send, wake: Arc::new(wake), stats: Default::default() };
+    let handle = me.clone();
+    let now = Instant::now();
+    std::thread::Builder::new().name("dgscreen".into()).spawn(move || {
+        // SAFETY: raises only this thread's priority; refused quietly where not allowed.
+        unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8) };
+        Engine {
+            listener, events, me, hz, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None,
+            owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
+            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false },
+            cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
+            clip: false, limit: None, stats_due: now,
+        }.run()
+    })?;
+    Ok(handle)
+}
+
+impl Engine {
+    fn run(mut self) {
+        loop {
+            let mut fds: Vec<libc::pollfd> = [self.me.wake.as_raw_fd(), self.listener.as_raw_fd()].into_iter()
+                .chain(self.connections.iter().map(|c| c.fd.as_raw_fd()))
+                .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+            let wait = self.wait_time();
+            // SAFETY: a valid list of descriptors.
+            unsafe { libc::ppoll(fds.as_mut_ptr(), fds.len() as _, &wait, std::ptr::null()) };
+            if fds[0].revents != 0 {
+                let mut n = 0u64;
+                // SAFETY: eventfd gives 8 bytes.
+                unsafe { libc::read(fds[0].fd, &mut n as *mut u64 as *mut _, 8) };
+            }
+            while let Ok(e) = self.events.try_recv() {
+                if !self.event(e) { return; }
+            }
+            if fds[1].revents != 0 {
+                match dglink::accept(&self.listener) {
+                    Ok(fd) => { self.connections.push(Connection { fd, role: 0, id: self.next_id }); self.next_id += 1; }
+                    Err(e) => log(&format!("connection refused: {e}")),
+                }
+            }
+            for p in fds[2..].iter().filter(|p| p.revents != 0) { self.read(p.fd); }
+            self.give_back();
+            if self.windows.dirty { self.draw_windows(); }
+            self.write_stats();
+        }
+    }
+
+    fn wait_time(&self) -> libc::timespec {
+        let now = Instant::now();
+        let next = self.chains.values().filter_map(|c| c.back.front().map(|b| b.0)).min();
+        let d = next.map_or(Duration::from_millis(250), |t| t.saturating_duration_since(now)).min(Duration::from_millis(250));
+        libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
+    }
+
+    // ---- what the app tells us
+
+    fn event(&mut self, e: Event) -> bool {
+        match e {
+            Event::Stop => return false,
+            Event::Surface(s) => self.set_surface(s),
+            Event::Send(m) => self.to_input(&m),
+            Event::Limit(f) => self.limit = (f > 0.0).then(|| Duration::from_secs_f32(1.0 / f)),
+            Event::Pointer { flags, x, y, wheel } => self.pointer(flags, x, y, wheel),
+            Event::Taken { chain, epoch } => {
+                if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) { c.waiting = false; }
+                self.pump(chain);
+            }
+            Event::Shown { chain, epoch, before, appeared, previous } => {
+                let limit = self.limit;
+                if let Some(c) = self.chains.get_mut(&chain) {
+                    c.count(appeared);
+                    if c.epoch == epoch {
+                        if let Some(b) = before { c.release(b, previous, limit); }
+                    }
+                }
+            }
+            Event::WindowsTaken { epoch } => if epoch == self.epoch { self.windows.waiting = false },
+            Event::WindowsShown { epoch, before, previous } => {
+                if let Some(b) = before.filter(|_| epoch == self.epoch) { self.windows.free[b] = (true, previous); }
+            }
+        }
+        true
+    }
+
+    fn set_surface(&mut self, s: Option<(Window, i32, i32)>) {
+        self.epoch += 1;
+        let w = &mut self.windows;
+        (w.layer, w.last, w.waiting, w.shown, w.dirty) = (None, None, false, false, true);
+        w.buffers.clear();
+        w.free.clear();
+        self.cursor.layer = None;
+        self.cursor.shown = false;
+        let epoch = self.epoch;
+        for c in self.chains.values_mut() {
+            // Everything the old layer held comes back; late reports about it are ignored.
+            c.layer = None;
+            c.epoch = epoch;
+            c.waiting = false;
+            c.placed = None;
+            c.last = None;
+            for b in std::mem::take(&mut c.held) { c.back.push_back((Instant::now(), b, None)); }
+            for f in std::mem::take(&mut c.pending) { c.back.push_back((Instant::now(), f.buffer, f.ready)); }
+        }
+        self.surface = s;
+        self.move_cursor();
+    }
+
+    fn to_input(&self, m: &Message) {
+        if let Some(c) = self.connections.iter().find(|c| Some(c.id) == self.input) { let _ = dglink::send(c.fd.as_raw_fd(), m, None); }
+    }
+
+    fn pointer(&mut self, flags: i32, x: f32, y: f32, wheel: i32) {
+        const MOVE: i32 = 1;
+        const ABSOLUTE: i32 = 0x8000;
+        let (w, h) = (self.desktop.w, self.desktop.h);
+        let (mut mx, mut my) = (0, 0);
+        if flags & ABSOLUTE != 0 {
+            let Some((_, dw, dh)) = self.surface else { return };
+            let a = fit((w, h), (dw, dh));
+            mx = ((x - a.x as f32) * w as f32 / a.w.max(1) as f32) as i32;
+            my = ((y - a.y as f32) * h as f32 / a.h.max(1) as f32) as i32;
+            (mx, my) = (mx.clamp(0, w - 1), my.clamp(0, h - 1));
+            (self.cursor.x, self.cursor.y) = (mx, my);
+        } else if flags & MOVE != 0 {
+            (mx, my) = (x as i32, y as i32);
+            self.cursor.x = (self.cursor.x + mx).clamp(0, w - 1);
+            self.cursor.y = (self.cursor.y + my).clamp(0, h - 1);
+        }
+        self.to_input(&Message::new(kind::MOUSE, &[flags, mx, my, wheel]));
+        self.move_cursor();
+    }
+
+    // ---- what the Wine processes tell us
+
+    fn read(&mut self, fd: RawFd) {
+        // A burst is read in one go, but never so long that the display waits.
+        for _ in 0..64 {
+            match dglink::recv(fd, false) {
+                Ok((m, extra)) => if !self.message(fd, m, extra) { return self.close(fd) },
+                Err(RecvError::Empty) => return,
+                Err(RecvError::Closed) => return self.close(fd),
+                Err(e) => { log(&format!("bad packet: {e:?}")); return self.close(fd); }
+            }
+        }
+    }
+
+    fn close(&mut self, fd: RawFd) {
+        let Some(i) = self.connections.iter().position(|c| c.fd.as_raw_fd() == fd) else { return };
+        let c = self.connections.remove(i);
+        if self.input == Some(c.id) { self.input = None; }
+        if let Some(chain) = self.chains.remove(&c.id) {
+            log(&format!("game window {:#x} closed after {} frames", chain.window, chain.frames));
+        }
+        let gone: Vec<i32> = self.owner.iter().filter(|(_, &o)| o == c.id).map(|(&w, _)| w).collect();
+        for w in gone {
+            self.owner.remove(&w);
+            self.desktop.windows.remove(&w);
+            self.desktop.games.remove(&w);
+        }
+        self.windows.dirty = true;
+    }
+
+    fn message(&mut self, fd: RawFd, m: Message, extra: Option<OwnedFd>) -> bool {
+        let Some(i) = self.connections.iter().position(|c| c.fd.as_raw_fd() == fd) else { return false };
+        let (role, id, v) = (self.connections[i].role, self.connections[i].id, &m.v);
+        match (role, m.kind) {
+            (0, kind::HELLO) => {
+                if v[0] != dglink::VERSION { log(&format!("link version {} is not ours", v[0])); return false; }
+                self.connections[i].role = v[1];
+                match v[1] {
+                    dglink::ROLE_WINDOWS => {
+                        let welcome = Message::new(kind::WELCOME, &[self.desktop.w, self.desktop.h, (self.hz * 1000.0) as i32]);
+                        return dglink::send(fd, &welcome, None).is_ok();
+                    }
+                    dglink::ROLE_FRAMES => {
+                        let now = Instant::now();
+                        self.chains.insert(id, Chain {
+                            window: v[3], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
+                            pending: VecDeque::new(), waiting: false, last: None, held: Vec::new(), back: VecDeque::new(), next_back: now,
+                            placed: None, live: false, times: VecDeque::new(), unread: None, frames: 0,
+                        });
+                    }
+                    _ => return false,
+                }
+            }
+            (dglink::ROLE_FRAMES, kind::SWAPCHAIN) => {
+                let Some(c) = self.chains.get_mut(&id) else { return false };
+                if !(1..=16).contains(&v[2]) || v[0] <= 0 || v[1] <= 0 { return false; }
+                (c.size, c.expected) = ((v[0], v[1]), v[2] as usize);
+            }
+            (dglink::ROLE_FRAMES, kind::BUFFER) => {
+                // The handle is the very next packet; the sender writes it at once.
+                let Some(b) = Buffer::receive(fd) else { return false };
+                let Some(c) = self.chains.get_mut(&id) else { return false };
+                if v[0] as usize != c.buffers.len() || c.buffers.len() >= c.expected || b.size() != c.size { return false; }
+                c.buffers.push(b);
+            }
+            (dglink::ROLE_FRAMES, kind::PRESENT) => {
+                let Some(c) = self.chains.get_mut(&id) else { return false };
+                let b = v[0] as usize;
+                if b >= c.buffers.len() || c.held.contains(&b) || c.pending.iter().any(|f| f.buffer == b) { return false; }
+                c.frames += 1;
+                c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0 });
+                self.pump(id);
+            }
+            (dglink::ROLE_WINDOWS, kind::WINDOW) => {
+                self.owner.insert(v[0], id);
+                let w = self.desktop.windows.entry(v[0]).or_default();
+                (w.area, w.visible) = (Area::from(&v[1..5]), v[5] != 0);
+                self.windows.dirty = true;
+            }
+            (dglink::ROLE_WINDOWS, kind::PIXELS) => {
+                self.owner.insert(v[0], id);
+                self.desktop.windows.entry(v[0]).or_default().pixels = extra.and_then(|f| Pixels::open(&f, v[1], v[2]));
+                self.windows.dirty = true;
+            }
+            (dglink::ROLE_WINDOWS, kind::ALPHA) => {
+                let w = self.desktop.windows.entry(v[0]).or_default();
+                (w.alpha, w.blend) = (v[1].clamp(0, 255) as u32, v[2] != 0);
+                self.windows.dirty = true;
+            }
+            (dglink::ROLE_WINDOWS, kind::DAMAGE) => self.windows.dirty = true,
+            (dglink::ROLE_WINDOWS, kind::GONE) => {
+                self.owner.remove(&v[0]);
+                self.desktop.windows.remove(&v[0]);
+                self.desktop.games.remove(&v[0]);
+                self.windows.dirty = true;
+            }
+            (dglink::ROLE_WINDOWS, kind::ORDER) => {
+                let (total, first) = (v[0].clamp(0, 4096) as usize, v[1].max(0) as usize);
+                if first == 0 { self.desktop.order.clear(); }
+                if first == self.desktop.order.len() {
+                    self.desktop.order.extend(&v[2..2 + (total.saturating_sub(first)).min(13)]);
+                }
+                self.windows.dirty = true;
+            }
+            (dglink::ROLE_WINDOWS, kind::CLIENT) => {
+                self.owner.entry(v[0]).or_insert(id);
+                self.desktop.games.insert(v[0], Game { area: Area::from(&v[1..5]), visible: v[5] != 0, top: v[6] });
+                self.windows.dirty = true;
+                self.replace_all();
+            }
+            (dglink::ROLE_WINDOWS, kind::MODE) => {
+                if v[0] > 0 && v[1] > 0 && (v[0], v[1]) != (self.desktop.w, self.desktop.h) {
+                    log(&format!("desktop is now {}x{}", v[0], v[1]));
+                    (self.desktop.w, self.desktop.h) = (v[0], v[1]);
+                    self.windows.buffers.clear();
+                    self.windows.free.clear();
+                    self.windows.last = None;
+                    self.windows.dirty = true;
+                    self.replace_all();
+                }
+            }
+            (dglink::ROLE_WINDOWS, kind::DESKTOP) => self.input = Some(id),
+            (dglink::ROLE_WINDOWS, kind::CURSOR) => {
+                let image = extra.filter(|_| v[0] > 0).and_then(|f| Pixels::open(&f, v[0], v[1]));
+                self.cursor.image = image.and_then(|p| {
+                    let b = Buffer::drawable(p.w as u32, p.h as u32)?;
+                    b.paint(|out, stride| for y in 0..p.h {
+                        let at = y as usize * stride;
+                        for (d, &s) in out[at..].iter_mut().zip(p.row(y)) {
+                            // The display wants colours already multiplied by alpha.
+                            let a = s >> 24;
+                            let m = |c: u32| (c & 0xff) * a / 255;
+                            *d = a << 24 | m(s) << 16 | m(s >> 8) << 8 | m(s >> 16);
+                        }
+                    }).then_some(b)
+                });
+                self.cursor.hot = (v[2], v[3]);
+                self.cursor.layer = None;
+                self.move_cursor();
+            }
+            (dglink::ROLE_WINDOWS, kind::WARP) => { (self.cursor.x, self.cursor.y) = (v[0], v[1]); self.move_cursor(); }
+            (dglink::ROLE_WINDOWS, kind::CLIP) => {
+                self.clip = v[0] != 0 && (v[3] < self.desktop.w || v[4] < self.desktop.h || self.cursor.image.is_none());
+            }
+            _ => { log(&format!("unexpected message {} (role {role})", m.kind)); return false; }
+        }
+        true
+    }
+
+    // ---- games
+
+    fn replace_all(&mut self) {
+        for c in self.chains.values_mut() { c.placed = None; }
+        let ids: Vec<u64> = self.chains.keys().copied().collect();
+        for id in ids { self.place_now(id); }
+    }
+
+    /// Where a game goes on the display, or None while its window is hidden.
+    fn place_of(&self, c: &Chain) -> Option<(Area, i32)> {
+        let (_, w, h) = self.surface.as_ref()?;
+        let d = fit((self.desktop.w, self.desktop.h), (*w, *h));
+        let g = self.desktop.games.get(&c.window).copied().filter(|g| g.top != 0)
+            .unwrap_or(Game { area: Area { x: 0, y: 0, w: self.desktop.w, h: self.desktop.h }, visible: true, top: 0 });
+        if !g.visible || g.area.w <= 0 || g.area.h <= 0 { return None; }
+        let sx = |v: i32| (v as i64 * d.w as i64 / self.desktop.w as i64) as i32;
+        let sy = |v: i32| (v as i64 * d.h as i64 / self.desktop.h as i64) as i32;
+        let (l, t, r, b) = (sx(g.area.x), sy(g.area.y), sx(g.area.x + g.area.w), sy(g.area.y + g.area.h));
+        let rank = self.desktop.order.iter().position(|&o| o == g.top).map_or(0, |p| (self.desktop.order.len() - p) as i32);
+        Some((Area { x: d.x + l, y: d.y + t, w: r - l, h: b - t }, Z_GAME + rank.min(900)))
+    }
+
+    /// Moves a layer whose picture stays the same.
+    fn place_now(&mut self, id: u64) {
+        let Some(c) = self.chains.get(&id) else { return };
+        let place = self.place_of(c);
+        let Some(c) = self.chains.get_mut(&id) else { return };
+        let Some(layer) = c.layer.as_ref().filter(|_| c.last.is_some()) else { return };
+        let mut t = Change::new();
+        t.visible(layer, place.is_some());
+        if let Some((a, z)) = place { put(&mut t, layer, c.size, a, z); }
+        c.placed = place;
+        t.apply();
+    }
+
+    fn pump(&mut self, id: u64) {
+        let Some(c) = self.chains.get(&id) else { return };
+        let place = self.place_of(c);
+        let (limit, epoch, hz) = (self.limit, self.epoch, self.hz);
+        let Some(c) = self.chains.get_mut(&id) else { return };
+        let Some(place) = place else {
+            // Nothing to show it on: keep the game running at an easy pace.
+            for f in std::mem::take(&mut c.pending) { c.back.push_back((Instant::now() + Duration::from_millis(16), f.buffer, f.ready)); }
+            return;
+        };
+        if c.waiting || c.pending.is_empty() { return; }
+        while c.pending.len() > 1 && !c.pending[0].every {
+            if let Some(f) = c.pending.pop_front() { c.held.push(f.buffer); c.release(f.buffer, f.ready, limit); }
+        }
+        if c.layer.is_none() {
+            c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
+            c.epoch = epoch;
+        }
+        let Some(layer) = &c.layer else { log("no display layer"); return };
+        let Some(f) = c.pending.pop_front() else { return };
+        let mut t = Change::new();
+        t.buffer(layer, &c.buffers[f.buffer], f.ready);
+        if c.placed != Some(place) {
+            t.opaque(layer, true);
+            t.visible(layer, true);
+            t.rate(layer, hz);
+            put(&mut t, layer, c.size, place.0, place.1);
+            c.placed = Some(place);
+        }
+        let (me, before) = (self.me.clone(), c.last);
+        t.report(layer, move |r| me.post(match r {
+            Report::Taken => Event::Taken { chain: id, epoch },
+            Report::Shown { appeared, previous } => Event::Shown { chain: id, epoch, before, appeared, previous },
+        }));
+        t.apply();
+        c.held.push(f.buffer);
+        c.last = Some(f.buffer);
+        c.waiting = true;
+        if !c.live {
+            c.live = true;
+            log(&format!("first picture of window {:#x}, {}x{}", c.window, c.size.0, c.size.1));
+            self.windows.dirty = true;
+            let (window, ms) = (c.window, self.started.elapsed().as_millis() as i64);
+            let mut s = self.me.stats.lock().unwrap();
+            if s.first_ms == 0 { s.first_ms = ms.max(1); }
+            drop(s);
+            // A game that makes new screen buffers leaves the old ones behind.
+            for (_, o) in self.chains.iter_mut().filter(|(&k, o)| k < id && o.window == window) {
+                if let Some(l) = &o.layer { let mut t = Change::new(); t.visible(l, false); t.apply(); }
+            }
+        }
+    }
+
+    fn give_back(&mut self) {
+        let now = Instant::now();
+        for (id, c) in &mut self.chains {
+            let Some(fd) = self.connections.iter().find(|x| x.id == *id).map(|x| x.fd.as_raw_fd()) else { continue };
+            while c.back.front().is_some_and(|b| b.0 <= now) {
+                let Some((_, b, fence)) = c.back.pop_front() else { break };
+                let _ = dglink::send(fd, &Message::new(kind::RELEASED, &[b as i32]), fence.as_ref().map(AsRawFd::as_raw_fd));
+            }
+        }
+    }
+
+    // ---- ordinary windows and the pointer
+
+    fn draw_windows(&mut self) {
+        let Some((window, w, h)) = &self.surface else { self.windows.dirty = false; return };
+        let d = &self.desktop;
+        let o = &mut self.windows;
+        if o.waiting { return; }
+        if o.buffers.is_empty() {
+            o.buffers = (0..3).filter_map(|_| Buffer::drawable(d.w as u32, d.h as u32)).collect();
+            o.free = o.buffers.iter().map(|_| (true, None)).collect();
+        }
+        let Some(n) = o.free.iter().position(|f| f.0) else { return };
+        if let Some(f) = o.free[n].1.take() { dglink::wait_readable(f.as_raw_fd(), 100); }
+        o.dirty = false;
+        let chains = &self.chains;
+        let live = |hwnd: i32| chains.values().any(|c| c.live && c.window == hwnd);
+        let mut anything = false;
+        if !o.buffers[n].paint(|out, stride| anything = d.draw(out, stride, live)) { return; }
+        if !anything {
+            if let Some(l) = o.layer.as_ref().filter(|_| o.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
+            o.shown = false;
+            return;
+        }
+        if o.layer.is_none() { o.layer = Layer::new(window, c"DirectGames windows"); }
+        let Some(l) = &o.layer else { return };
+        let mut t = Change::new();
+        t.buffer(l, &o.buffers[n], None);
+        t.opaque(l, false);
+        t.visible(l, true);
+        put(&mut t, l, (d.w, d.h), fit((d.w, d.h), (*w, *h)), Z_WINDOWS);
+        let (me, epoch, before) = (self.me.clone(), self.epoch, o.last);
+        t.report(l, move |r| me.post(match r {
+            Report::Taken => Event::WindowsTaken { epoch },
+            Report::Shown { previous, .. } => Event::WindowsShown { epoch, before, previous },
+        }));
+        t.apply();
+        o.free[n].0 = false;
+        (o.last, o.waiting, o.shown) = (Some(n), true, true);
+    }
+
+    fn move_cursor(&mut self) {
+        let Some((window, w, h)) = &self.surface else { return };
+        let c = &mut self.cursor;
+        let Some(image) = &c.image else {
+            if let Some(l) = c.layer.as_ref().filter(|_| c.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
+            c.shown = false;
+            return;
+        };
+        let mut t = Change::new();
+        if c.layer.is_none() {
+            c.layer = Layer::new(window, c"DirectGames pointer");
+            let Some(l) = &c.layer else { return };
+            t.buffer(l, image, None);
+            t.opaque(l, false);
+        }
+        let Some(l) = &c.layer else { return };
+        let d = fit((self.desktop.w, self.desktop.h), (*w, *h));
+        let (iw, ih) = image.size();
+        let k = d.w as f32 / self.desktop.w.max(1) as f32;
+        let at = Area { x: d.x + ((c.x - c.hot.0) as f32 * k) as i32, y: d.y + ((c.y - c.hot.1) as f32 * k) as i32,
+            w: ((iw as f32 * k) as i32).max(1), h: ((ih as f32 * k) as i32).max(1) };
+        t.visible(l, true);
+        put(&mut t, l, (iw, ih), at, Z_CURSOR);
+        t.apply();
+        c.shown = true;
+    }
+
+    fn write_stats(&mut self) {
+        let now = Instant::now();
+        if now < self.stats_due { return; }
+        self.stats_due = now + Duration::from_millis(250);
+        let mut s = self.me.stats.lock().unwrap();
+        s.processes = self.connections.iter().filter(|c| c.role == dglink::ROLE_WINDOWS).count() as i32;
+        s.games = self.chains.values().filter(|c| c.live).count() as i32;
+        s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
+        if let Some(c) = self.chains.values().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) {
+            (s.fps, s.slow_ms) = pace(&c.times);
+            (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
+        }
+    }
+}
+
+fn put(t: &mut Change, l: &Layer, size: (i32, i32), a: Area, z: i32) {
+    t.place(l, Rect { left: 0, top: 0, right: size.0, bottom: size.1 }, Rect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h });
+    t.order(l, z);
+}
+
+impl Chain {
+    /// Hands a buffer back to the game, later if the frame rate is limited.
+    fn release(&mut self, buffer: usize, fence: Option<OwnedFd>, limit: Option<Duration>) {
+        self.held.retain(|&h| h != buffer);
+        let now = Instant::now();
+        let due = match limit {
+            Some(p) => { let d = self.next_back.max(now); self.next_back = d + p; d }
+            None => now,
+        };
+        self.back.push_back((due, buffer, fence));
+    }
+
+    fn count(&mut self, appeared: Option<OwnedFd>) {
+        // The newest fence may still be open, so each is read one frame later.
+        if let Some(t) = std::mem::replace(&mut self.unread, appeared).as_ref().and_then(ndk::fence_time) {
+            self.times.push_back(t);
+            if self.times.len() > 600 { self.times.pop_front(); }
+        }
+    }
+}
+
+/// Frames per second over the last second, and the slowest 1 % of all kept frames in milliseconds.
+fn pace(times: &VecDeque<u64>) -> (f32, f32) {
+    let Some(&end) = times.back() else { return (0.0, 0.0) };
+    let from = end.saturating_sub(1_000_000_000);
+    let first = times.iter().copied().find(|&t| t >= from).unwrap_or(end);
+    let n = times.iter().filter(|&&t| t >= from).count();
+    let fps = if end > first { (n - 1) as f32 * 1e9 / (end - first) as f32 } else { 0.0 };
+    let mut gaps: Vec<u64> = times.iter().zip(times.iter().skip(1)).map(|(a, b)| b.saturating_sub(*a)).collect();
+    gaps.sort_unstable();
+    let slow = gaps.get((gaps.len() * 99 / 100).min(gaps.len().saturating_sub(1))).copied().unwrap_or(0);
+    (fps, slow as f32 / 1e6)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pace_of_even_and_uneven_frames() {
+        let even: VecDeque<u64> = (0..120).map(|i| 1 + i * 16_666_667).collect();
+        let (fps, slow) = pace(&even);
+        assert!((fps - 60.0).abs() < 1.0 && (slow - 16.67).abs() < 0.1, "{fps} {slow}");
+        let mut hitch = even.clone();
+        for t in hitch.iter_mut().skip(100) { *t += 100_000_000; }
+        assert!(pace(&hitch).1 > 100.0);
+        assert_eq!(pace(&VecDeque::new()), (0.0, 0.0));
+        assert_eq!(pace(&VecDeque::from([5])).0, 0.0);
+    }
+}
