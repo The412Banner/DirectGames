@@ -91,10 +91,9 @@ for line in (here.parent / "wine/helpers.txt").read_text().splitlines():
     else:
         shutil.copy(helpers / name, h / name)
         last = name
-# FFmpeg, for game videos: Wine asks for the names with a version.
+# FFmpeg, for game videos.
 for name, version in (("avcodec", 62), ("avformat", 62), ("avutil", 60), ("swresample", 6), ("swscale", 9)):
-    shutil.copy(ffmpeg / "lib" / f"lib{name}.so", h / f"lib{name}.so.{version}")
-    (h / f"lib{name}.so").symlink_to(f"lib{name}.so.{version}")
+    shutil.copy(ffmpeg / "lib" / f"lib{name}.so.{version}", h / f"lib{name}.so.{version}")
 add(h, "helpers", dir="helpers")
 add(pads, "pads", dir="pads")
 add(extras, "extras", dir="extras")
