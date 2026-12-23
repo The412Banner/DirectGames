@@ -57,9 +57,9 @@ object GameNames {
 
     /** A folder's or file's name as a title: no brackets, versions or release tags. */
     fun tidy(raw: String): String {
-        var s = raw.replace(Regex("\\[[^]]*]|\\([^)]*\\)|\\{[^}]*}"), " ")
-        if (!s.contains(' ')) s = s.replace('.', ' ')
-        s = s.replace('_', ' ').replace(Regex("(?i)\\bv?\\d+(\\.\\d+){1,}\\w*\\b|\\bv\\d+\\b"), " ")
+        var s = raw.replace(Regex("\\[[^]]*]|\\([^)]*\\)|\\{[^}]*}"), " ").replace('_', ' ')
+        s = s.replace(Regex("(?i)\\bv\\d+(\\.\\d+)*\\w*|\\b\\d+(\\.\\d+)+\\b"), " ")
+        if (!raw.contains(' ')) s = s.replace('.', ' ')
         val words = s.split(Regex("\\s+")).filter { it.isNotEmpty() && it.lowercase().trim('-', '+') !in tags }
         return words.joinToString(" ").trim(' ', '-', '+', '.').ifEmpty { raw.trim() }
     }

@@ -196,7 +196,7 @@ class CoreTest {
 
     @Test fun `folder names become titles`() {
         assertEquals("Hollow Knight", GameNames.tidy("Hollow Knight [FitGirl Repack]"))
-        assertEquals("Dead Cells", GameNames.tidy("Dead.Cells.v1.2.3-CODEX".replace("-", ".")))
+        assertEquals("Dead Cells", GameNames.tidy("Dead.Cells.v1.2.3-CODEX"))
         assertEquals("Insane 2", GameNames.tidy("Insane_2"))
         assertEquals("Left 4 Dead 2", GameNames.tidy("Left 4 Dead 2 v2.2.4.1"))
     }
