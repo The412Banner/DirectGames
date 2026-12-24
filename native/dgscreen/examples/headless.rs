@@ -21,7 +21,18 @@ fn main() {
             let c: Vec<i32> = c.split(':').filter_map(|v| v.parse().ok()).collect();
             if c.len() < 3 || c[0] != s as i32 { continue; }
             e.post(Event::Send(Message::new(kind::MOUSE, &[0x8001, c[1], c[2], 0])));
-            std::thread::sleep(Duration::from_millis(60));
+            // A finger has no way to be somewhere before it presses.
+            if std::env::var_os("DG_FINGER").is_none() { std::thread::sleep(Duration::from_millis(60)); }
+            if c.len() == 6 {
+                // second:x:y:0:x2:y2 drags from one place to the other.
+                e.post(Event::Send(Message::new(kind::MOUSE, &[2, 0, 0, 0])));
+                for i in 1..=20 {
+                    std::thread::sleep(Duration::from_millis(16));
+                    e.post(Event::Send(Message::new(kind::MOUSE, &[0x8001, c[1] + (c[4] - c[1]) * i / 20, c[2] + (c[5] - c[2]) * i / 20, 0])));
+                }
+                e.post(Event::Send(Message::new(kind::MOUSE, &[4, 0, 0, 0])));
+                continue;
+            }
             for _ in 0..c.get(3).copied().unwrap_or(1) {
                 for f in [2, 4] { e.post(Event::Send(Message::new(kind::MOUSE, &[f, 0, 0, 0]))); std::thread::sleep(Duration::from_millis(50)); }
             }

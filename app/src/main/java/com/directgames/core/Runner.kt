@@ -175,8 +175,12 @@ class Runner private constructor(private val process: Process, private val env: 
                 else -> listOf(WindowsFolder.path(exe)) + if (program == null) arguments else emptyList()
             }
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
-            val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size") else listOf("/desktop=dg,$size") + what
-            if (desktop) WindowsFolder.gameDrive(prefix, game)
+            val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what
+            if (desktop) {
+                val top = WindowsFolder.gameDrive(prefix, game)
+                val seen = top?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "D:\\" + it.replace('/', '\\') }
+                WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen)
+            }
             val b = ProcessBuilder(command).directory(exe.parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, log)
@@ -214,7 +218,7 @@ class Runner private constructor(private val process: Process, private val env: 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
 
-        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe")
+        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe")
 
         /** Every process of ours that works in [prefix]. */
         private fun processes(prefix: String): List<Int> {

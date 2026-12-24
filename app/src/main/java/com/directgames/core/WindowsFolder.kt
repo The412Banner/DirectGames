@@ -171,11 +171,12 @@ object WindowsFolder {
     }
 
     /** On the desktop the game's own folder is drive D: (until the next start). */
-    fun gameDrive(dir: File, game: GameEntry) {
-        val folder = GameNames.folder(File(game.exe)) ?: File(game.exe).parentFile ?: return
+    fun gameDrive(dir: File, game: GameEntry): File? {
+        val folder = GameNames.folder(File(game.exe)) ?: File(game.exe).parentFile ?: return null
         val at = File(dir, "dosdevices/d:")
         at.delete()
         Os.symlink(folder.path, at.path)
+        return folder
     }
 
     /** Before an installer runs: this game gets files of its own, so nothing it changes reaches other games. */

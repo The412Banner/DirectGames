@@ -13,4 +13,6 @@ Copied from [Bannerlator](https://github.com/The412Banner/Bannerlator) (GPL-3.0)
 | `thirdparty/linkernsbypass` | opens a driver inside an app | Billy Laws (BSD-2-Clause) |
 | `tools/lsfg4-fp16` | builds the half precision conversion with Khronos SPIRV-Tools (Apache-2.0) | Bannerlator |
 
+The file manager on a game's desktop (`wfm.exe`, with GNU libcdio, GPL-3.0) and the look of that desktop come from Bannerlator as well; they are packed with the other parts (`pack/pack.py`, extras).
+
 No Lossless Scaling shaders are in here: they come from the user's own copy.

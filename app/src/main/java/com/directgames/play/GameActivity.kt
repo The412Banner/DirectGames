@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.Display
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
@@ -31,7 +32,6 @@ import com.directgames.ui.ListPlace
 import com.directgames.ui.Picks
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
-import kotlin.math.abs
 
 /** One running game, full screen. */
 class GameActivity : ComponentActivity() {
@@ -433,54 +433,18 @@ class GameActivity : ComponentActivity() {
 
     private fun hasMouse() = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.let { d -> !d.isVirtual && d.sources and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE } == true }
 
-    private var lastX = 0f
-    private var lastY = 0f
-    private var downX = 0f
-    private var downY = 0f
-    private var downAt = 0L
-    private var held = false
-    private var two = false
-    /** This touch moves the pointer instead of placing it. */
-    private var pad = false
-
-    private fun to(x: Float, y: Float) = Screen.pointer(Screen.MOVE or Screen.ABSOLUTE, x, y, 0)
+    private val finger = Touch(Screen::pointer, { ms, then -> ui.postDelayed(then, ms) }) { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     private fun touch(e: MotionEvent) {
         if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) { mouse(e); return }
+        fun middle() = (0 until e.pointerCount).map { e.getY(it) }.average().toFloat()
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downAt = e.eventTime; two = false
-                pad = relative || Settings.touchpad
-                if (!pad) { to(e.x, e.y); Screen.pointer(Screen.LEFT_DOWN, 0f, 0f, 0); held = true }
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
-                two = true
-                if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (pad) {
-                    // Whole steps only, the rest is kept for the next event.
-                    val speed = Settings.pointerSpeed / 100f
-                    val dx = ((e.x - lastX) * speed).toInt(); val dy = ((e.y - lastY) * speed).toInt()
-                    if (dx != 0) lastX = e.x
-                    if (dy != 0) lastY = e.y
-                    if (dx != 0 || dy != 0) Screen.pointer(Screen.MOVE, dx.toFloat(), dy.toFloat(), 0)
-                } else if (!two) to(e.x, e.y)
-            }
-            MotionEvent.ACTION_UP -> {
-                val tap = e.eventTime - downAt < 300 && abs(e.x - downX) < 24 && abs(e.y - downY) < 24
-                if (two) { if (e.eventTime - downAt < 400) click(Screen.RIGHT_DOWN, Screen.RIGHT_UP) }
-                else if (held) Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0)
-                else if (tap) click(Screen.LEFT_DOWN, Screen.LEFT_UP)
-                held = false
-            }
-            MotionEvent.ACTION_CANCEL -> if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
+            MotionEvent.ACTION_DOWN -> finger.down(e.x, e.y, e.eventTime, relative || Settings.touchpad)
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) finger.second(middle())
+            MotionEvent.ACTION_MOVE -> finger.move(e.x, e.y, middle())
+            MotionEvent.ACTION_UP -> finger.up(e.eventTime)
+            MotionEvent.ACTION_CANCEL -> finger.cancel()
         }
-    }
-
-    private fun click(down: Int, up: Int) {
-        Screen.pointer(down, 0f, 0f, 0)
-        ui.postDelayed({ Screen.pointer(up, 0f, 0f, 0) }, 40)
     }
 
     private fun mouse(e: MotionEvent): Boolean {

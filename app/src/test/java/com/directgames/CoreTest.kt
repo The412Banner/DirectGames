@@ -354,6 +354,67 @@ class CoreTest {
         assertFalse(java.nio.file.Files.exists(File(game, "system32/winex11.drv").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
     }
 
+    @Test fun `registry values are changed in place or added`() {
+        val f = File(temp.root, "user.reg").apply { writeText("WINE REGISTRY Version 2\n\n[Control Panel\\\\Colors] 17\n#time=1\n\"Window\"=\"255 255 255\"\n\"Menu\"=\"1 1 1\"\n\n[Software] 5\n") }
+        Registry(f).set("Control Panel\\Colors", "Window", "48 48 48").set("Control Panel\\Colors", "Hilight", "2 136 209").set("Software\\Classes\\.exe", null, "exefile").set("Control Panel\\Desktop", "Wallpaper", "C:\\a.bmp").save()
+        assertEquals("WINE REGISTRY Version 2\n\n[Control Panel\\\\Colors] 17\n#time=1\n\"Hilight\"=\"2 136 209\"\n\"Window\"=\"48 48 48\"\n\"Menu\"=\"1 1 1\"\n\n[Software] 5\n\n[Software\\\\Classes\\\\.exe] 1\n@=\"exefile\"\n\n[Control Panel\\\\Desktop] 1\n\"Wallpaper\"=\"C:\\\\a.bmp\"\n", f.readText())
+    }
+
+    @Test fun `the desktop is set up once and the user's changes stay`() {
+        fun put(path: String, text: String) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        put("w/system.reg", "WINE REGISTRY Version 2\n"); val user = put("w/user.reg", "WINE REGISTRY Version 2\n"); put("files/wfm.exe", "manager")
+        val prefix = File(temp.root, "w"); File(prefix, "drive_c/windows").mkdirs()
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "Baldur's: Gate?", "D:\\bin\\game.exe")
+        assertEquals("manager", File(prefix, "drive_c/windows/wfm.exe").readText())
+        assertTrue("\"Window\"=\"48 48 48\"" in user.readText())
+        val icon = File(prefix, "drive_c/users/Public/Desktop/Baldur's Gate.lnk").readBytes()
+        assertEquals(76, icon[0].toInt())
+        assertTrue("D:\\bin\\game.exe" in String(icon, Charsets.UTF_16LE) || "D:\\bin\\game.exe" in String(icon.drop(1).toByteArray(), Charsets.UTF_16LE))
+        assertEquals(62L + 160 * 720, File(prefix, "drive_c/windows/directgames.bmp").length())
+        user.writeText("mine")
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null)
+        assertEquals("mine", user.readText())
+    }
+
+    private class Hand(pad: Boolean) {
+        val out = ArrayList<String>()
+        private val timers = ArrayList<Pair<Long, () -> Unit>>()
+        private var now = 1000L
+        private val touchpad = pad
+        private val t = com.directgames.play.Touch({ f, x, y, w -> out += when (f) { 2 -> "press"; 4 -> "lift"; 8 -> "right"; 16 -> "right up"; 0x800 -> "wheel $w"; 1 -> "by ${x.toInt()},${y.toInt()}"; else -> "at ${x.toInt()},${y.toInt()}" } }, { ms, then -> timers += now + ms to then }, { 1f })
+        fun wait(ms: Long) { now += ms; timers.filter { it.first <= now }.also { timers.removeAll(it.toSet()) }.forEach { it.second() } }
+        fun down(x: Int, y: Int) = t.down(x.toFloat(), y.toFloat(), now, touchpad)
+        fun move(x: Int, y: Int, middle: Int = y) = t.move(x.toFloat(), y.toFloat(), middle.toFloat())
+        fun second(y: Int) = t.second(y.toFloat())
+        fun up() = t.up(now)
+        fun said() = out.joinToString("; ").also { out.clear() }
+    }
+
+    @Test fun `a touchpad clicks, drags and scrolls`() {
+        val h = Hand(true)
+        h.down(100, 100); h.wait(80); h.up(); h.wait(50)
+        assertEquals("press; lift", h.said())
+        // Tap and drag.
+        h.wait(100); h.down(100, 100); h.move(130, 100); h.move(150, 110); h.up()
+        assertEquals("press; by 30,0; by 20,10; lift", h.said())
+        // Only moving.
+        h.wait(1000); h.down(100, 100); h.move(160, 100); h.wait(600); h.up()
+        assertEquals("by 60,0", h.said())
+        // A long press holds the button too.
+        h.wait(1000); h.down(100, 100); h.wait(500); h.move(140, 100); h.up()
+        assertEquals("press; by 40,0; lift", h.said())
+        h.wait(1000); h.down(100, 100); h.second(100); h.move(100, 100, 190); h.up()
+        assertEquals("wheel 240", h.said())
+        h.wait(1000); h.down(100, 100); h.second(100); h.wait(80); h.up(); h.wait(50)
+        assertEquals("right; right up", h.said())
+    }
+
+    @Test fun `direct touch holds the button while the finger stays`() {
+        val h = Hand(false)
+        h.down(10, 20); h.move(50, 60); h.up()
+        assertEquals("at 10,20; press; at 50,60; lift", h.said())
+    }
+
     @Test fun `the HUD comes back where it was and stays in reach`() {
         assertEquals(498.7f, com.directgames.play.Hud.seen(498.7f, 1920, 1100), 0f)
         assertEquals(-9.6f, com.directgames.play.Hud.seen(-9.6f, 1080, 60), 0f)
