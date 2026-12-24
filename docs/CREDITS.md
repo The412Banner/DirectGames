@@ -4,7 +4,7 @@ DirectGames is under the [GPL-3.0](../LICENSE). It uses the following work of ot
 
 ## Programs and libraries
 
-[Wine](https://www.winehq.org) and Valve's [Proton](https://github.com/ValveSoftware/Proton) (LGPL-2.1) · [DXVK](https://github.com/doitsujin/dxvk) with the gplasync patch, and [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek) (zlib) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) (LGPL-2.1) · [FEX](https://github.com/FEX-Emu/FEX) (MIT) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (Turnip, Zink) (MIT) · [OpenAL Soft](https://github.com/kcat/openal-soft) (LGPL-2.0) · FreeType, Fontconfig, GnuTLS and their helper libraries · ntsync-android by Joshua Tam (LGPL-3.0) · the small pictures for on-screen buttons from [Bannerlator](https://github.com/The412Banner/Bannerlator) (GPL-3.0), part of them first in [Winlator](https://github.com/brunodev85/winlator) (MIT)
+[Wine](https://www.winehq.org) and Valve's [Proton](https://github.com/ValveSoftware/Proton) (LGPL-2.1) · [DXVK](https://github.com/doitsujin/dxvk) with the gplasync patch, and [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek) (zlib) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) (LGPL-2.1) · [FEX](https://github.com/FEX-Emu/FEX) (MIT) · [Box64](https://github.com/ptitSeb/box64) and Box64EC by ptitSeb (MIT) · [cross86](https://github.com/asLody/cross86) by Lody (MIT or Apache-2.0) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (Turnip, Zink) (MIT) · [OpenAL Soft](https://github.com/kcat/openal-soft) (LGPL-2.0) · FreeType, Fontconfig, GnuTLS and their helper libraries · ntsync-android by Joshua Tam (LGPL-3.0) · the small pictures for on-screen buttons from [Bannerlator](https://github.com/The412Banner/Bannerlator) (GPL-3.0), part of them first in [Winlator](https://github.com/brunodev85/winlator) (MIT)
 
 The idea of handing a game's buffers straight to Android's display was first shown for Winlator by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX). None of its code is used here.
 
@@ -22,3 +22,5 @@ The idea of handing a game's buffers straight to Android's display was first sho
 ## Parts taken from Bannerlator
 
 Frame generation, screen effects and their sources: [native/bannerlator](../native/bannerlator/README.md).
+
+The HUD's own way to the GPU's load and clock ([native/gpu](../native/gpu)): Adreno first made for DroidDeck, Mali by [WinlatorMali](https://github.com/GunaCharanTeja/WinlatorMali) (GunaCharanTeja, MIT). Presets for FEX and Box64: Bannerlator's, some of them by WinNative, GameNative and WinlatorMali.

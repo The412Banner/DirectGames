@@ -62,7 +62,7 @@ object WindowsFolder {
     }
 
     /** Brings [game]'s folder in line with its chosen parts, creating it when needed. */
-    fun prepare(game: GameEntry, wine: Part, translator: Part, dxvk: Part?, vkd3d: Part?, windowsParts: Set<WindowsPart>): File {
+    fun prepare(game: GameEntry, wine: Part, translator: Part, box64: Part?, dxvk: Part?, vkd3d: Part?, windowsParts: Set<WindowsPart>): File {
         makeTemplate(wine, translator)
         val dir = File(game.folder, "windows")
         val pattern = template(wine)
@@ -73,6 +73,7 @@ object WindowsFolder {
             Wipe.folder(dir)
             Sharing.copy(pattern, dir)
             File(game.folder, "video.txt").writeText(VIDEO)
+            Saves.giveBack(game)
         } else if (usedWine.takeIf { it.isFile }?.readText() != now) {
             // Another Wine, an installer before this, or a folder from a version before 0.7.5: the
             // common files are linked in, the game's own files and saves stay.
@@ -110,6 +111,11 @@ object WindowsFolder {
             }
         }
         linkTranslator(dir, wine, translator)
+        box64?.let { link(File(dir, "drive_c/windows/system32/wowbox64.dll"), File(it.dir, "system32/wowbox64.dll")) }
+        val ec = File(translator.dir, "system32/box64ec.dll")
+        if (ec.isFile) link(File(dir, "drive_c/windows/system32/box64ec.dll"), ec)
+        // Wine reads here what translates 64-bit programs.
+        File(dir, "system.reg").let { r -> if ("\"box64ec.dll\"" in r.readText(Charsets.ISO_8859_1) != ec.isFile) Registry(r).set("Software\\Microsoft\\Wow64\\amd64", null, if (ec.isFile) "box64ec.dll" else "libarm64ecfex.dll").save() }
         drives(dir)
         // Without these Wine offers games 60 Hz only. (The first name is misleading: "Y" switches it off.)
         val registry = File(dir, "user.reg")
@@ -158,8 +164,10 @@ object WindowsFolder {
 
     private fun linkTranslator(dir: File, wine: Part, translator: Part) {
         for (name in fex) {
-            link(File(dir, "drive_c/windows/system32/$name.dll"), File(translator.dir, "system32/$name.dll"))
-            val unix = File(translator.dir, "aarch64-unix/$name.so")
+            // Box64EC has no part for 32-bit programs; FEX's is used.
+            val from = if (File(translator.dir, "system32/$name.dll").isFile) translator else Components.recommended(PartType.FEX) ?: translator
+            link(File(dir, "drive_c/windows/system32/$name.dll"), File(from.dir, "system32/$name.dll"))
+            val unix = File(from.dir, "aarch64-unix/$name.so")
             val at = File(wine.dir, "lib/wine/aarch64-unix/$name.so")
             if (unix.isFile) link(at, unix) else at.delete()
         }

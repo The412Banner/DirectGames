@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.directgames.core.GameEntry
 import com.directgames.core.Library
 import com.directgames.core.Paths
+import com.directgames.core.Wipe
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -59,6 +60,7 @@ object Downloads {
                 done = o.optLong("done"); total = o.optLong("total")
             }
         } }.getOrDefault(emptyList()).filter { it.state != State.DONE }
+        if (going.isFile) thread(name = "going", priority = Thread.MIN_PRIORITY) { goOn() }
     }
 
     @Synchronized private fun save() { runCatching { file.apply { parentFile!!.mkdirs() }.writeText(JSONArray(items.filter { it.state != State.DONE }.map { it.toJson() }).toString()) } }
@@ -71,14 +73,45 @@ object Downloads {
 
     fun pause(i: Item) { if (i.state == State.LOADING) { i.says = "Stopping"; thread { Engine.halt(i.id) } } else if (i.state == State.WAITING) { i.state = State.PAUSED; save() } }
     fun resume(i: Item) { if (i.state == State.PAUSED || i.state == State.FAILED) { i.state = State.WAITING; i.says = null; save(); start() } }
-    /** Takes it off the list; what is loaded already stays in its folder unless the caller deletes it. */
-    fun remove(i: Item) { if (i.state == State.LOADING) thread { Engine.halt(i.id) }; items.remove(i); save() }
+    /** Takes it off the list, and what is loaded of a game that is not installed goes, too. */
+    fun remove(i: Item) {
+        items.remove(i); save()
+        thread(name = "take off") {
+            if (at === i) { Engine.halt(i.id); while (at === i) Thread.sleep(100) }
+            if (part(i)) wipe(i.folder)
+        }
+    }
+    @Volatile private var at: Item? = null
+
+    /** Folders that are being deleted, noted so that an interrupted deletion goes on at the next start. */
+    private val going get() = File(Paths.files, "stores/going.txt")
+    @Synchronized private fun going(how: (List<String>) -> List<String>) = how(going.takeIf { it.isFile }?.readLines().orEmpty().filter { it.isNotEmpty() }).also { l -> if (l.isEmpty()) going.delete() else going.apply { parentFile!!.mkdirs() }.writeText(l.joinToString("\n")) }
+
+    /** Deletes a game folder this list has made. Takes a while. */
+    fun wipe(folder: File) {
+        require(ours(folder))
+        going { it - folder.path + folder.path }
+        Wipe.folder(folder, folder.parentFile!!)
+        going { it - folder.path }
+    }
+
+    private fun goOn() {
+        for (p in going { it }) File(p).let { d ->
+            // What was installed there again meanwhile stays.
+            if (ours(d) && Library.load().none { within(it, d) } && items.none { it.folder == d }) runCatching { wipe(d) } else going { it - p }
+        }
+    }
+
+    /** Whether [i]'s folder holds nothing but an unfinished download. */
+    fun part(i: Item) = !i.update && ours(i.folder) && i.folder.isDirectory && Library.load().none { it.id == i.id || within(it, i.folder) } && items.none { it !== i && it.folder == i.folder }
+    private fun within(g: GameEntry, dir: File) = g.exe.startsWith(dir.path + "/")
+    private fun ours(dir: File) = dir.parentFile?.path?.endsWith("/DirectGames/Games") == true && dir.name.isNotEmpty() && dir.name != ".."
     fun first(i: Item) { val at = items.indexOf(i); if (at > 0) { items.removeAt(at); items.add(0, i); save() } }
 
     fun folder(volume: File, title: String) = File(volume, "DirectGames/Games/" + title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "").replace(Regex("\\s+"), " ").trim(' ', '.').ifEmpty { "Game" })
 
     /** The folder of an installed game that this list has made, and nothing else. */
-    fun ours(game: GameEntry): File? = game.origin?.options?.get("place")?.let { File(it) }?.takeIf { it.parentFile?.path?.endsWith("/DirectGames/Games") == true && it.name.isNotEmpty() && it.name != ".." && it.isDirectory }
+    fun ours(game: GameEntry): File? = game.origin?.options?.get("place")?.let { File(it) }?.takeIf { d -> ours(d) && d.isDirectory && Library.load().none { it.id != game.id && within(it, d) } }
 
     @Synchronized private fun start() {
         if (worker?.isAlive == true) return
@@ -94,6 +127,7 @@ object Downloads {
     }
 
     private fun load(i: Item) {
+        at = i
         i.state = State.LOADING; i.says = null; i.speed = 0
         save()
         // The speed is what the last seconds brought, so it neither jumps nor lags for long.
@@ -111,6 +145,9 @@ object Downloads {
             override fun says(what: String?) { i.says = what }
         })
         try {
+            // Its old files may still be on their way out.
+            while (i.folder.path in going { it }) { i.says = "Deleting old files"; Thread.sleep(300) }
+            i.says = null
             i.folder.mkdirs()
             val r = Shelf.store(i.game.store).install(i.game, i.folder, i.language, i.extras, i.id)
             finish(i, r)
@@ -118,7 +155,7 @@ object Downloads {
             items.remove(i)
         } catch (e: Stopped) { if (i in items) { i.state = State.PAUSED; i.says = null } }
         catch (e: Exception) { i.state = State.FAILED; i.says = e.message ?: "That did not work" }
-        finally { Engine.watch(i.id, null); i.speed = 0; save() }
+        finally { Engine.watch(i.id, null); i.speed = 0; save(); at = null }
     }
 
     private fun finish(i: Item, r: JSONObject) {

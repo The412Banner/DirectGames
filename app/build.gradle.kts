@@ -62,7 +62,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
     implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
     implementation("org.tukaani:xz:1.11")
-    // Our own HUD, v1.2 (github.com/The412Banner/FusionHUD, GPL-3.0).
+    // Our own HUD, v1.2 (github.com/The412Banner/FusionHUD, GPL-3.0), without its two empty stand-ins for
+    // the GPU readers: the real ones are in com.winlator.star.widget.
     implementation(files("libs/fusionhud-1.2-release.aar"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     testImplementation("junit:junit:4.13.2")

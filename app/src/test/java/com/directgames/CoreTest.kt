@@ -56,10 +56,38 @@ class CoreTest {
         assertEquals(PartType.DXVK to "2.4.1", Components.recognise(temp.root, "x"))
         File(temp.root, "profile.json").writeText("""{"type":"Box64","versionName":"1"}""")
         assertThrows(Archive.Bad::class.java) { Components.recognise(temp.root, "x") }
+        File(temp.root, "profile.json").writeText("""{"type":"Box64EC","versionName":"0.4.5-x"}""")
+        assertEquals(PartType.FEX to "Box64EC-0.4.5-x", Components.recognise(temp.root, "x"))
+        File(temp.root, "profile.json").writeText("""{"type":"WOWBox64","versionName":"WOWBox64-0.4.4"}""")
+        assertEquals(PartType.BOX64 to "WOWBox64-0.4.4", Components.recognise(temp.root, "x"))
         File(temp.root, "profile.json").delete()
         assertThrows(Archive.Bad::class.java) { Components.recognise(temp.root, "x") }
         File(temp.root, "meta.json").writeText("""{"name":"Turnip","libraryName":"a.so"}""")
         assertEquals(PartType.DRIVER to "Turnip", Components.recognise(temp.root, "x"))
+    }
+
+    @Test fun `presets are Bannerlator's`() {
+        assertEquals("PERFORMANCE_TSO", Presets.usual(Engine.FEX).id)
+        assertEquals(mapOf("FEX_TSOENABLED" to "1", "FEX_VECTORTSOENABLED" to "0", "FEX_MEMCPYSETTSOENABLED" to "0", "FEX_HALFBARRIERTSOENABLED" to "0", "FEX_X87REDUCEDPRECISION" to "1", "FEX_MULTIBLOCK" to "1"), Presets.usual(Engine.FEX).environment)
+        assertEquals("EXTREME", Presets.usual(Engine.BOX64).id)
+        assertEquals(mapOf("BOX64_DYNAREC_SAFEFLAGS" to "1", "BOX64_DYNAREC_FASTNAN" to "1", "BOX64_DYNAREC_FASTROUND" to "1", "BOX64_DYNAREC_X87DOUBLE" to "0", "BOX64_DYNAREC_BIGBLOCK" to "3", "BOX64_DYNAREC_STRONGMEM" to "0", "BOX64_DYNAREC_FORWARD" to "512",
+            "BOX64_DYNAREC_CALLRET" to "1", "BOX64_DYNAREC_WAIT" to "1", "BOX64_AVX" to "0", "BOX64_UNITYPLAYER" to "0", "BOX64_MMAP32" to "1", "BOX64_DYNAREC_WEAKBARRIER" to "1", "BOX64_DYNAREC_DIRTY" to "1", "BOX64_DYNAREC_NATIVEFLAGS" to "0"), Presets.usual(Engine.BOX64).environment)
+        assertEquals(11, Presets.all(Engine.FEX).size); assertEquals(10, Presets.all(Engine.BOX64).size)
+        // Every one of Extreme-2's 32 settings is there.
+        assertEquals(32, Presets.all(Engine.BOX64).first { it.id == "EXTREME_2" }.environment.size)
+        for (e in Engine.entries) for (p in Presets.all(e)) assertTrue(p.id, p.environment.values.none { it.isEmpty() })
+        assertEquals("DENUVO", Presets.pick(Engine.FEX, "DENUVO", "EXTREME").id)
+        assertEquals("EXTREME", Presets.pick(Engine.FEX, null, "EXTREME").id)
+        assertEquals("PERFORMANCE_TSO", Presets.pick(Engine.FEX, "gone", null).id)
+    }
+
+    @Test fun `saves can be laid over a new Windows`() {
+        val c = temp.newFolder("one"); File(c, "users/xuser/Documents/a").apply { parentFile!!.mkdirs(); writeText("mine") }
+        val zip = temp.newFile("over.zip"); Saves.write(Saves.files(c, null), "m", zip)
+        val n = temp.newFolder("two"); File(n, "users/xuser/Desktop/new").apply { parentFile!!.mkdirs(); writeText("new") }
+        Saves.restore(zip, n, null, clear = false)
+        assertEquals("mine", File(n, "users/xuser/Documents/a").readText())
+        assertTrue(File(n, "users/xuser/Desktop/new").isFile)
     }
 
     @Test fun `phones get the right parts`() {

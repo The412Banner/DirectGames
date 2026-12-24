@@ -16,7 +16,8 @@ enum class PartType(val title: String, val catalogNames: Set<String>) {
     DRIVER("Graphics driver", setOf("Turnip", "GpuDriver")),
     DXVK("DirectX 8-11", setOf("DXVK")),
     VKD3D("DirectX 12", setOf("VKD3D")),
-    FEX("PC code translator", setOf("FEXCore")),
+    FEX("FEXCore, Box64EC, Cross86", setOf("FEXCore", "Box64EC")),
+    BOX64("Box64", setOf("WOWBox64", "WowBox64")),
     WINE("Wine", setOf("Proton", "Wine")),
 }
 
@@ -52,6 +53,7 @@ object Components {
             PartType.DRIVER -> if (phone.wantsTurnip) ours.firstOrNull() else null
             // The newest DXVK asks for more than phone makers' drivers have.
             PartType.DXVK -> ours.firstOrNull { it.forMali == phoneDriver } ?: ours.firstOrNull()
+            PartType.FEX -> ours.firstOrNull { it.engine == Engine.FEX }
             else -> ours.firstOrNull()
         }
     }
@@ -189,7 +191,9 @@ object Components {
         if (profile.isFile) {
             val o = JSONObject(profile.readText())
             val type = PartType.entries.firstOrNull { o.optString("type") in it.catalogNames } ?: throw Archive.Bad("DirectGames has no use for \"${o.optString("type")}\"")
-            return type to o.optString("versionName").ifEmpty { fallback }
+            val name = o.optString("versionName").ifEmpty { fallback }
+            // These packages give only their number.
+            return type to if (o.optString("type") == "Box64EC" && !name.startsWith("box64ec", true)) "Box64EC-$name" else name
         }
         val meta = File(root, "meta.json")
         if (meta.isFile) return PartType.DRIVER to JSONObject(meta.readText()).optString("name").ifEmpty { fallback }
@@ -202,7 +206,8 @@ object Components {
             PartType.DRIVER -> if (driverFile(root) == null) throw Archive.Bad("No 64-bit driver inside")
             PartType.DXVK -> { need("system32/d3d11.dll", "syswow64/d3d11.dll", "system32/dxgi.dll", "syswow64/dxgi.dll"); same(root, "dxgi.dll") }
             PartType.VKD3D -> { need("system32/d3d12.dll", "syswow64/d3d12.dll"); same(root, "d3d12.dll") }
-            PartType.FEX -> need("system32/libwow64fex.dll", "system32/libarm64ecfex.dll")
+            PartType.FEX -> if (!File(root, "system32/box64ec.dll").isFile) need("system32/libwow64fex.dll", "system32/libarm64ecfex.dll")
+            PartType.BOX64 -> need("system32/wowbox64.dll")
             PartType.WINE -> addDisplayPart(root)
         }
     }

@@ -3,5 +3,8 @@
   {"type": "DXVK", "name": "DXVK Sarek 1.14.1", "mali": true, "url": "https://github.com/The412Banner/Nightlies/releases/download/DXVK-SAREK/dxvk-sarek-v1.14.1.wcp"},
   {"type": "VKD3D", "name": "VKD3D-Proton 3.2", "url": "https://github.com/The412Banner/Nightlies/releases/download/Vkd3d-proton/vkd3d-proton-3.2.wcp"},
   {"type": "FEX", "name": "FEX 2612", "url": "https://github.com/The412Banner/Nightlies/releases/download/FexCore/FEXCore-2612-unix.wcp"},
-  {"type": "DRIVER", "name": "Banners-Turnip AIO 20261216-r2", "url": "https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261216-r2/Turnip-v27.0.0-20261216-r2-Banners-AIO.zip"}
+  {"type": "DRIVER", "name": "Banners-Turnip AIO 20261216-r2", "url": "https://github.com/The412Banner/Banners-Turnip/releases/download/v27.0.0-20261216-r2/Turnip-v27.0.0-20261216-r2-Banners-AIO.zip"},
+  {"type": "BOX64", "name": "Box64 0.4.4", "url": "https://github.com/The412Banner/Nightlies/releases/download/Wowbox64/WOWBox64-0.4.4.wcp"},
+  {"type": "FEX", "name": "Box64EC 0.4.5", "url": "https://github.com/The412Banner/Nightlies/releases/download/nightly-20261224-094710/Box64EC-0.4.5-37a6acf7a-experimental.wcp"},
+  {"type": "FEX", "name": "Cross86 0.1.0", "url": "https://github.com/The412Banner/cross86/releases/download/cross86-0.1.0-7c4f8fe6-pre2/Cross86-0.1.0-7c4f8fe6.wcp"}
 ]

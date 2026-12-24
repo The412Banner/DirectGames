@@ -376,7 +376,7 @@ fun DownloadsSheet(onClose: () -> Unit) {
                 else -> Line("Go on") { Downloads.resume(i); open = null }
             }
             if (Downloads.items.indexOf(i) > 0) Line("Load first") { Downloads.first(i); open = null }
-            Line("Take off the list", warn = true) { Downloads.remove(i); open = null }
+            Line(if (Downloads.part(i)) "Stop and delete" else "Take off the list", warn = true) { Downloads.remove(i); open = null }
         }
         return
     }

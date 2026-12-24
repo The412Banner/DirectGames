@@ -1,6 +1,8 @@
 package com.directgames.core
 
 import android.os.Environment
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -87,6 +89,35 @@ object Saves {
         }
     }
 
+    // ---- games that are taken out
+
+    private val kept get() = File(Paths.files, "kept.json")
+    private fun keptOnes(): List<JSONObject> = runCatching { JSONArray(kept.readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrDefault(emptyList())
+    private fun same(o: JSONObject, g: GameEntry) = o.optString("id") == g.id || g.exe.isNotEmpty() && o.optString("exe") == g.exe || o.optString("key") == GameNames.key(g.name)
+
+    /** Before [game]'s Windows goes: its saves stay as a backup, and [giveBack] knows which. Throws when they cannot be kept. */
+    @Synchronized fun keep(game: GameEntry) {
+        val files = files(windows(game), extra(game))
+        if (files.isEmpty()) return
+        backUp(game, automatic = true)
+        val mark = signature(files)
+        val zip = list(game).firstOrNull { runCatching { ZipFile(it.file).use { z -> z.comment } }.getOrNull() == mark }?.file ?: throw IOException("The saves could not be kept")
+        val o = JSONObject().put("id", game.id).put("exe", game.exe).put("key", GameNames.key(game.name)).put("file", zip.path).put("saveFolder", game.saveFolder)
+        kept.writeText(JSONArray(keptOnes().filterNot { same(it, game) } + o).toString())
+    }
+
+    /** They are not wanted back. */
+    @Synchronized fun forget(game: GameEntry) { if (kept.isFile) kept.writeText(JSONArray(keptOnes().filterNot { same(it, game) }).toString()) }
+
+    /** [game] has just got a new Windows: the saves from before it was taken out come back. */
+    @Synchronized fun giveBack(game: GameEntry) {
+        val o = keptOnes().firstOrNull { same(it, game) } ?: return
+        val zip = File(o.optString("file"))
+        val own = o.optString("saveFolder").ifEmpty { null }?.let { File(it) }?.takeIf { it.parentFile?.isDirectory == true }
+        runCatching { if (zip.isFile) { restore(zip, windows(game), extra(game) ?: own, clear = false); if (own != null && game.saveFolder == null) Library.change(game.id) { it.copy(saveFolder = own.path) } } }.onFailure { android.util.Log.w("DirectGames", "saves", it) }
+        forget(game)
+    }
+
     /** Marks a backup that came from another app: it is laid over what is there, nothing is removed first. */
     private const val FOREIGN = "other"
 
@@ -141,7 +172,8 @@ object Saves {
         restore(backup, windows(game), extra(game))
     }
 
-    fun restore(backup: File, windows: File, extra: File?) {
+    /** Without [clear] it is laid over what is there. */
+    fun restore(backup: File, windows: File, extra: File?, clear: Boolean = true) {
         ZipFile(backup).use { z ->
             // Everything is checked before anything is touched.
             val plan = z.entries().asSequence().filter { !it.isDirectory }.map { e ->
@@ -150,7 +182,7 @@ object Saves {
             }.toList()
             if (plan.isEmpty()) throw Archive.Bad("The backup is empty")
             // Only inside the game's own Windows. In a folder of the user nothing is ever deleted.
-            if (z.comment != FOREIGN) files(windows, null).values.forEach { it.delete() }
+            if (clear && z.comment != FOREIGN) files(windows, null).values.forEach { it.delete() }
             for ((e, f) in plan) {
                 if (f == null) continue
                 f.parentFile?.mkdirs()

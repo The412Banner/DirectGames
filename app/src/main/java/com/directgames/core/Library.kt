@@ -52,6 +52,9 @@ data class GameEntry(
     val layout: String? = null,
     /** The store it came from. */
     val origin: Origin? = null,
+    /** How PC code is translated (core/Presets.kt), where it differs from the general choice. */
+    val presets: Map<Engine, String> = emptyMap(),
+    val boxed: Boolean? = null,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
@@ -103,6 +106,8 @@ object Library {
             Look.from(o.optJSONObject("look")), o.optString("lookDriver").ifEmpty { null }, o.optInt("hz"),
             if (o.has("plainLimit")) o.getInt("plainLimit") else null,
             o.optString("app").ifEmpty { null }, layout = o.optString("layout").ifEmpty { if (o.optBoolean("keys")) "keys" else null }, origin = Origin.from(o.optJSONObject("origin")),
+            presets = o.optJSONObject("presets")?.let { p -> Engine.entries.mapNotNull { e -> p.optString(e.name).ifEmpty { null }?.let { e to it } }.toMap() } ?: emptyMap(),
+            boxed = if (o.has("boxed")) o.getBoolean("boxed") else null,
         )
     }
 
@@ -115,6 +120,7 @@ object Library {
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
                 .apply { if (g.vsync != 0) put("vsync", g.vsync); if (g.shape != 0) put("shape", g.shape); if (g.graph) put("graph", true); g.layout?.let { put("layout", it) }; g.hudPlace?.let { (x, y) -> put("hudX", x.toDouble()); put("hudY", y.toDouble()) } }
                 .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz); g.plainLimit?.let { put("plainLimit", it) }; g.app?.let { put("app", it) }; g.origin?.let { put("origin", it.toJson()) } }
+                .apply { if (g.presets.isNotEmpty()) put("presets", JSONObject().apply { g.presets.forEach { (e, id) -> put(e.name, id) } }); g.boxed?.let { put("boxed", it) } }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )
@@ -143,10 +149,38 @@ object Library {
         return g
     }
 
-    @Synchronized fun remove(game: GameEntry, deleteSaves: Boolean) {
-        save(load().filter { it.id != game.id })
+    /**
+     * Takes a game out, with its Windows, caches, pictures and logs. Its saves stay as a backup and
+     * come back should the game ever return, unless [deleteSaves]. Throws, and changes nothing, when
+     * the saves cannot be kept. Takes a moment.
+     */
+    fun remove(game: GameEntry, deleteSaves: Boolean) {
+        if (deleteSaves) Saves.forget(game) else Saves.keep(game)
+        synchronized(this) { save(load().filter { it.id != game.id }) }
         listOf(game.cover, game.art, game.logo, game.icon).forEach { it.delete() }
-        if (deleteSaves) Wipe.folder(game.folder)
+        runCatching { Logs.remove(game) }
+        clear(game.folder)
+    }
+
+    /** By its new name an interrupted removal is finished at the next start. */
+    private fun clear(dir: File) {
+        if (!dir.exists()) return
+        val gone = File(dir.path + GONE)
+        Wipe.folder(if (dir.renameTo(gone)) gone else dir)
+    }
+    private const val GONE = ".gone"
+
+    /** Folders of games that are no longer in the library, which versions before this one left behind. */
+    fun tidy() {
+        for (d in Paths.games.listFiles().orEmpty()) runCatching {
+            if (d.name.endsWith(GONE)) { Wipe.folder(d); return@runCatching }
+            // Only when the list can really be read is a missing name a removed game.
+            val a = JSONArray(Paths.library.readText())
+            if (a.length() == 0 || (0 until a.length()).any { a.getJSONObject(it).getString("id") == d.name }) return@runCatching
+            val was = GameEntry(d.name, d.name, "")
+            Saves.keep(was)
+            clear(d)
+        }.onFailure { android.util.Log.w("DirectGames", "tidy", it) }
     }
 }
 

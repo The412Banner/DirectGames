@@ -11,12 +11,12 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
     /** Everything of [type] in this collection that can work here. */
     fun offers(type: PartType): List<Offer> {
         val all = lists.flatMap { url -> parse(Components.open(url).use { it.reader().readText() }) }.toMutableList()
-        releases?.let { (project, name) -> all += releases(Components.open("https://api.github.com/repos/$project/releases?per_page=40").use { it.reader().readText() }, name) }
+        releases?.let { (project, name) -> all += releases(Components.open("https://api.github.com/repos/$project/releases?per_page=40").use { it.reader().readText() }, name, types.first()) }
         return pick(all, type)
     }
 
     companion object {
-        private val games = setOf(PartType.DXVK, PartType.VKD3D, PartType.FEX, PartType.WINE)
+        private val games = setOf(PartType.DXVK, PartType.VKD3D, PartType.FEX, PartType.BOX64, PartType.WINE)
         private const val NIGHTLIES = "https://raw.githubusercontent.com/The412Banner/Nightlies/refs/heads/main"
         private val zip = Regex("""(?i)\.zip$""")
 
@@ -25,6 +25,8 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
             Repo("Nightlies", games, listOf("$NIGHTLIES/nightlies_components.json")),
             Repo("StevenMXZ", games - PartType.WINE, listOf("https://raw.githubusercontent.com/StevenMXZ/Winlator-Contents/main/contents.json")),
             Repo("Arihany WCPHub", games - PartType.WINE, listOf("https://raw.githubusercontent.com/Arihany/WinlatorWCPHub/refs/heads/main/pack.json")),
+            Repo("Box64EC (Nightlies)", setOf(PartType.FEX), releases = "The412Banner/Nightlies" to Regex("""(?i)^Box64EC-.*\.wcp$""")),
+            Repo("Cross86", setOf(PartType.FEX), releases = "The412Banner/cross86" to Regex("""(?i)^Cross86-.*\.wcp$""")),
             Repo("Banners-Turnip", setOf(PartType.DRIVER), listOf("$NIGHTLIES/banners-turnip_drivers.json")),
             Repo("DroidDeck", setOf(PartType.DRIVER), releases = "Droid-Deck/Drivers" to Regex("""(?i)^DD-Turnip-v[0-9.]+\.zip$""")),
             Repo("Kimchi", setOf(PartType.DRIVER), listOf("$NIGHTLIES/kimchi_drivers.json")),
@@ -50,12 +52,12 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
             }
         }
 
-        fun releases(text: String, name: Regex): List<Offer> {
+        fun releases(text: String, name: Regex, type: PartType = PartType.DRIVER): List<Offer> {
             val list = JSONArray(text)
             return (0 until list.length()).flatMap { i ->
                 val assets = list.getJSONObject(i).getJSONArray("assets")
                 (0 until assets.length()).map { assets.getJSONObject(it) }.filter { name.containsMatchIn(it.getString("name")) }
-                    .map { Offer(PartType.DRIVER, it.getString("name").removeSuffix(".zip"), it.getString("browser_download_url")) }
+                    .map { Offer(type, it.getString("name").removeSuffix(".zip").removeSuffix(".wcp"), it.getString("browser_download_url")) }
             }
         }
 

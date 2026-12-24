@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(dgextra LANGUAGES CXX)
+project(dgextra LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(B ${CMAKE_CURRENT_SOURCE_DIR}/../bannerlator)
 add_subdirectory(${B}/thirdparty/dxbc dxbc)
@@ -10,3 +10,10 @@ target_compile_options(dgextra PRIVATE -fvisibility=hidden)
 target_compile_options(dxbc PRIVATE -fvisibility=hidden)
 target_link_libraries(dgextra PRIVATE dxbc log android dl)
 target_link_options(dgextra PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s)
+
+# GPU load and clock for the HUD where a phone keeps Android's own numbers from apps.
+set(G ${CMAKE_CURRENT_SOURCE_DIR}/../gpu)
+add_library(gpuclock SHARED ${G}/kgsl_clock.c ${G}/kgsl_busy.c ${G}/mali_counters.cpp)
+target_compile_options(gpuclock PRIVATE -fvisibility=hidden)
+target_link_libraries(gpuclock PRIVATE log)
+target_link_options(gpuclock PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s)

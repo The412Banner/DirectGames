@@ -66,6 +66,15 @@ object Logs {
         for (d in home.listFiles().orEmpty().filter { it.isDirectory && stamped.matches(it.name) }.sortedByDescending { it.name }.drop(keep)) { d.listFiles().orEmpty().forEach { it.delete() }; d.delete() }
     }
 
+    /** The logs of a game that is taken out. */
+    fun remove(game: GameEntry) {
+        val home = folder(game)
+        prune(home, 0)
+        File(home, NOW).takeIf { File(it, INFO).isFile }?.let { d -> d.listFiles().orEmpty().forEach { it.delete() }; d.delete() }
+        // Goes only when it is empty.
+        home.delete()
+    }
+
     /** After the game: what others have written about it, and then everything is cleaned. */
     fun end(context: Context, run: Run, game: GameEntry, frames: Long, why: String) {
         val dir = run.dir ?: return

@@ -83,12 +83,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("DG_SOCKET", SOCKET)
                 driver?.let { put("DG_DRIVER", it.path) }
                 put("TU_DEBUG", "noconform,sysmem")
-                put("FEX_TSOENABLED", "1")
-                put("FEX_VECTORTSOENABLED", "0")
-                put("FEX_MEMCPYSETTSOENABLED", "0")
-                put("FEX_HALFBARRIERTSOENABLED", "0")
-                put("FEX_X87REDUCEDPRECISION", "1")
-                put("FEX_MULTIBLOCK", "1")
+                putAll(Presets.usual(Engine.FEX).environment)
                 // OpenGL games: our own OpenGL (wine/opengl), with its work on a second core.
                 put("WINE_USE_EGL", "1")
                 put("mesa_glthread", "true")
@@ -122,11 +117,12 @@ class Runner private constructor(private val process: Process, private val env: 
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
             val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
             val driver = part(PartType.DRIVER)
+            val box64 = part(PartType.BOX64)
             val dxvk = Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = driver == null)
             val vkd3d = part(PartType.VKD3D)
             Paths.run.mkdirs()
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
-            val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
+            val prefix = WindowsFolder.prepare(game, wine, fex, box64, dxvk, vkd3d, windowsParts)
             val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
             if (program != null) WindowsFolder.loosen(game)
             // The store of the game has its say as soon as the game's Windows is there.
@@ -140,9 +136,14 @@ class Runner private constructor(private val process: Process, private val env: 
             env["MESA_SHADER_CACHE_MAX_SIZE"] = "1G"
             // For the phone's own driver our Vulkan part does it.
             if (driver == null) env["DG_SHADERS"] = caches.path
-            // Translated program code, too; it fits only the translator that made it.
+            val preset = Presets.of(Engine.FEX, game)
+            val own32 = Presets.boxed(game) && box64 != null
+            if (own32) env["HODLL"] = "wowbox64.dll"
+            // FEX's settings always: it helps out where Box64EC has nothing for 32-bit programs.
+            for (e in setOf(Engine.FEX, fex.engine) + if (own32) setOf(Engine.BOX64) else emptySet()) env += Presets.of(e, game).environment
+            // Translated program code, too; it fits only the translator that made it, and how it was told to.
             env["FEX_DISKCACHE"] = "1"
-            env["FEX_DISKCACHEPATH"] = WindowsFolder.path(File(caches, "code-" + fex.dir.name).apply { mkdirs() }) + "\\"
+            env["FEX_DISKCACHEPATH"] = WindowsFolder.path(File(caches, "code-" + fex.dir.name + if (preset === Presets.usual(Engine.FEX)) "" else "-" + preset.id.lowercase()).apply { mkdirs() }) + "\\"
             env["FEX_DISKCACHEMAXFILESIZE"] = "1073741824"
             env["DXVK_STATE_CACHE_PATH"] = WindowsFolder.path(caches)
             // DirectX 12 starts all over when it finds another driver's file, so each driver has its own.
@@ -173,7 +174,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}, ${Presets.of(fex.engine, game).title}\n32-bit programs: ${if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine
@@ -220,7 +221,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
             val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
             Paths.run.mkdirs()
-            WindowsFolder.prepare(game, wine, fex, Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = part(PartType.DRIVER) == null), part(PartType.VKD3D), windowsParts(game).filter { it.installed }.toSet())
+            WindowsFolder.prepare(game, wine, fex, part(PartType.BOX64), Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = part(PartType.DRIVER) == null), part(PartType.VKD3D), windowsParts(game).filter { it.installed }.toSet())
         }
 
         /** The Windows components a game gets: the user's choice, or what its files ask for. */

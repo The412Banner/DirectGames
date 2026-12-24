@@ -57,10 +57,11 @@ private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) 
     var open by remember { mutableStateOf<PartType?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addType by remember { mutableStateOf<PartType?>(null) }
-    version.let { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
+    version.let { for (t in PartType.entries - PartType.BOX64) if (t == PartType.FEX) Line(TRANSLATOR, Translation(null).says) { open = t } else Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
     Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
     open?.let { t ->
-        PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
+        if (t == PartType.FEX) TranslatorSheet(Translation(null), { open = null }, { k -> open = null; files { addType = k; adding = true } }) { version++ }
+        else PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
             Settings.setPart(t, it); version++; open = null
         }
     }
@@ -126,23 +127,28 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
 /** Installed parts of one kind. */
 @Composable
 fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> Unit, removable: Boolean = false, onAdd: (() -> Unit)? = null, onChoose: (String?) -> Unit) {
-    var parts by remember { mutableStateOf(Components.list(type)) }
     var remove by remember { mutableStateOf<Part?>(null) }
-    remove?.let { p ->
-        Sheet("Remove ${p.name}?", { remove = null }, bottom = {
-            PillButton("Keep") { remove = null }
-            PillButton("Remove", main = true) { Components.remove(p); if (current == p.name) onChoose(null); parts = Components.list(type); remove = null }
-        }) {}
-        return
-    }
+    remove?.let { p -> RemovePart(p, { remove = null }) { if (current == p.name) onChoose(null); remove = null }; return }
     Sheet(type.title, onClose, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd() } }) else null) {
-        Line(none, chosen = current == null) { onChoose(null) }
-        if (type == PartType.DRIVER) Line(Components.PHONE_DRIVER, chosen = current == Components.PHONE_DRIVER) { onChoose(Components.PHONE_DRIVER) }
-        for (p in parts) Line(p.name, if (p.ours) "Built in" else "Added", chosen = current == p.name) { onChoose(p.name) }
-        if (removable && parts.any { !it.ours }) {
-            Heading("Remove")
-            for (p in parts.filter { !it.ours }) Line(p.name, warn = true) { remove = p }
-        }
+        PartLines(type, current, none, if (removable) ({ remove = it }) else null, onChoose)
+    }
+}
+
+@Composable
+private fun RemovePart(p: Part, onClose: () -> Unit, onGone: () -> Unit) = Sheet("Remove ${p.name}?", onClose, bottom = {
+    PillButton("Keep") { onClose() }
+    PillButton("Remove", main = true) { Components.remove(p); onGone() }
+}) {}
+
+@Composable
+private fun PartLines(type: PartType, current: String?, none: String, onRemove: ((Part) -> Unit)?, onChoose: (String?) -> Unit) {
+    val parts = remember(type) { Components.list(type) }
+    Line(none, chosen = current == null) { onChoose(null) }
+    if (type == PartType.DRIVER) Line(Components.PHONE_DRIVER, chosen = current == Components.PHONE_DRIVER) { onChoose(Components.PHONE_DRIVER) }
+    for (p in parts) Line(p.name, if (p.ours) "Built in" else "Added", chosen = current == p.name) { onChoose(p.name) }
+    if (onRemove != null && parts.any { !it.ours }) {
+        Heading("Remove")
+        for (p in parts.filter { !it.ours }) Line(p.name, warn = true) { onRemove(p) }
     }
 }
 
@@ -150,6 +156,47 @@ private val sizes = GameEntry.SIZES.map { Option<String?>(it, it) }
 private val syncs = Sync.entries.map { Option<String?>(it.title, it.id) }
 private val arts = listOf(Option("3D", "3d"), Option("Flat", "flat"), Option("Off", "off"))
 private fun recommended(what: String? = null) = Option<String?>(RECOMMENDED, null, what)
+
+private const val TRANSLATOR = "PC code translator"
+
+/** What translates PC code for [game], or in general, and how to change it. */
+private class Translation(val game: GameEntry?, val keep: ((GameEntry) -> GameEntry) -> Unit = {}) {
+    val wine = Components.chosen(PartType.WINE, game?.parts?.get(PartType.WINE))
+    /** Wine made of ARM programs has a choice, one made of PC programs runs on Box64 as a whole. */
+    val types = if (wine?.kind == Kind.X86) listOf(PartType.BOX64) else listOf(PartType.FEX, PartType.BOX64)
+
+    fun own(t: PartType) = if (game != null) game.parts[t] else Settings.part(t)
+    fun usual(t: PartType) = if (game != null) Components.chosen(t, null) else Components.recommended(t)
+    fun part(t: PartType) = Components.chosen(t, game?.parts?.get(t))
+    fun set(t: PartType, name: String?) = if (game != null) keep { it.copy(parts = if (name == null) it.parts - t else it.parts + (t to name)) } else Settings.setPart(t, name)
+
+    fun ownPreset(e: Engine) = if (game != null) game.presets[e] else Settings.preset(e)
+    fun setPreset(e: Engine, id: String?) = if (game != null) keep { it.copy(presets = if (id == null) it.presets - e else it.presets + (e to id)) } else Settings.setPreset(e, id)
+
+    val boxed get() = Presets.boxed(game)
+    fun setBoxed(v: Boolean) = if (game != null) keep { it.copy(boxed = if (v == Settings.boxed) null else v) } else Settings.boxed = v
+
+    val says get() = part(types[0])?.let { "${it.name}, ${Presets.of(it.engine, game).title}" } ?: ""
+}
+
+@Composable
+private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((PartType) -> Unit)? = null, onChange: () -> Unit = {}) {
+    var tab by remember { mutableIntStateOf(0) }
+    var version by remember { mutableIntStateOf(0) }
+    var remove by remember { mutableStateOf<Part?>(null) }
+    fun changed() { version++; onChange() }
+    remove?.let { p -> RemovePart(p, { remove = null }) { if (what.own(p.type) == p.name) what.set(p.type, null); remove = null; changed() }; return }
+    val type = what.types[tab.coerceAtMost(what.types.size - 1)]
+    Sheet(TRANSLATOR, onClose, tabs = what.types.map { if (it == PartType.FEX) "FEXCore" else "Box64" }, tab = tab, onTab = { tab = it }, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd(type) } }) else null) {
+        version.let {
+            val engine = what.part(type)?.engine ?: Engine.FEX
+            // Beside FEXCore and its like it is only there for 32-bit programs.
+            if (type == PartType.BOX64 && what.types.size > 1) Line("Use for 32-bit games", onOff(what.boxed)) { what.setBoxed(!what.boxed); changed() }
+            Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.all(engine).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
+            PartLines(type, what.own(type), "$RECOMMENDED (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
+        }
+    }
+}
 
 /** The installed parts of one kind, as a drop-down list. */
 @Composable
@@ -270,17 +317,25 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
         open == "name" -> TextSheet("Name", game.name, { open = "" }) { n -> if (n.isNotBlank()) save { it.copy(name = n.trim()) } else open = "" }
         open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { n -> save { it.copy(arguments = n.trim()) } }
+        open == "translator" -> TranslatorSheet(Translation(game) { how -> keep(how) }, { open = "" })
         open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
         open == "remove" -> {
             var saves by remember { mutableStateOf(false) }
             // Only a folder our own download list made is taken away with the game.
             val files = remember { Downloads.ours(game) }
-            Sheet((if (files != null) "Uninstall " else "Remove ") + "${game.name}?", { open = "" }, bottom = {
+            var busy by remember { mutableStateOf(false) }
+            if (busy) Sheet(if (files != null) "Uninstalling ${game.name}" else "Removing ${game.name}", {}) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+            else Sheet((if (files != null) "Uninstall " else "Remove ") + "${game.name}?", { open = "" }, bottom = {
                 PillButton("Keep") { open = "" }
                 PillButton(if (files != null) "Uninstall" else "Remove", main = true) {
-                    Library.remove(game, saves)
-                    if (files != null) kotlin.concurrent.thread(name = "uninstall") { Wipe.folder(files, files.parentFile!!) }
-                    onClose()
+                    busy = true
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) { runCatching { Library.remove(game, saves) } }
+                        busy = false
+                        r.onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show(); return@launch }
+                        if (files != null) kotlin.concurrent.thread(name = "uninstall") { Downloads.wipe(files) }
+                        onClose()
+                    }
                 }
             }) { if (game.app == null) Line("Delete its saves too", chosen = saves) { saves = !saves } }
         }
@@ -302,7 +357,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     LayoutLines(game.layout, true, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null) } }
                     Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
                 }
                 "Frames" -> {
@@ -316,7 +371,8 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     PictureLines(game.shape, game.look, { v -> keep { it.copy(shape = v) } }) { l -> keep { it.copy(look = l) } }
                 }
                 "System" -> {
-                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE, PartType.FEX)) part(t)
+                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE)) part(t)
+                    Line(TRANSLATOR, Translation(game).says) { open = "translator" }
                     PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
                     Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
                     Line("Open desktop") { onClose(); GameActivity.open(activity, game, desktop = true) }

@@ -26,6 +26,13 @@ object Settings {
         get() = data.optString("sync").ifEmpty { null }
         set(v) = set("sync", v)
 
+    /** General choices of presets (core/Presets.kt), and whether Box64 runs 32-bit programs. */
+    fun preset(e: Engine): String? = data.optString("preset_${e.name}").ifEmpty { null }
+    fun setPreset(e: Engine, id: String?) = set("preset_${e.name}", id)
+    var boxed: Boolean
+        get() = data.optBoolean("boxed")
+        set(v) = set("boxed", v)
+
     /** FusionHUD's size, or "off". */
     var hud: String
         get() = data.optString("hud").ifEmpty { "pill" }

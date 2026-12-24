@@ -122,4 +122,40 @@ class HomeTest(private val name: String, private val screen: String) {
         rule.onNodeWithText("Paused").performClick(); rule.waitForIdle(); shot("downloads")
         assertEquals(2, Downloads.items.size)
     }
+
+    @Test fun `a game that is taken out leaves nothing but its saves`() {
+        fun windows(id: String) = File(Paths.games, "$id/windows/drive_c/users/xuser/Documents/save").apply { parentFile!!.mkdirs(); writeText(id) }
+        val game = Library.load().first { it.id == "g2" }
+        windows("g2"); File(game.folder, "cache/x").apply { parentFile!!.mkdirs(); writeText("y") }
+        Library.remove(game, deleteSaves = false)
+        assertEquals(false, game.folder.exists()); assertEquals(false, game.cover.exists())
+        assertEquals(1, Saves.list(game).size)
+        // Added again, it gets a new number; its saves find it all the same.
+        val again = game.copy(id = "g9"); Library.put(again)
+        Saves.giveBack(again)
+        assertEquals("g2", File(again.folder, "windows/drive_c/users/xuser/Documents/save").readText())
+        Library.remove(again, deleteSaves = true); Library.put(again); Saves.giveBack(again)
+        assertEquals(false, again.folder.exists())
+        // What an earlier version left behind goes at the start; games that are there stay.
+        windows("old"); windows("g1"); File(Paths.games, "g5.gone/x").mkdirs()
+        Library.tidy()
+        assertEquals(listOf("g1"), Paths.games.list()!!.toList())
+        val list = Paths.library.readText(); Paths.library.writeText("broken"); Library.tidy()
+        assertEquals("an unreadable list deletes nothing", listOf("g1"), Paths.games.list()!!.toList())
+        Paths.library.writeText(list)
+    }
+
+    @Test fun `the translator has two tabs`() {
+        for ((t, n, f) in listOf(Triple("fex", "FEX 2612", "libarm64ecfex"), Triple("fex", "Box64EC 0.4.5", "box64ec"), Triple("fex", "Cross86 0.1.0", "libarm64ecfex"), Triple("box64", "Box64 0.4.4", "wowbox64")))
+            File(Paths.components, "$t/$n/system32/$f.dll").apply { parentFile!!.mkdirs(); writeText("x"); File(parentFile!!.parentFile, "part.json").writeText("""{"name":"$n","ours":true}""") }
+        rule.onAllNodesWithText("Settings").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Components").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("PC code translator").performScrollTo().performClick(); rule.waitForIdle(); shot("translator")
+        rule.onNodeWithText("Cross86 0.1.0").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals("Cross86 0.1.0", Settings.part(PartType.FEX))
+        rule.onNodeWithText("Box64").performClick(); rule.waitForIdle(); shot("translator-box64")
+        rule.onNodeWithText("Use for 32-bit games").performClick(); rule.waitForIdle()
+        assertEquals(true, Settings.boxed)
+        Settings.boxed = false; Settings.setPart(PartType.FEX, null)
+    }
 }
