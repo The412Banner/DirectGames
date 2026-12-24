@@ -724,7 +724,19 @@ impl Engine {
     // ---- ordinary windows and the pointer
 
     fn draw_windows(&mut self) {
-        let Some((window, w, h)) = &self.surface else { self.windows.dirty = false; return };
+        let Some((window, w, h)) = &self.surface else {
+            // Tests have no display; they get a picture of the windows. What is drawn too early for the next one waits.
+            self.windows.dirty = self.shots.as_ref().is_some_and(|s| s.1 > Instant::now());
+            if let Some((folder, due)) = self.shots.as_mut().filter(|s| s.1 <= Instant::now()) {
+                *due = Instant::now() + Duration::from_secs(1);
+                let (d, chains) = (&self.desktop, &self.chains);
+                if let Some(b) = Buffer::drawable(d.w as u32, d.h as u32) {
+                    b.paint(|out, stride| { d.draw(out, stride, |hwnd| chains.values().any(|c| c.live && c.window == hwnd)); });
+                    b.save(&format!("{folder}/windows-{:03}.raw", self.started.elapsed().as_secs()));
+                }
+            }
+            return;
+        };
         let d = &self.desktop;
         let o = &mut self.windows;
         if o.waiting { return; }
