@@ -415,6 +415,76 @@ class CoreTest {
         assertEquals("at 10,20; press; at 50,60; lift", h.said())
     }
 
+    private class Pad(w: Float = 832f, h: Float = 468f) {
+        var last = com.directgames.play.PadState()
+        var presses = 0
+        var menus = 0
+        val at = com.directgames.play.controls(w, h, 1f).associateBy { it.id }
+        val f = com.directgames.play.Fingers(at.values.toList(), { last = it }, { presses++ }, { menus++ })
+        fun down(id: Int, name: String) = at.getValue(name).let { f.down(id, it.x, it.y) }
+        fun move(id: Int, name: String) = at.getValue(name).let { f.move(id, it.x, it.y) }
+    }
+
+    @Test fun `a finger slides from button to button`() {
+        val p = Pad()
+        assertTrue(p.down(0, "A"))
+        assertEquals(1, p.last.buttons)
+        p.move(0, "B")
+        assertEquals(2, p.last.buttons)
+        // Off all buttons nothing is held, and the next one is pressed again.
+        p.f.move(0, 416f, 200f)
+        assertEquals(0, p.last.buttons)
+        p.move(0, "R1"); assertEquals(1 shl 5, p.last.buttons)
+        p.move(0, "R2"); assertEquals(1f, p.last.axes[5], 0f); assertEquals(0, p.last.buttons)
+        p.move(0, "cross"); p.f.move(0, p.at.getValue("cross").x + 40, p.at.getValue("cross").y)
+        assertEquals(2, p.last.cross)
+        p.f.move(0, p.at.getValue("cross").x + 30, p.at.getValue("cross").y + 30); assertEquals(6, p.last.cross)
+        p.f.up(0)
+        assertEquals(0, p.last.cross); assertEquals(0f, p.last.axes[5], 0f)
+    }
+
+    @Test fun `between two buttons both are pressed`() {
+        val p = Pad()
+        val (a, b) = p.at.getValue("A") to p.at.getValue("B")
+        p.f.down(0, (a.x + b.x) / 2, (a.y + b.y) / 2)
+        assertEquals(3, p.last.buttons)
+    }
+
+    @Test fun `a stick comes to the finger and goes home`() {
+        val p = Pad()
+        val s = p.at.getValue("LS")
+        // Beside the stick, not on it.
+        assertTrue(p.f.down(3, s.x + 80, s.y - 40))
+        assertEquals(s.x + 80 to s.y - 40, p.f.middle("LS"))
+        assertEquals(0f, p.last.axes[0], 0f)
+        p.f.move(3, s.x + 80 + 300, s.y - 40)
+        assertEquals(1f, p.last.axes[0], 0.001f); assertEquals(0f, p.last.axes[1], 0.001f)
+        // A second thumb plays along.
+        p.down(4, "A"); assertEquals(1, p.last.buttons); assertEquals(1f, p.last.axes[0], 0.001f)
+        p.f.move(3, s.x + 80, s.y - 40 - s.r * com.directgames.play.Fingers.TRAVEL / 2)
+        assertEquals(-0.5f, p.last.axes[1], 0.01f)
+        p.f.up(3)
+        assertNull(p.f.middle("LS")); assertEquals(0f, p.last.axes[1], 0f); assertEquals(1, p.last.buttons)
+        // Far from everything the touch belongs to the game.
+        assertFalse(p.f.down(5, 416f, 200f))
+    }
+
+    @Test fun `the menu key opens only for a finger that began there`() {
+        val p = Pad()
+        p.down(0, "START"); p.move(0, "menu"); p.f.up(0)
+        assertEquals(0, p.menus)
+        p.down(0, "menu"); assertEquals(0, p.menus); p.f.up(0)
+        assertEquals(1, p.menus)
+    }
+
+    @Test fun `the buttons have room on every screen`() {
+        for ((w, h) in listOf(832f to 468f, 640f to 360f, 960f to 432f, 1280f to 800f)) {
+            val all = com.directgames.play.controls(w, h, 1f)
+            for (c in all) assertTrue("${c.id} on $w x $h", c.x - c.r - c.wide >= 0 && c.x + c.r + c.wide <= w && c.y - c.r >= 0 && c.y + c.r <= h)
+            for (a in all) for (b in all) if (a.id < b.id) assertTrue("${a.id} and ${b.id} on $w x $h", kotlin.math.hypot(maxOf(kotlin.math.abs(a.x - b.x) - a.wide - b.wide, 0f), a.y - b.y) > a.r + b.r)
+        }
+    }
+
     @Test fun `the HUD comes back where it was and stays in reach`() {
         assertEquals(498.7f, com.directgames.play.Hud.seen(498.7f, 1920, 1100), 0f)
         assertEquals(-9.6f, com.directgames.play.Hud.seen(-9.6f, 1080, 60), 0f)

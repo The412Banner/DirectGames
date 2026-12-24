@@ -59,6 +59,7 @@ class GameActivity : ComponentActivity() {
     private var hud: Hud? = null
     @Volatile private var engine: String? = null
     private lateinit var cover: ComposeView
+    private lateinit var buttons: OnScreen
     private var pads: Pads? = null
     @Volatile private var runner: Runner? = null
     @Volatile private var ending = false
@@ -87,6 +88,8 @@ class GameActivity : ComponentActivity() {
             setOnGenericMotionListener { _, e -> mouse(e) }
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
+        buttons = OnScreen(this, { s -> if (inGame) pads?.screen(s) }, finger, { relative || Settings.touchpad }) { if (arranging) arrange(false) else { buttons.release(); menu = true } }
+        buttons.visibility = View.GONE
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
         val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "", entry.hudPlace ?: Settings.hudPlace) { x, y ->
             // Each game keeps its own place; a new game starts with the last one.
@@ -97,6 +100,7 @@ class GameActivity : ComponentActivity() {
         hud = counter
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(buttons, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(counter.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
@@ -190,6 +194,7 @@ class GameActivity : ComponentActivity() {
                     if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
                 } else if (now - fullAt >= 250) { loading = false; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
             }
+            showButtons()
             // On the desktop there is nothing to count until a game runs in it.
             if (desktop && !loading) hud?.holder?.visibility = if (s.games > 0) View.VISIBLE else View.GONE
             engine?.let { e ->
@@ -312,6 +317,35 @@ class GameActivity : ComponentActivity() {
     }
 
     fun redrawHud() = hud?.apply()
+
+    /** The on-screen buttons are shown at the moment. */
+    var touching by mutableStateOf(false); private set
+    /** They are being moved to other places. */
+    var arranging by mutableStateOf(false); private set
+
+    private fun showButtons() {
+        val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Settings.touchButtons) {
+            "on" -> true
+            "off" -> false
+            else -> InputDevice.getDeviceIds().none { Pads.isPad(InputDevice.getDevice(it)) }
+        }
+        if (want != (buttons.visibility == View.VISIBLE)) {
+            if (!want) buttons.release()
+            buttons.visibility = if (want) View.VISIBLE else View.GONE
+        }
+        val used = want || menu && touching && Settings.touchButtons != "off"
+        if (used != touching) { touching = used; if (!used) pads?.screen(null) }
+    }
+
+    fun redrawButtons() = buttons.build()
+
+    /** Lets the user move the buttons; their menu key ends it. */
+    fun arrange(on: Boolean) {
+        arranging = on
+        buttons.arranging = on
+        if (on) { menu = false; buttons.build() }
+        showButtons()
+    }
 
     fun keyboard() {
         menu = false

@@ -63,6 +63,24 @@ object Settings {
         get() = data.optBoolean("swapButtons")
         set(v) = set("swapButtons", v)
 
+    /** Buttons on the screen: "auto" = while no controller is connected, "on" or "off". */
+    var touchButtons: String
+        get() = data.optString("touchButtons").ifEmpty { "auto" }
+        set(v) = set("touchButtons", v)
+
+    var touchSize: Int
+        get() = data.optInt("touchSize", 100)
+        set(v) = set("touchSize", v)
+
+    var touchOpacity: Int
+        get() = data.optInt("touchOpacity", 60)
+        set(v) = set("touchOpacity", v)
+
+    /** How far the user moved each of them from its usual place, in dp. */
+    var touchPlaces: Map<String, Pair<Float, Float>>
+        get() = data.optJSONObject("touchPlaces")?.let { o -> o.keys().asSequence().associateWith { k -> o.getJSONArray(k).let { it.getDouble(0).toFloat() to it.getDouble(1).toFloat() } } }.orEmpty()
+        set(v) = set("touchPlaces", if (v.isEmpty()) null else JSONObject().apply { for ((k, p) in v) put(k, org.json.JSONArray().put(p.first.toDouble()).put(p.second.toDouble())) })
+
     /** The screen moves the pointer like a laptop's touchpad. */
     var touchpad: Boolean
         get() = data.optBoolean("touchpad")

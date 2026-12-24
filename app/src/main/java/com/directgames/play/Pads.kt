@@ -57,6 +57,11 @@ class Pads(private val context: Context) {
     }
 
     private val places = Array(PLACES) { State() }
+    private val opened = BooleanArray(PLACES)
+    /** The buttons on the screen; they play together with the first controller. */
+    private var screen: PadState? = null
+
+    private fun open(n: Int) { if (!opened[n]) { opened[n] = true; BannerinWriter.nativeOpen(n, folder.path) } }
     private val socket = runCatching { DatagramSocket(PORT, InetAddress.getByName("127.0.0.1")) }.getOrNull()
 
     init { if (socket != null) thread(name = "vibration", isDaemon = true) { listen(socket) } }
@@ -69,9 +74,17 @@ class Pads(private val context: Context) {
             this.device = device
             digital = InputDevice.getDevice(device)?.motionRanges?.none { it.axis == MotionEvent.AXIS_LTRIGGER || it.axis == MotionEvent.AXIS_BRAKE } ?: false
         }
-        BannerinWriter.nativeOpen(free, folder.path)
+        open(free)
         publish(free)
         return free
+    }
+
+    /** The state of the on-screen buttons; null when they are put away. */
+    fun screen(s: PadState?) {
+        if (s == null && screen == null) return
+        screen = s
+        open(0)
+        publish(0)
     }
 
     fun connect() {
@@ -81,9 +94,13 @@ class Pads(private val context: Context) {
     private fun publish(n: Int) {
         val p = places[n]
         val a = p.axes
-        val (lx, ly) = calm(a[0], a[1])
-        val (rx, ry) = calm(a[2], a[3])
-        BannerinWriter.nativePublish(n, if (Settings.swapButtons) swapped(p.buttons) else p.buttons, lx, ly, rx, ry, a[4], a[5], p.keys or p.hat)
+        val t = screen.takeIf { n == 0 }
+        // Of two sticks the one that is moved further counts.
+        fun stick(at: Int) = calm(a[at], a[at + 1]).let { real -> t?.let { it.axes[at] to it.axes[at + 1] }?.takeIf { kotlin.math.hypot(it.first, it.second) > kotlin.math.hypot(real.first, real.second) } ?: real }
+        val (lx, ly) = stick(0)
+        val (rx, ry) = stick(2)
+        val buttons = p.buttons or (t?.buttons ?: 0)
+        BannerinWriter.nativePublish(n, if (Settings.swapButtons) swapped(buttons) else buttons, lx, ly, rx, ry, maxOf(a[4], t?.axes?.get(4) ?: 0f), maxOf(a[5], t?.axes?.get(5) ?: 0f), p.keys or p.hat or (t?.cross ?: 0))
     }
 
     /** A stick near its middle counts as let go; beyond that it still reaches everything. */
@@ -164,7 +181,7 @@ class Pads(private val context: Context) {
 
     fun close() {
         socket?.close()
-        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); if (p.device != null) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
+        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); if (opened[n]) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
     }
 
     // ---- vibration

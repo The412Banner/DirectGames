@@ -1,0 +1,243 @@
+package com.directgames.play
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import com.directgames.core.Settings
+import kotlin.math.hypot
+
+/**
+ * The buttons over the game. Every control is a small view of its own and a stick's cap only moves,
+ * so playing never draws the whole screen anew.
+ */
+@SuppressLint("ViewConstructor")
+class OnScreen(context: Context, private val send: (PadState) -> Unit, private val free: Touch, private val touchpad: () -> Boolean, private val menu: () -> Unit) : FrameLayout(context) {
+    private val dp = resources.displayMetrics.density
+    private val fingers = Fingers(emptyList(), { send(it); show() }, { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }, menu)
+    private val faces = LinkedHashMap<String, Face>()
+    private val caps = HashMap<String, Cap>()
+    private val strangers = ArrayList<Int>()
+
+    /** The controls are being moved around; nothing goes to the game. */
+    var arranging = false
+        set(v) { field = v; if (v) fingers.release(); for (f in faces.values) f.frame = v }
+    private var dragged: Control? = null
+    private var grabX = 0f
+    private var grabY = 0f
+
+    init { clipChildren = false; clipToPadding = false; isMotionEventSplittingEnabled = false }
+
+    override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) { super.onSizeChanged(w, h, oldW, oldH); post { build() } }
+
+    /** Makes all controls anew, after a change of size or place. */
+    fun build() {
+        if (width == 0 || height == 0) return
+        removeAllViews(); faces.clear(); caps.clear()
+        fingers.controls = controls(width / dp, height / dp, Settings.touchSize / 100f, Settings.touchPlaces)
+        alpha = Settings.touchOpacity / 100f
+        for (c in fingers.controls) {
+            faces[c.id] = Face(context, c, dp).also { it.frame = arranging; put(it, c, c.wide) }
+            if (c.kind == Kind.STICK) caps[c.id] = Cap(context, c, dp).also { put(it, c, 0f) }
+        }
+    }
+
+    private fun put(v: View, c: Control, wide: Float) {
+        // Room for the shadow around it.
+        val halfW = ((c.r * 1.25f + wide) * dp).toInt(); val halfH = (c.r * 1.25f * dp).toInt()
+        addView(v, LayoutParams(halfW * 2, halfH * 2).apply { leftMargin = (c.x * dp).toInt() - halfW; topMargin = (c.y * dp).toInt() - halfH })
+    }
+
+    private fun show() {
+        val down = fingers.down
+        for ((id, f) in faces) f.press(id in down, if (f.control.kind == Kind.CROSS) fingers.state.cross else 0)
+        for ((id, cap) in caps) {
+            val c = cap.control
+            val (mx, my) = fingers.middle(id) ?: (c.x to c.y)
+            val dx = (mx - c.x) * dp; val dy = (my - c.y) * dp
+            faces[id]?.let { it.translationX = dx; it.translationY = dy }
+            val reach = c.r * 0.42f * dp
+            cap.translationX = dx + fingers.state.axes[c.bit * 2] * reach
+            cap.translationY = dy + fingers.state.axes[c.bit * 2 + 1] * reach
+        }
+    }
+
+    fun release() { fingers.release(); if (strangers.isNotEmpty()) { strangers.clear(); free.cancel() } }
+
+    override fun onInterceptTouchEvent(e: MotionEvent) = true
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (arranging) { arrange(e); return true }
+        val i = e.actionIndex
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                val id = e.getPointerId(i)
+                // What is no control goes to the game as a mouse.
+                if (!fingers.down(id, e.getX(i) / dp, e.getY(i) / dp)) {
+                    strangers += id
+                    if (strangers.size == 1) free.down(e.getX(i), e.getY(i), e.eventTime, touchpad()) else if (strangers.size == 2) free.second(middle(e))
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (n in 0 until e.pointerCount) if (e.getPointerId(n) !in strangers) fingers.move(e.getPointerId(n), e.getX(n) / dp, e.getY(n) / dp)
+                strangers.firstOrNull()?.let { e.findPointerIndex(it) }?.takeIf { it >= 0 }?.let { free.move(e.getX(it), e.getY(it), middle(e)) }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val id = e.getPointerId(i)
+                if (id in strangers) { strangers -= id; if (strangers.isEmpty()) free.up(e.eventTime) } else fingers.up(id)
+            }
+            MotionEvent.ACTION_CANCEL -> release()
+        }
+        return true
+    }
+
+    private fun middle(e: MotionEvent) = strangers.mapNotNull { id -> e.findPointerIndex(id).takeIf { it >= 0 }?.let { e.getY(it) } }.average().toFloat()
+
+    private fun arrange(e: MotionEvent) {
+        val x = e.x / dp; val y = e.y / dp
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { dragged = fingers.controls.minByOrNull { it.away(x, y) }?.takeIf { it.away(x, y) < 1.4f }; dragged?.let { grabX = x; grabY = y } }
+            MotionEvent.ACTION_MOVE -> dragged?.let { c -> for (v in listOfNotNull(faces[c.id], caps[c.id])) { v.translationX = (x - grabX) * dp; v.translationY = (y - grabY) * dp } }
+            MotionEvent.ACTION_UP -> {
+                val c = dragged ?: return
+                dragged = null
+                if (hypot(x - grabX, y - grabY) < 4f) { if (c.kind == Kind.MENU) menu(); build(); return }
+                val before = Settings.touchPlaces[c.id] ?: (0f to 0f)
+                Settings.touchPlaces = Settings.touchPlaces + (c.id to (before.first + x - grabX to before.second + y - grabY))
+                build()
+            }
+        }
+    }
+
+    // ---- looks
+
+    private open class Piece(context: Context, val control: Control, val dp: Float) : View(context) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        val r = control.r * dp
+        val box = RectF()
+
+        fun round(c: Canvas, cx: Float, cy: Float, halfW: Float, halfH: Float, p: Paint) { box.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH); c.drawRoundRect(box, halfH, halfH, p) }
+        fun fade(top: Float, bottom: Float, a: Int, b: Int) { fill.shader = LinearGradient(0f, top, 0f, bottom, a, b, Shader.TileMode.CLAMP) }
+        fun glow(x: Float, y: Float, radius: Float, vararg colours: Int) { fill.shader = RadialGradient(x, y, radius, colours, null, Shader.TileMode.CLAMP) }
+
+        /** The soft shadow a raised part throws on the case. */
+        fun shadow(c: Canvas, cx: Float, cy: Float, halfW: Float, halfH: Float) {
+            fill.shader = null
+            for (i in 5 downTo 1) { fill.color = Color.argb(20, 0, 0, 0); round(c, cx, cy + r * 0.07f, halfW + i * r * 0.035f, halfH + i * r * 0.035f, fill) }
+        }
+    }
+
+    /** A button, trigger, cross, menu key, or the dish of a stick. */
+    private class Face(context: Context, control: Control, dp: Float) : Piece(context, control, dp) {
+        private var on = false
+        private var cross = 0
+        var frame = false; set(v) { field = v; invalidate() }
+
+        fun press(now: Boolean, directions: Int) { if (now != on || directions != cross) { on = now; cross = directions; invalidate() } }
+
+        private val colour = when (control.id) { "A" -> 0xFF6BD36B; "B" -> 0xFFFF6464; "X" -> 0xFF5AA9FF; "Y" -> 0xFFFFD04D; else -> 0xFFE6ECF5 }.toInt()
+        private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
+
+        override fun onDraw(c: Canvas) {
+            val cx = width / 2f; val cy = height / 2f
+            when (control.kind) {
+                Kind.STICK -> dish(c, cx, cy)
+                Kind.CROSS -> cross(c, cx, cy)
+                else -> key(c, cx, cy, control.wide * dp)
+            }
+            if (frame) { line.color = 0xFF22D3EE.toInt(); line.strokeWidth = 1.5f * dp; round(c, cx, cy, r * 1.15f + control.wide * dp, r * 1.15f, line) }
+        }
+
+        private fun key(c: Canvas, cx: Float, cy: Float, wide: Float) {
+            val halfW = r + wide
+            // The hole in the case.
+            fade(cy - r, cy + r, 0xFF05070B.toInt(), 0xFF2B3240.toInt()); round(c, cx, cy, halfW, r, fill)
+            val sink = if (on) r * 0.05f else 0f
+            val edge = if (on) 0.86f else 0.91f
+            if (!on) shadow(c, cx, cy, halfW - r * 0.09f, r * 0.91f)
+            // The cap: its side, then its slightly domed top.
+            fade(cy - r, cy + r, if (on) 0xFF1A1F2A.toInt() else 0xFF5B6577.toInt(), 0xFF10141C.toInt()); round(c, cx, cy + sink, halfW - r * (1 - edge), r * edge, fill)
+            fade(cy - r, cy + r, if (on) 0xFF1C222E.toInt() else 0xFF3A4251.toInt(), if (on) 0xFF2A3140.toInt() else 0xFF1B202B.toInt()); round(c, cx, cy + sink, halfW - r * (1 - edge + 0.07f), r * (edge - 0.07f), fill)
+            if (!on) { fade(cy - r * 0.8f, cy - r * 0.05f, 0x3DFFFFFF, 0x00FFFFFF); round(c, cx, cy - r * 0.3f, halfW - r * 0.32f, r * 0.42f, fill) }
+            else { line.color = colour; line.alpha = 200; line.strokeWidth = r * 0.06f; round(c, cx, cy + sink, halfW - r * 0.17f, r * 0.83f, line) }
+            mark(c, cx, cy + sink)
+        }
+
+        private fun mark(c: Canvas, cx: Float, cy: Float) {
+            line.color = colour; line.alpha = 255; line.strokeCap = Paint.Cap.ROUND
+            when (control.id) {
+                "START", "menu" -> { line.strokeWidth = r * 0.13f; for (i in -1..1) c.drawLine(cx - r * 0.38f, cy + i * r * 0.3f, cx + r * 0.38f, cy + i * r * 0.3f, line); if (control.id == "menu") dot(c, cx, cy) }
+                "SELECT" -> { line.strokeWidth = r * 0.12f; val q = r * 0.3f; c.drawRect(cx - q * 1.3f, cy - q * 1.1f, cx + q * 0.6f, cy + q * 0.6f, line); c.drawRect(cx - q * 0.5f, cy - q * 0.4f, cx + q * 1.3f, cy + q * 1.2f, line) }
+                else -> {
+                    text.textSize = r * if (control.id.length > 1) 0.72f else 1.0f
+                    // Printed: a dark edge below, then the letter.
+                    val base = cy - (text.ascent() + text.descent()) / 2
+                    text.color = 0x99000000.toInt(); c.drawText(control.id, cx, base + r * 0.05f, text)
+                    text.color = colour; c.drawText(control.id, cx, base, text)
+                }
+            }
+        }
+
+        private fun dot(c: Canvas, cx: Float, cy: Float) { line.color = 0xFF22D3EE.toInt(); line.strokeWidth = r * 0.07f; c.drawCircle(cx, cy, r * 0.68f, line) }
+
+        private fun dish(c: Canvas, cx: Float, cy: Float) {
+            fade(cy - r, cy + r, 0xFF0A0D13.toInt(), 0xFF39414F.toInt()); c.drawCircle(cx, cy, r, fill)
+            glow(cx, cy - r * 0.1f, r * 0.95f, 0xFF242A36.toInt(), 0xFF151A23.toInt(), 0xFF07090E.toInt()); c.drawCircle(cx, cy, r * 0.94f, fill)
+        }
+
+        private val arm = Path()
+        private val head = Path()
+
+        private fun cross(c: Canvas, cx: Float, cy: Float) {
+            glow(cx, cy, r, 0xFF232935.toInt(), 0xFF151A23.toInt(), 0xFF0A0D13.toInt()); c.drawCircle(cx, cy, r, fill)
+            val long = r * 0.86f; val half = r * 0.29f; val round = r * 0.1f
+            arm.reset()
+            box.set(cx - half, cy - long, cx + half, cy + long); arm.addRoundRect(box, round, round, Path.Direction.CW)
+            head.reset(); box.set(cx - long, cy - half, cx + long, cy + half); head.addRoundRect(box, round, round, Path.Direction.CW)
+            arm.op(head, Path.Op.UNION)
+            c.save(); c.translate(0f, r * 0.06f); fill.shader = null; fill.color = 0xAA000000.toInt(); c.drawPath(arm, fill); c.restore()
+            // It tips towards the pressed side.
+            val dx = (if (cross and 2 != 0) 1 else 0) - (if (cross and 8 != 0) 1 else 0); val dy = (if (cross and 4 != 0) 1 else 0) - (if (cross and 1 != 0) 1 else 0)
+            c.save(); c.translate(dx * r * 0.03f, dy * r * 0.03f)
+            fill.shader = LinearGradient(cx - dx * long, cy - (if (dx == 0 && dy == 0) long else dy * long), cx + dx * long, cy + (if (dx == 0 && dy == 0) long else dy * long), if (cross == 0) 0xFF434C5C.toInt() else 0xFF4A5466.toInt(), 0xFF171C26.toInt(), Shader.TileMode.CLAMP)
+            c.drawPath(arm, fill)
+            line.color = 0x40FFFFFF; line.strokeWidth = r * 0.025f; c.drawPath(arm, line)
+            glow(cx, cy, r * 0.24f, 0xFF141923.toInt(), 0xFF2A313E.toInt()); c.drawCircle(cx, cy, r * 0.2f, fill)
+            for ((bit, angle) in listOf(1 to 0f, 2 to 90f, 4 to 180f, 8 to 270f)) {
+                c.save(); c.rotate(angle, cx, cy)
+                head.reset(); head.moveTo(cx, cy - r * 0.74f); head.lineTo(cx + r * 0.13f, cy - r * 0.55f); head.lineTo(cx - r * 0.13f, cy - r * 0.55f); head.close()
+                fill.shader = null; fill.color = if (cross and bit != 0) 0xFF22D3EE.toInt() else 0x8CE6ECF5.toInt(); c.drawPath(head, fill)
+                c.restore()
+            }
+            c.restore()
+        }
+    }
+
+    /** The part of a stick the thumb lies on. */
+    private class Cap(context: Context, control: Control, dp: Float) : Piece(context, control, dp) {
+        override fun onDraw(c: Canvas) {
+            val cx = width / 2f; val cy = height / 2f; val a = r * 0.62f
+            glow(cx, cy + r * 0.12f, a * 1.3f, 0xB0000000.toInt(), 0x70000000, 0x00000000); c.drawCircle(cx, cy + r * 0.12f, a * 1.3f, fill)
+            fade(cy - a, cy + a, 0xFF5A6476.toInt(), 0xFF12161F.toInt()); c.drawCircle(cx, cy, a, fill)
+            // Grooves for grip around the rim.
+            line.color = 0x66000000; line.strokeWidth = r * 0.02f
+            for (i in 0 until 40) { c.save(); c.rotate(i * 9f, cx, cy); c.drawLine(cx, cy - a * 0.98f, cx, cy - a * 0.84f, line); c.restore() }
+            // The hollow top.
+            fade(cy - a * 0.8f, cy + a * 0.8f, 0xFF151A23.toInt(), 0xFF3C4555.toInt()); c.drawCircle(cx, cy, a * 0.8f, fill)
+            glow(cx, cy + a * 0.18f, a * 0.86f, 0xFF333B4A.toInt(), 0xFF262C38.toInt(), 0xFF1B202A.toInt()); c.drawCircle(cx, cy, a * 0.75f, fill)
+        }
+    }
+}
