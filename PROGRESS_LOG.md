@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 9:40 AM EST — x86-64 Wine: starts, not usable yet (feat/stores, test place only)
+- Done: winedirect.yml input `kind=x86_64` builds our display part for x86-64 Wine (run 51603819168, green). App 7ca782c0 (D3D10/D3D7 labels) INSTALLED 9:26 AM, WipeCheck SAFE.
+- Test place /data/local/tmp/dg: `w` = DroidDeck-Proton 11.0-19.1 x86_64 (v21), `pfx64`, `x64run.sh SECONDS PROGRAM...` with BX=box64-N (1 = 0.4.2, 2 = 0.4.5-415416f2b, 3 = 0.3.8, 4 = Bannerlator's 0.4.5-gst, 5 = nightly d5b6f5b64) and XE="extra variables"; `svc.sh` switches off the services Bannerlator's "Essential" does. Copies in /root/scratch/dg.
+- system32 and syswow64 must exist before `wineboot -i`; Windows is then set up in about 65 s.
+- Problem 1 (all 0.4.x, any preset, also without the dynarec): the driver service process (winedevice, MountMgr) stays with SIGUSR1 blocked, so the server's wake-up for a pipe read never arrives; each service times out after 10 s and explorer comes very late. strace shows a mask restored from an old value (looks like a siglongjmp inside Box64), not from Wine's own calls.
+- Problem 2 (0.3.8, no problem 1): explorer loads winedirect.drv and our Vulkan part, then hangs in vkCreateInstance on a mutex.
+- Then still needed: x86-64 winegstreamer/FFmpeg, controller DLLs (x86-64), OpenGL, the app side (Kind.X86 is known; only the Box64 tab shows).
+
 ## 2026-12-24 9:27 AM EST — Translators, DXVK sub-menu, GPU %, clean removal (feat/stores, installed, not on main)
 - Why: user: "fex and box presets", then "split with 2 tabs, fexcore and box64 ... box64ec and cross86 ... depending on which type of wine"; "simple settings for dxvk per game and all ... without bloating the menus"; GPU % "—" on some 8 Elite phones; "when games are removed, they clean up their folders right?".
 - Built: 5581f0fa (translators + presets as in Bannerlator, removal, GPU readers), 76700435 (DirectX 8-11 sheet, D7VK 2.5 / cnc-ddraw 7.1 / dd7to9), next commit = D3D10 only when DirectX 10 made the device (looks at the caller's stack), D7VK shown as D3D7. CI 51602505868 green, INSTALLED 9:18 AM (sha 07b8a73a, WipeCheck SAFE).
