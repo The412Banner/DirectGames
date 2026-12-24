@@ -1,10 +1,12 @@
 MODULE    = winedirect.drv
 UNIXLIB   = winedirect.so
-UNIX_LIBS = -lwin32u $(PTHREAD_LIBS)
+UNIX_LIBS = -lwin32u $(PTHREAD_LIBS) -lm
 IMPORTS   = user32 win32u
 
 SOURCES = \
+	clipboard.c \
 	dllmain.c \
+	edid.c \
 	link.c \
 	main.c \
 	opengl.c \

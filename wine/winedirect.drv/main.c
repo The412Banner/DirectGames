@@ -25,10 +25,12 @@
 #include "config.h"
 
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
 #include "winedirect.h"
+#include "edid.h"
 #include "unixlib.h"
 #include "wine/vulkan.h"
 #include "wine/vulkan_driver.h"
@@ -60,6 +62,8 @@ static UINT direct_UpdateDisplayDevices( const struct gdi_device_manager *manage
     UINT width = welcome.v[0], height = welcome.v[1], hz = (welcome.v[2] + 500) / 1000, count = 0, i;
     DEVMODEW modes[2 * ARRAY_SIZE(sizes) + 2], current;
     struct gdi_monitor monitor = {0};
+    struct direct_edid_hdr hdr = { welcome.v[3], welcome.v[4], welcome.v[5] / 10000.0 };
+    unsigned char edid[DIRECT_EDID_SIZE];
     struct pci_id pci = {0};
     BOOL listed = FALSE;
 
@@ -68,6 +72,13 @@ static UINT direct_UpdateDisplayDevices( const struct gdi_device_manager *manage
                          NtUserGetSystemDpiForProcess( NULL ), param );
     SetRect( &monitor.rc_monitor, 0, 0, width, height );
     monitor.rc_work = monitor.rc_monitor;
+    if (hdr.max_nits > 0)
+    {
+        /* Games ask how bright the display gets, and whether HDR is on in Windows. */
+        monitor.edid_len = direct_edid_build( edid, &hdr, width, height, welcome.v[2] );
+        monitor.edid = edid;
+        monitor.hdr_enabled = TRUE;
+    }
     manager->add_monitor( &monitor, param );
 
     for (i = 0; i < ARRAY_SIZE(sizes); i++)
@@ -146,6 +157,9 @@ static const struct user_driver_funcs funcs =
     .pSetCursor = direct_SetCursor,
     .pSetCursorPos = direct_SetCursorPos,
     .pClipCursor = direct_ClipCursor,
+    .pSetIMECompositionRect = direct_SetIMECompositionRect,
+    .pSetIMEInputActive = direct_SetIMEInputActive,
+    .pClipboardWindowProc = direct_ClipboardWindowProc,
     .pUpdateDisplayDevices = direct_UpdateDisplayDevices,
     .pDestroyWindow = direct_DestroyWindow,
     .pSetDesktopWindow = direct_SetDesktopWindow,
@@ -189,8 +203,9 @@ static NTSTATUS unix_listen( void *args )
 {
     HDESK current = 0;
     struct dg_message msg;
+    int fd;
 
-    while (link_receive( &msg ))
+    while (link_receive( &msg, &fd ))
     {
         /* A new thread starts on the hidden desktop, and Wine gives input to that one until told
          * otherwise. */
@@ -206,8 +221,11 @@ static NTSTATUS unix_listen( void *args )
         case DG_KEY: key_input( &msg ); break;
         case DG_TEXT: text_input( &msg ); break;
         case DG_CLOSE: NtUserPostMessage( NtUserGetForegroundWindow(), WM_SYSCOMMAND, SC_CLOSE, 0 ); break;
+        case DG_OFFER: clipboard_offer(); break;
+        case DG_PASTE: clipboard_text( fd, msg.v[0] ); break;
         default: WARN( "unknown message %u\n", msg.kind ); break;
         }
+        if (fd != -1) close( fd );
     }
     return STATUS_CONNECTION_DISCONNECTED;
 }

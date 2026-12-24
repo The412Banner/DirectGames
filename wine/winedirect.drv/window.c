@@ -136,8 +136,10 @@ void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
     }
     if (is_top_level( hwnd ))
     {
+        DWORD style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
         struct dg_message msg = { DG_WINDOW, { HandleToLong( hwnd ), r->left, r->top, r->right - r->left,
-                                               r->bottom - r->top, is_shown( hwnd ) } };
+                                               r->bottom - r->top, is_shown( hwnd ),
+                                               (style & WS_THICKFRAME) && !(style & (WS_MAXIMIZE | WS_MINIMIZE)) } };
         link_send( &msg, -1 );
         if (!(flags & SWP_NOZORDER) || (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))) send_order();
     }

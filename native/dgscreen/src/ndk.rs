@@ -12,6 +12,16 @@ pub struct Rect { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
 #[derive(Clone, Copy, Default)]
 struct BufferDesc { width: u32, height: u32, layers: u32, format: u32, usage: u64, stride: u32, rfu0: u32, rfu1: u64 }
 
+/// Corners of the colours and brightness of the screen a picture was made on.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Mastering { red: [f32; 2], green: [f32; 2], blue: [f32; 2], white: [f32; 2], max: f32, min: f32 }
+
+/// The brightest point and the brightest average, in nits.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Brightness { point: f32, average: f32 }
+
 type OnTransaction = unsafe extern "C" fn(*mut c_void, *mut c_void);
 
 extern "C" {
@@ -29,6 +39,9 @@ extern "C" {
     fn ASurfaceTransaction_setBufferTransparency(t: *mut c_void, sc: *mut c_void, mode: i8);
     fn ASurfaceTransaction_setGeometry(t: *mut c_void, sc: *mut c_void, from: *const Rect, to: *const Rect, transform: i32);
     fn ASurfaceTransaction_setDesiredPresentTime(t: *mut c_void, when: i64);
+    fn ASurfaceTransaction_setBufferDataSpace(t: *mut c_void, sc: *mut c_void, space: i32);
+    fn ASurfaceTransaction_setHdrMetadata_smpte2086(t: *mut c_void, sc: *mut c_void, m: *const Mastering);
+    fn ASurfaceTransaction_setHdrMetadata_cta861_3(t: *mut c_void, sc: *mut c_void, m: *const Brightness);
     fn ASurfaceTransaction_setOnComplete(t: *mut c_void, context: *mut c_void, f: OnTransaction);
     fn ASurfaceTransactionStats_getPresentFenceFd(stats: *mut c_void) -> i32;
     fn ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats: *mut c_void, sc: *mut c_void) -> i32;
@@ -288,6 +301,24 @@ impl Change {
     }
     /// Not before this time of the monotonic clock, in nanoseconds.
     pub fn when(&mut self, ns: u64) { unsafe { ASurfaceTransaction_setDesiredPresentTime(self.0, ns as i64) } }
+    /// HDR10 (the wide colours of BT.2020 with real brightness), or ordinary colours. [hdr] is what
+    /// the game says about its picture, as in dglink's HDR message.
+    pub fn colours(&mut self, l: &Layer, on: bool, hdr: Option<&[i32; 12]>) {
+        const UNKNOWN: i32 = 0;
+        const BT2020_PQ: i32 = 163_971_072;
+        let hdr = hdr.filter(|_| on);
+        let c = |v: i32| v as f32 / 50_000.0;
+        let m = hdr.filter(|v| v[0] > 0 && v[8] > 0).map(|v| Mastering {
+            red: [c(v[0]), c(v[1])], green: [c(v[2]), c(v[3])], blue: [c(v[4]), c(v[5])], white: [c(v[6]), c(v[7])], max: v[8] as f32, min: v[9] as f32 / 10_000.0,
+        });
+        let b = hdr.filter(|v| v[10] > 0).map(|v| Brightness { point: v[10] as f32, average: v[11] as f32 });
+        let (m, b) = (m.as_ref().map_or(std::ptr::null(), |m| m as *const _), b.as_ref().map_or(std::ptr::null(), |b| b as *const _));
+        unsafe {
+            ASurfaceTransaction_setBufferDataSpace(self.0, l.0, if on { BT2020_PQ } else { UNKNOWN });
+            ASurfaceTransaction_setHdrMetadata_smpte2086(self.0, l.0, m);
+            ASurfaceTransaction_setHdrMetadata_cta861_3(self.0, l.0, b);
+        }
+    }
     pub fn rate(&mut self, l: &Layer, hz: f32) {
         if let Some(f) = newer_functions().frame_rate { unsafe { f(self.0, l.0, hz, 0) } }
     }

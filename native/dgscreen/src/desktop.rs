@@ -8,6 +8,8 @@ pub struct Area { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
 impl Area {
     pub fn from(v: &[i32]) -> Self { Area { x: v[0], y: v[1], w: v[2].max(0), h: v[3].max(0) } }
+    /// The point inside that is nearest to `x`, `y`.
+    pub fn nearest(self, x: i32, y: i32) -> (i32, i32) { (x.clamp(self.x, self.x + self.w.max(1) - 1), y.clamp(self.y, self.y + self.h.max(1) - 1)) }
     fn cut(self, w: i32, h: i32) -> Option<Area> {
         let (x, y) = (self.x.max(0), self.y.max(0));
         let (r, b) = (self.x.saturating_add(self.w).min(w), self.y.saturating_add(self.h).min(h));
@@ -46,10 +48,10 @@ impl Drop for Pixels {
     fn drop(&mut self) { unsafe { libc::munmap(self.map as *mut _, self.w as usize * self.h as usize * 4) }; }
 }
 
-pub struct WindowInfo { pub area: Area, pub visible: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
+pub struct WindowInfo { pub area: Area, pub visible: bool, /** Its edges can be pulled. */ pub pulls: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
 
 impl Default for WindowInfo {
-    fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pixels: None, alpha: 255, blend: false } }
+    fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pulls: false, pixels: None, alpha: 255, blend: false } }
 }
 
 /// A game's place inside a window.
@@ -77,7 +79,33 @@ fn scale(p: u32, a: u32) -> u32 {
     high | low
 }
 
+/// How far beside a window its edge can still be taken, and how thick the edge itself is.
+const REACH: i32 = 16;
+const EDGE: i32 = 4;
+
 impl Desktop {
+    /// The point on a window's edge that is meant by a press at `x`, `y` just beside it: Windows'
+    /// edges are far too thin for a finger. None: the press is meant as it is.
+    pub fn grip(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        for id in &self.order {
+            let Some(w) = self.windows.get(id).filter(|w| w.visible) else { continue };
+            let a = w.area;
+            let (r, b) = (a.x + a.w, a.y + a.h);
+            let inside = x >= a.x && x < r && y >= a.y && y < b;
+            if !w.pulls || a.w < 3 * REACH || a.h < 3 * REACH { if inside { return None } else { continue } }
+            if x < a.x - REACH || x >= r + REACH || y < a.y - REACH || y >= b + REACH { continue; }
+            if x >= a.x + EDGE && x < r - EDGE && y >= a.y + EDGE && y < b - EDGE { return None; }
+            // Near a corner both edges are meant.
+            let to = |v: i32, from: i32, end: i32, off: bool| {
+                let near = if off { REACH } else { EDGE };
+                if v < from + near { from + 1 } else if v >= end - near { end - 2 } else { v }
+            };
+            let (off_x, off_y) = (x < a.x || x >= r, y < a.y || y >= b);
+            return Some((to(x, a.x, r, off_y), to(y, a.y, b, off_x)));
+        }
+        None
+    }
+
     /// Draws all windows. Returns false when nothing but holes came out, so no layer is needed.
     pub fn draw(&self, out: &mut [u32], stride: usize, live: impl Fn(i32) -> bool) -> bool {
         for row in out.chunks_mut(stride).take(self.h as usize) { row[..self.w as usize].fill(0); }
@@ -191,6 +219,25 @@ mod tests {
         let mut out = vec![0; 40];
         assert!(d.draw(&mut out, 10, |_| true));
         assert_eq!((out[3], out[4]), (0xff33_2211, 0));
+    }
+
+    #[test]
+    fn an_edge_can_be_taken_beside_the_window() {
+        let mut d = Desktop { w: 1280, h: 720, order: vec![2, 1], ..Default::default() };
+        let w = |x, y, w, h, pulls| WindowInfo { area: Area { x, y, w, h }, visible: true, pulls, ..Default::default() };
+        d.windows.insert(1, w(100, 100, 400, 300, true));
+        assert_eq!(d.grip(510, 250), Some((498, 250)), "right edge");
+        assert_eq!(d.grip(92, 250), Some((101, 250)), "left edge");
+        assert_eq!(d.grip(300, 410), Some((300, 398)), "lower edge");
+        assert_eq!(d.grip(510, 408), Some((498, 398)), "corner");
+        assert_eq!(d.grip(510, 390), Some((498, 398)), "beside the corner");
+        assert_eq!(d.grip(499, 250), Some((498, 250)), "on the edge itself");
+        assert_eq!(d.grip(490, 250), None, "a scroll bar inside stays reachable");
+        assert_eq!(d.grip(530, 250), None);
+        d.windows.insert(2, w(505, 200, 300, 200, false));
+        assert_eq!(d.grip(510, 250), None, "a window above has the press");
+        d.windows.get_mut(&1).unwrap().pulls = false;
+        assert_eq!(d.grip(92, 250), None);
     }
 
     #[test]

@@ -2,12 +2,14 @@
 //! passes everything on to it, and answers the window part itself: a game's screen buffers are
 //! Android display buffers that go to the app over one socket.
 
+mod api;
 mod instance;
 mod memory;
 mod shaders;
 mod surface;
 mod swapchain;
 mod textures;
+mod timing;
 
 use ash::vk;
 use std::ffi::{c_char, CStr, CString};
@@ -135,6 +137,8 @@ fn ours(name: &CStr) -> Option<Function> {
         b"vkAcquireNextImageKHR" => swapchain::acquire as vk::PFN_vkAcquireNextImageKHR,
         b"vkAcquireNextImage2KHR" => swapchain::acquire2 as vk::PFN_vkAcquireNextImage2KHR,
         b"vkQueuePresentKHR" => swapchain::present as vk::PFN_vkQueuePresentKHR,
+        b"vkSetHdrMetadataEXT" => swapchain::set_hdr as vk::PFN_vkSetHdrMetadataEXT,
+        b"vkWaitForPresentKHR" => swapchain::wait_for_present as vk::PFN_vkWaitForPresentKHR,
     }
 }
 

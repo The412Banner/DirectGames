@@ -13,6 +13,7 @@ pub const ROLE_FRAMES: i32 = 2;
 pub const ROLE_SHADERS: i32 = 3;
 
 pub mod kind {
+    // What the values of the window messages mean stands in link.h.
     pub const HELLO: u32 = 1;
     pub const WELCOME: u32 = 2;
     pub const WINDOW: u32 = 10;
@@ -27,22 +28,35 @@ pub mod kind {
     pub const MODE: u32 = 19;
     pub const DESKTOP: u32 = 20;
     pub const ALPHA: u32 = 21;
+    pub const TYPING: u32 = 22;
+    pub const CLIPBOARD: u32 = 23;
+    pub const COPIED: u32 = 24;
+    pub const WANTED: u32 = 25;
     pub const MOUSE: u32 = 30;
     pub const KEY: u32 = 31;
     pub const TEXT: u32 = 32;
     pub const CLOSE: u32 = 33;
-    /// width, height, buffer count. The buffers follow, each as a BUFFER packet and then the
+    pub const OFFER: u32 = 34;
+    pub const PASTE: u32 = 35;
+    /// width, height, buffer count, colours (0 = ordinary, 1 = HDR10). The buffers follow, each as a BUFFER packet and then the
     /// handle that Android sends itself.
     pub const SWAPCHAIN: u32 = 40;
     /// buffer number
     pub const BUFFER: u32 = 41;
-    /// buffer number, 1 = every frame must be shown (vsync), 0 = newest frame wins; + ready fence
+    /// buffer number, 1 = every frame must be shown (vsync), 0 = newest frame wins, number of the
+    /// frame when the game wants to know its time (0 = no); + ready fence
     pub const PRESENT: u32 = 42;
     /// buffer number; + fence that ends when the display is done with it
     pub const RELEASED: u32 = 43;
     /// From the app, at any time: vsync (0 = as the game wants, 1 = on, 2 = off), OpenGL's own
     /// frame graph (0/1)
     pub const OPTIONS: u32 = 44;
+    /// To the game: number of a frame, all up to this one are on their way to the display; + fence
+    /// that ends when it appears (none: it has)
+    pub const SHOWN: u32 = 45;
+    /// What an HDR game says about its picture: red x y, green x y, blue x y, white x y (in 1/50000),
+    /// brightest nits, darkest 1/10000 nits, brightest point, brightest average
+    pub const HDR: u32 = 46;
     /// shaders being built now, shaders finished so far
     pub const SHADERS: u32 = 50;
 }

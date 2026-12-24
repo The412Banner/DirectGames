@@ -339,6 +339,7 @@ pub unsafe extern "system" fn features(gpu: vk::PhysicalDevice, out: *mut vk::Ph
     let Some(i) = instance::latest() else { return };
     (i.raw.fp_v1_1().get_physical_device_features2)(gpu, out);
     if textures::needed(&i, gpu) { (*out).features.texture_compression_bc = vk::TRUE; }
+    crate::timing::tell_features((*out).p_next);
     if !instance::places(&i, gpu) { return; }
     if let Some(f) = find_mut::<vk::PhysicalDeviceMapMemoryPlacedFeaturesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT) {
         (f.memory_map_placed, f.memory_map_range_placed, f.memory_unmap_reserve) = (vk::TRUE, vk::FALSE, vk::TRUE);
