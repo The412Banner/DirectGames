@@ -385,14 +385,45 @@ class CoreTest {
         assertNull(Pace.suggest(12f, odin))
     }
 
-    @Test fun `a frame limit does not make a game look slow`() {
-        var r = 0f
-        repeat(300) { r = Pace.reached(r, 127f, 0) }
-        repeat(300) { r = Pace.reached(r, 30f, 30) }
-        assertEquals("60 ×2 → 120", Pace.suggest(r, listOf(120f, 60f))?.full)
+    @Test fun `limits, films and slow scenes do not make a game look slow`() {
+        val odin = listOf(120f, 60f)
+        val r = Pace.Reach()
+        var now = 1L
+        fun play(seconds: Int, fps: Float, limit: Int) = repeat(seconds * 10) { r.add(now, fps, limit); now += 100 }
+        play(5, 50f, 0)
+        assertEquals("40 ×3 → 120", Pace.suggest(r.best, odin)?.full)
+        play(30, 127f, 0)
+        play(600, 30f, 30)
+        assertEquals("60 ×2 → 120", Pace.suggest(r.best, odin)?.full)
+        play(60, 30f, 60)
+        assertEquals("60 ×2 → 120", Pace.suggest(r.best, odin)?.full)
         // Really too slow for its limit.
-        repeat(300) { r = Pace.reached(r, 45f, 60) }
-        assertEquals("40 ×3 → 120", Pace.suggest(r, listOf(120f, 60f))?.full)
+        play(180, 45f, 60)
+        assertEquals("40 ×3 → 120", Pace.suggest(r.best, odin)?.full)
+    }
+
+    @Test fun `the frame limit from before comes back after frame generation`() {
+        val g = GameEntry("a", "A", "/a.exe", limit = 90)
+        val on = g.with(Look(made = Look.WFG)).copy(limit = 30)
+        assertEquals(30, on.with(Look(made = Look.LSFG, times = 4)).limit)
+        assertEquals(g, on.with(Look()))
+        assertEquals(null, GameEntry("a", "A", "/a.exe").with(Look(made = 1)).copy(limit = 30).with(Look()).limit)
+    }
+
+    @Test fun `a list rests with a whole line at the top`() {
+        val P = com.directgames.ui.ListPlace
+        val tops = (0..8).map { it * 54 }
+        val height = 9 * 54 - 6
+        assertEquals(0, P.end(tops, height, 500))
+        assertEquals(4 * 54, P.end(tops, height, 300))
+        assertEquals(54, P.after(tops, 10))
+        assertEquals(0, P.after(tops, 2))
+        // A line near the bottom drops 165 down: it moves up, line first.
+        assertEquals(3 * 54, P.show(tops, 0, 4 * 54, 4 * 54 + 213, 300))
+        // Too tall to fit: its own line stays at the top.
+        assertEquals(4 * 54, P.show(tops, 0, 4 * 54, 4 * 54 + 400, 300))
+        assertEquals(54, P.show(tops, 3 * 54, 54, 54 + 48, 300))
+        assertEquals(0, P.show(tops, 0, 54, 54 + 213, 300))
     }
 
     @Test fun `picture choices are kept`() {

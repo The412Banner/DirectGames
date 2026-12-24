@@ -19,7 +19,6 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +27,7 @@ import androidx.compose.ui.platform.ComposeView
 import com.directgames.core.*
 import com.directgames.ui.GameOverlay
 import com.directgames.ui.LineMemory
+import com.directgames.ui.ListPlace
 import com.directgames.ui.Picks
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
@@ -47,7 +47,7 @@ class GameActivity : ComponentActivity() {
     /** The menu opens again as it was left. */
     val picks = Picks()
     val lines = List(5) { t -> LineMemory(Settings.menuLine(t)) }
-    val scrolls = List(5) { ScrollState(0) }
+    val places = List(5) { ListPlace() }
     var problem by mutableStateOf<String?>(null); private set
     var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
@@ -177,7 +177,7 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
-            if (s.fps > 0) reached = Pace.reached(reached, s.fps, allowed)
+            if (s.fps > 0) reach.add(System.currentTimeMillis(), s.fps, allowed)
             if (openGl != s.openGl) { openGl = s.openGl; engine = null }
             if (loading && !ending) bar?.let { l ->
                 val now = System.currentTimeMillis()
@@ -235,7 +235,7 @@ class GameActivity : ComponentActivity() {
     /** The suggestion, taken as a whole. */
     fun take(s: Pace.Step) {
         limit = s.fps
-        keep { it.copy(limit = s.fps, look = it.look.copy(times = s.times)) }
+        keep { it.with(it.look.copy(times = s.times)).copy(limit = s.fps) }
         pace()
         game?.let(::applyLook)
     }
@@ -243,8 +243,8 @@ class GameActivity : ComponentActivity() {
     private var modes = emptyList<Display.Mode>()
     val rates get() = modes.map { it.refreshRate }.ifEmpty { listOf(60f) }
 
-    /** Frames the game reaches, seen over a while; for the suggestion. */
-    var reached by mutableStateOf(0f); private set
+    /** What the game can do, for the suggestion. */
+    val reach = Pace.Reach()
 
     /** The frame limit, the pictures made in between and the refresh rate, made to fit each other. */
     private fun pace() {
@@ -274,7 +274,7 @@ class GameActivity : ComponentActivity() {
     fun vsync(v: Int) { keep { it.copy(vsync = v) }; game?.let { Screen.options(it.vsync, it.graph) } }
     fun graph(on: Boolean) { keep { it.copy(graph = on) }; game?.let { Screen.options(it.vsync, it.graph) } }
     /** Upscaling, effects and frame generation, changed at once. */
-    fun look(l: Look) { keep { it.copy(look = l) }; pace(); game?.let(::applyLook) }
+    fun look(l: Look) { keep { it.with(l) }; limit = game?.limit ?: Settings.limit; pace(); game?.let(::applyLook) }
 
     private fun applyLook(g: GameEntry) = writer.execute {
         val shaders = if (g.look.made == Look.LSFG) runCatching { Lossless.ready() }.getOrNull() else null

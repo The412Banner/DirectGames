@@ -205,6 +205,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val start = remember { FocusRequester() }
         val picks = remember(tab) { Picks() }
+        val place = remember(tab, title) { ListPlace() }
         FocusFirst(start, title to tab)
         Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
             Column(
@@ -223,7 +224,10 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
                 if (tabs.isNotEmpty()) TabRow(tabs, tab, onPick = onTab)
-                CompositionLocalProvider(LocalPicks provides picks) { Column(Modifier.weight(1f, fill = false).focusRequester(start).focusGroup().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
+                CompositionLocalProvider(LocalPicks provides picks) { 
+                    val list = Modifier.weight(1f, fill = false).focusRequester(start).focusGroup()
+                    if (scroll) Lines(place, list, content) else Column(list, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                }
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }
         }

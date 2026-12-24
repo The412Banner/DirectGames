@@ -19,12 +19,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,15 +68,16 @@ fun <T> PickSome(title: String, options: List<Option<T>>, on: Set<T>, onSwitch: 
     DropDown(title, when (names.size) { 0 -> "Off"; 1 -> names[0]; options.size -> "All"; else -> "${names.size} on" }, options, { options[it].value in on }, 0) { onSwitch(options[it].value) }
 }
 
+/** Lines of a group stand a little to the right. */
+private val LocalInset = compositionLocalOf { 0.dp }
+
 /** Lines that are seldom needed, folded into one. */
 @Composable
-fun Fold(title: String, value: String, content: @Composable ColumnScope.() -> Unit) {
+fun Fold(title: String, value: String, content: @Composable () -> Unit) {
     val picks = LocalPicks.current
     val open = picks.unfolded[title] == true
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Line(title, value, open = open) { picks.unfolded[title] = !open; picks.open = null }
-        if (open) Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-    }
+    Line(title, value, open = open) { picks.unfolded[title] = !open; picks.open = null }
+    if (open) CompositionLocalProvider(LocalInset provides 14.dp) { content() }
 }
 
 private val ROW = 46.dp
@@ -85,13 +89,34 @@ private fun DropDown(title: String, value: String, options: List<Option<*>>, mar
     val head = remember { FocusRequester() }
     var was by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
+    val place = LocalPlace.current
+    val still = !moving()
+    val whole = remember { BringIntoViewRequester() }
+    var here by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var before by remember { mutableIntStateOf(0) }
+    // The line together with its list, or the line alone, is brought into view as a whole.
+    suspend fun show(from: Int) {
+        withFrameNanos { }
+        val at = here?.takeIf { it.isAttached }
+        val all = place?.content?.takeIf { it.isAttached }
+        if (place == null || at == null || all == null) { whole.bringIntoView(); return }
+        val top = all.localPositionOf(at, Offset.Zero).y.roundToInt()
+        place.to(ListPlace.show(place.tops, from, top, top + at.size.height, place.room), still)
+    }
     LaunchedEffect(open) {
-        // Back to the line itself, unless another list was opened instead.
-        if (was && picks.open == null) runCatching { head.requestFocus() }
+        if (open) {
+            before = place?.scroll?.value ?: 0
+            withFrameNanos { }
+            show(before)
+        } else if (was && picks.open == null) {
+            // Back to the line itself, and the menu to where it stood, unless another list was opened instead.
+            runCatching { head.requestFocus() }
+            show(before)
+        }
         was = open
     }
     Column(
-        Modifier.onPreviewKeyEvent { e ->
+        Modifier.padding(start = LocalInset.current).bringIntoViewRequester(whole).onPlaced { here = it }.onPreviewKeyEvent { e ->
             val back = e.key == Key.ButtonB || e.key == Key.Back || e.key == Key.Escape
             when {
                 back && open && e.type == KeyEventType.KeyDown -> { closing = true; picks.open = null; true }
@@ -112,11 +137,7 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
     val row = with(LocalDensity.current) { ROW.toPx() }
     val scroll = rememberScrollState(((at - 2).coerceAtLeast(0) * row).roundToInt())
     val first = remember { FocusRequester() }
-    val whole = remember { BringIntoViewRequester() }
-    LaunchedEffect(Unit) {
-        runCatching { first.requestFocus() }
-        whole.bringIntoView()
-    }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     // Comes to rest on whole rows, so that it is always the last one that is cut.
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress }.collect { moves ->
@@ -136,7 +157,7 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
     val shape = RoundedCornerShape(14.dp)
     CompositionLocalProvider(LocalBringIntoViewSpec provides follow) {
         Column(
-            Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().bringIntoViewRequester(whole).height(if (options.size <= 3) ROW * options.size else ROW * 3.5f)
+            Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().height(if (options.size <= 3) ROW * options.size else ROW * 3.5f)
                 .clip(shape).background(Color.Black.copy(alpha = 0.28f))
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {

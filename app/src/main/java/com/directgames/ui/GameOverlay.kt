@@ -94,7 +94,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 TabRow(names, tab) { go(it) }
                 key(tab) {
                     CompositionLocalProvider(LocalPicks provides a.picks, LocalLines provides a.lines[tab]) {
-                        Column(Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup().verticalScroll(a.scrolls[tab]), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Lines(a.places[tab], Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup()) {
                             version.let {
                                 when (tab) {
                                     0 -> {
@@ -104,7 +104,9 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     }
                                     1 -> {
                                         LimitPick(a.limit, null, look, game?.hz ?: 0, a.rates) { a.choose(it ?: 0) }
-                                        if (look.making && a.reached > 0f) Pace.suggest(a.reached, a.rates)?.let { s ->
+                                        // Found when something changes, so that no line comes and goes by itself.
+                                        val best = remember(look, a.limit, game?.hz) { if (look.making) Pace.suggest(a.reach.best, a.rates) else null }
+                                        best?.let { s ->
                                             if (s != Pace.step(a.limit, look.times, a.rates)) Line("Suggested", s.full) { a.take(s) }
                                         }
                                         MadeLines(look, a.adding, { picking = true }) { a.look(it) }

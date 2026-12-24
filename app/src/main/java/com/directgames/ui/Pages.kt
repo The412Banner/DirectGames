@@ -255,12 +255,12 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
                     Line("Remove", warn = true) { open = "remove" }
                 }
                 1 -> {
                     LimitPick(game.limit, Settings.limit, game.look, game.hz, rates) { v -> keep { it.copy(limit = v) } }
-                    MadeLines(game.look, adding, { open = "lossless" }) { l -> keep { it.copy(look = l) } }
+                    MadeLines(game.look, adding, { open = "lossless" }) { l -> keep { it.with(l) } }
                     RefreshPick(game.hz, rates) { v -> keep { it.copy(hz = v) } }
                     VsyncPick(game.vsync) { v -> keep { it.copy(vsync = v) } }
                 }

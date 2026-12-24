@@ -43,12 +43,21 @@ data class GameEntry(
     val lookDriver: String? = null,
     /** The display's refresh rate; 0 = the one that fits the frame rate. */
     val hz: Int = 0,
+    /** The frame limit from before frame generation was switched on (-1 = the general one); it comes back afterwards. */
+    val plainLimit: Int? = null,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
     val art get() = File(Paths.covers, "$id-wide.jpg")
     val logo get() = File(Paths.covers, "$id-logo.png")
     val icon get() = File(Paths.covers, "$id.png")
+
+    /** Other choices for the picture. The limits of frame generation end with it. */
+    fun with(l: Look): GameEntry = when {
+        look.made == 0 && l.made != 0 -> copy(look = l, plainLimit = limit ?: -1)
+        look.made != 0 && l.made == 0 && plainLimit != null -> copy(look = l, limit = plainLimit.takeIf { it >= 0 }, plainLimit = null)
+        else -> copy(look = l)
+    }
 
     fun picture(): File? = listOf(cover, icon).firstOrNull { it.isFile }
 
@@ -85,6 +94,7 @@ object Library {
             o.optInt("vsync").coerceIn(0, 2), o.optInt("shape").coerceIn(0, 2), o.optBoolean("graph"),
             if (o.has("hudX")) o.optDouble("hudX", 0.0).toFloat() to o.optDouble("hudY", 0.0).toFloat() else null,
             Look.from(o.optJSONObject("look")), o.optString("lookDriver").ifEmpty { null }, o.optInt("hz"),
+            if (o.has("plainLimit")) o.getInt("plainLimit") else null,
         )
     }
 
@@ -96,7 +106,7 @@ object Library {
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
                 .apply { if (g.vsync != 0) put("vsync", g.vsync); if (g.shape != 0) put("shape", g.shape); if (g.graph) put("graph", true); g.hudPlace?.let { (x, y) -> put("hudX", x.toDouble()); put("hudY", y.toDouble()) } }
-                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz) }
+                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz); g.plainLimit?.let { put("plainLimit", it) } }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )

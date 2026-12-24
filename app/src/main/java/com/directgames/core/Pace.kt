@@ -33,13 +33,29 @@ object Pace {
     fun refresh(shown: Int, rates: List<Float>): Float = rates.filter { shown > 0 && even(it, shown) }.minOrNull() ?: rates.maxOrNull() ?: 60f
 
     /**
-     * What a game can do, after seeing it at [fps]: slow to follow, so that one slow scene changes
-     * little. A game held at its [limit] (0 = none) may well be able to do more, as it did before.
+     * What a game can do: the best ten seconds of the last two minutes, so that a film at 30 or a
+     * slow scene does not count for it. A game held at its limit may well be able to do more, as
+     * it did before.
      */
-    fun reached(before: Float, fps: Float, limit: Int): Float = when {
-        limit > 0 && fps >= limit * 0.97f -> maxOf(before, limit.toFloat())
-        before == 0f -> fps
-        else -> before + (fps - before) * 0.02f
+    class Reach {
+        var best = 0f; private set
+        private val recent = ArrayDeque<Float>()
+        private var since = 0L
+        private var sum = 0f
+        private var count = 0
+
+        fun add(now: Long, fps: Float, limit: Int) {
+            if (since == 0L) since = now
+            sum += fps; count++
+            if (best == 0f) best = fps
+            if (now - since < 10_000) return
+            val mean = sum / count
+            since = now; sum = 0f; count = 0
+            if (limit > 0 && mean >= limit * 0.97f) { best = maxOf(best, limit.toFloat()); return }
+            recent += mean
+            if (recent.size > 12) recent.removeFirst()
+            best = recent.max()
+        }
     }
 
     /** The best step for a game that reaches [fps]: as many frames of its own as it can hold, then as many shown as possible. */
