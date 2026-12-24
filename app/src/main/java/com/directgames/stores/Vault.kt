@@ -37,14 +37,12 @@ class Vault(private val name: String, private val seal: Seal = Phone) {
     /** The kept values; empty when there are none or they cannot be read (another phone, a restored copy). */
     @Synchronized fun read(): JSONObject = known ?: runCatching { JSONObject(String(seal.open(file.readBytes()))) }.getOrDefault(JSONObject()).also { known = it }
 
-    @Synchronized fun write(change: JSONObject.() -> Unit) {
-        val now = read().apply(change)
+    @Synchronized fun write(now: JSONObject) {
+        known = now
+        if (now.length() == 0) { file.delete(); return }
         file.parentFile!!.mkdirs()
         val next = File(file.path + ".new")
         next.writeBytes(seal.close(now.toString().toByteArray()))
         next.renameTo(file)
-        known = now
     }
-
-    @Synchronized fun clear() { file.delete(); known = JSONObject() }
 }
