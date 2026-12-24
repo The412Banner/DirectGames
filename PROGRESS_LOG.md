@@ -4,6 +4,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 1:15 PM EST — Component downloads are tried again (feat/stores 6e09bead, installed)
+- User's 2nd start of Horizon Zero Dawn: same message, because only the 64-bit half of Visual C++ 2015-2022 had come (13:07:47); the 32-bit one failed within half a second, reason unknown (nothing in the system log). All six installers download and unpack fine on the device outside the app, twice.
+- Now: three tries for each file, less memory, and the reason is shown on the error screen. Installed 1:14 PM (sha fa959316, WipeCheck SAFE); user starts Horizon next.
+
 ## 2026-12-24 1:02 PM EST — Visual C++ with MFC, controls for each game (feat/stores 1996ca0a, installed)
 - User: Horizon Zero Dawn says "The game needs mfc140.dll"; "why didn't it happen automatically", "isn't there a win component for this", "why no controller tab for games settings".
 - Windows components: Visual C++ 2012, 2013, 2015-2022 = MFC only (Wine has the rest), taken out of Microsoft's own installers (core/Cabinet.kt), downloaded when a game's files ask for it. Proven on the real installers here, not in the app. MFC 2010 is packed another way (LZX) and left out.
