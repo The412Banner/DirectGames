@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 static char *(*resolve)(const char *, char *);
-static char root[PATH_MAX], games[PATH_MAX];
+static char root[PATH_MAX], games[PATH_MAX], plain[PATH_MAX];
 
 __attribute__((constructor)) static void start(void) {
     resolve = (char *(*)(const char *, char *))dlsym(RTLD_NEXT, "realpath");
@@ -24,6 +24,7 @@ __attribute__((constructor)) static void start(void) {
     if (r && resolve && resolve(r, at) && strlen(at) < PATH_MAX - 8) {
         sprintf(root, "%s/", at);
         sprintf(games, "%s/games/", at);
+        snprintf(plain, sizeof(plain), "%s/", r);
     }
     // Nothing the server might start needs it.
     unsetenv("LD_PRELOAD");
@@ -35,6 +36,16 @@ static int shared(const char *name, char *target) {
     if (!root[0] || lstat(name, &st) || !S_ISLNK(st.st_mode) || !resolve(name, target)) return 0;
     if (strncmp(target, root, strlen(root)) || !strncmp(target, games, strlen(games))) return 0;
     return !stat(target, &st) && S_ISREG(st.st_mode);
+}
+
+// A link to a shared file that is gone: a new file must not come into being there.
+static int stale(const char *name) {
+    char target[PATH_MAX];
+    struct stat st;
+    ssize_t n = root[0] && !lstat(name, &st) && S_ISLNK(st.st_mode) && stat(name, &st) ? readlink(name, target, sizeof(target) - 1) : -1;
+    if (n < 0) return 0;
+    target[n] = 0;
+    return !strncmp(target, root, strlen(root)) || !strncmp(target, plain, strlen(plain));
 }
 
 // Puts a copy of [target] in the place of the link [name].
@@ -58,6 +69,7 @@ __attribute__((visibility("default"))) int open(const char *name, int flags, ...
     if (flags & (O_CREAT | O_TMPFILE)) { va_list a; va_start(a, flags); mode = va_arg(a, int); va_end(a); }
     char target[PATH_MAX];
     if ((flags & O_ACCMODE) != O_RDONLY && shared(name, target) && own(name, target)) return -1;
+    if ((flags & O_CREAT) && stale(name)) unlink(name);
     return openat(AT_FDCWD, name, flags, mode);
 }
 

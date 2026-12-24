@@ -61,6 +61,14 @@ object Sharing {
         }
     }
 
+    /** Brings back what is missing in [folder] of what the [pattern] has: installers that fail halfway leave holes. */
+    fun mend(folder: File, pattern: File) {
+        val there = folder.list().orEmpty().toHashSet()
+        for (name in pattern.list().orEmpty()) if (name !in there) File(pattern, name).let { f ->
+            if (isLink(f)) Files.createSymbolicLink(File(folder, name).toPath(), Files.readSymbolicLink(f.toPath())) else if (f.isFile && fixed(f)) link(File(folder, name), f)
+        }
+    }
+
     private fun below(path: String, roots: Array<out File>) = roots.any { path.startsWith(it.path + "/") }
 
     /** Takes away links to something below [roots] that is gone. */

@@ -18,10 +18,12 @@ class Runner private constructor(private val process: Process, private val env: 
     fun toJson() = org.json.JSONObject().put("wine", Box64.starter(wine).path).put("env", org.json.JSONObject(env))
 
     /** Whether a program that is not one of Wine's own helpers is running. */
-    fun gameRuns(): Boolean = processes(env.getValue("WINEPREFIX")).any { pid ->
-        val name = runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
-        name.endsWith(".exe") && name !in helpers
-    }
+    fun gameRuns(): Boolean = programs().any { it !in helpers }
+
+    /** The names of all Windows programs that run in this Windows. */
+    private fun programs() = processes(env.getValue("WINEPREFIX")).map { pid ->
+        runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
+    }.filter { it.endsWith(".exe") }
 
     /** The part that brings the file this start failed on. */
     fun missing(): WindowsPart? = Regex("import_dll Library (\\S+) \\(which is needed by").findAll(runCatching { log.readText() }.getOrDefault("")).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
@@ -149,7 +151,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val vkd3d = part(PartType.VKD3D)
             Paths.run.mkdirs()
             val galaxy = Galaxy.on(game) && Galaxy.here && Galaxy.installed(game)
-            val windowsParts = (windowsParts(game) + extra + if (galaxy) setOf(WindowsPart.VCRUN2022) else emptySet()).filter { it.installed }.toSet()
+            val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, box64, dxvk, vkd3d, windowsParts)
             val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
             if (program != null || desktop && wine.kind == Kind.X86) WindowsFolder.loosen(game)
@@ -254,6 +256,9 @@ class Runner private constructor(private val process: Process, private val env: 
             Sharing.link(File(prefix, "drive_c/windows/stay.exe"), File(Paths.files, "extras/windows/stay.exe"))
             val explorer = wine.program("wine") + "explorer" + "/desktop=dg,$size"
             val r = Runner(run(explorer + "C:\\windows\\stay.exe", prefix), env, wine, record)
+            // Two that open the desktop at the same time get in each other's way.
+            val open = System.currentTimeMillis() + 20_000
+            while (System.currentTimeMillis() < open && r.isAlive() && "stay.exe" !in r.programs()) Thread.sleep(100)
             val watch = Galaxy.Watch(prefix)
             run(explorer + Galaxy.quiet, prefix)
             val until = System.currentTimeMillis() + 60_000
@@ -295,12 +300,12 @@ class Runner private constructor(private val process: Process, private val env: 
         }
 
         /** Sets up [game]'s Windows without starting anything. */
-        fun makeWindows(game: GameEntry, more: Set<WindowsPart> = emptySet()) {
+        fun makeWindows(game: GameEntry) {
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
             val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
             Paths.run.mkdirs()
-            WindowsFolder.prepare(game, wine, fex, part(PartType.BOX64), Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = part(PartType.DRIVER) == null), part(PartType.VKD3D), (windowsParts(game) + more).filter { it.installed }.toSet())
+            WindowsFolder.prepare(game, wine, fex, part(PartType.BOX64), Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = part(PartType.DRIVER) == null), part(PartType.VKD3D), windowsParts(game).filter { it.installed }.toSet())
         }
 
         /** The Windows components a game gets: the user's choice, or what its files ask for. */

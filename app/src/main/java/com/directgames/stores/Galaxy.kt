@@ -39,8 +39,6 @@ object Galaxy {
 
     /** Loads GOG's installer the first time and sets Galaxy up in [game]'s Windows. */
     fun install(game: GameEntry, says: (String) -> Unit, progress: (Float) -> Unit) {
-        val part = WindowsPart.VCRUN2022
-        if (!part.installed) { says(part.title); part.install(progress) }
         val setup = File(Paths.files, "galaxy-setup.exe")
         try {
             val found = File(drive(game), "$PROGRAM/GalaxyClient.exe").isFile
@@ -48,7 +46,7 @@ object Galaxy {
             if (first) { says("GOG Galaxy"); load(setup, progress) }
             says("Installing")
             progress(-1f)
-            Runner.makeWindows(game, setOf(part))
+            Runner.makeWindows(game)
             val c = drive(game)
             if (first) {
                 // Links to one that was taken off the phone.
@@ -56,6 +54,7 @@ object Galaxy {
                 Runner.tool(game, listOf(WindowsFolder.path(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"), 300)
                 if (!File(c, "$PROGRAM/GalaxyClient.exe").isFile) throw IOException("GOG Galaxy did not install")
             }
+            runtime(File(c, PROGRAM), progress)
             share(game)
             val version = mark.readText()
             Registry(File(game.folder, "windows/system.reg")).apply {
@@ -70,6 +69,21 @@ object Galaxy {
             File(c, "users/Public/Desktop").apply { mkdirs() }.let { File(it, "GOG GALAXY.lnk").writeBytes(WindowsDesktop.link(CLIENT, CLIENT.substringBeforeLast('\\'))) }
         } finally { setup.delete() }
     }
+
+    /**
+     * Microsoft's own Visual C++ files beside Galaxy's programs, for Galaxy alone: with Wine's its
+     * connection to its helper breaks (an exception inside another one), and Wine has no mfc140u.
+     */
+    private fun runtime(program: File, progress: (Float) -> Unit) {
+        val to = listOf(program, File(program.parentFile!!.parentFile, "$DATA/redists"))
+        if (to.all { File(it, "vcruntime140.dll").isFile && File(it, "mfc140u.dll").isFile }) return
+        val all = Components.open("https://download.visualstudio.microsoft.com/download/pr/c5d455ba-0384-409f-a5c4-c8faba4b0205/7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe").use { it.readBytes() }
+        if (MessageDigest.getInstance("SHA-256").digest(all).joinToString("") { "%02x".format(it) } != "7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835") throw IOException("The download is damaged")
+        for (d in to) WindowsPart.take(all, RUNTIME, d, "amd64")
+        progress(-1f)
+    }
+
+    internal const val RUNTIME = "(?:msvcp|vcruntime|concrt|vccorlib|mfc)140(?:_[a-z0-9_]+?)?"
 
     private fun load(to: File, progress: (Float) -> Unit) {
         val w = Components.open("https://remote-config.gog.com/components/webinstaller?component_version=2.0.0").use { JSONObject(it.reader().readText()) }.getJSONObject("content").getJSONObject("windows")
@@ -103,20 +117,23 @@ object Galaxy {
     /** Galaxy opens its window where this says; it is another place on the desktop than in a game. */
     fun place(prefix: File, desktop: String) = Registry(File(prefix, "user.reg")).set("Software\\Wine\\Explorer", "Desktop", desktop).save()
 
-    /** The end of what Galaxy has written so far, to know what is new. */
+    /** Listens to what Galaxy writes from now on. */
     class Watch(prefix: File) {
-        private val log = File(prefix, "drive_c/$DATA/logs/GalaxyClient.log")
-        private var at = log.length()
-        private var text = ""
-        /** True once the account is in, false when Galaxy asks for the password. */
-        fun signedIn(): Boolean? {
-            if (log.length() < at) at = 0
-            if (log.isFile) log.inputStream().use { it.skip(at); val b = it.readBytes(); at += b.size; text += String(b, Charsets.ISO_8859_1) }
-            return if (IN.containsMatchIn(text)) true else if (OUT.containsMatchIn(text)) false else null
+        private class Tail(private val log: File) {
+            private var at = log.length()
+            private var text = ""
+            fun has(what: String): Boolean {
+                if (log.length() < at) at = 0
+                if (log.isFile) log.inputStream().use { it.skip(at); val b = it.readBytes(); at += b.size; text = (text + String(b, Charsets.ISO_8859_1)).takeLast(200_000) }
+                return what in text
+            }
         }
+        private val logs = File(prefix, "drive_c/$DATA/logs")
+        private val client = Tail(File(logs, "GalaxyClient.log"))
+        private val helper = Tail(File(logs, "CommunicationService.log"))
+        /** True once games can ask for the account, false when Galaxy wants the password. */
+        fun signedIn(): Boolean? = if (helper.has("Succeeded to sign in")) true else if (client.has("Showing login form")) false else null
     }
-    private val IN = Regex("Successfully signed in|Successfully Signed in", RegexOption.IGNORE_CASE)
-    private val OUT = Regex("Showing login form")
 
     /** The command that starts it without its window. */
     val quiet = listOf(CLIENT, "/hideWindow")

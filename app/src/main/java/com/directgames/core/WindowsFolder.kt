@@ -90,6 +90,7 @@ object WindowsFolder {
         dropPatterns()
         for ((folder, builtin) in wine.folders) {
             val d = File(dir, "drive_c/windows/$folder")
+            Sharing.mend(d, File(pattern, "drive_c/windows/$folder"))
             for (name in directX) {
                 val part = if (name.startsWith("d3d12")) vkd3d else dxvk
                 val from = part?.let { File(it.dir, "$folder/$name") }?.takeIf { it.isFile } ?: File(wine.dir, "lib/wine/$builtin/$name")

@@ -154,6 +154,24 @@ class CoreTest {
         for ((f, n, bytes) in listOf(Triple("22x64", "mfc140", 5629600), Triple("22x86", "mfc140", 4853888), Triple("12x64", "mfc120", 5608096), Triple("11x86", "mfc110", 4421192))) File(real, "$f.exe").takeIf { it.isFile }?.let {
             val d = File(temp.root, f); WindowsPart.take(it.readBytes(), n, d); assertEquals(bytes.toLong(), File(d, "$n.dll").length()); assertEquals(3, d.list()!!.size)
         }
+        File(real, "14x64.exe").takeIf { it.isFile }?.let {
+            val d = File(temp.root, "14"); WindowsPart.take(it.readBytes(), com.directgames.stores.Galaxy.RUNTIME, d, "amd64")
+            for ((n, bytes) in mapOf("vcruntime140" to 176496L, "vcruntime140_1" to 50624L, "msvcp140" to 652224L, "msvcp140_atomic_wait" to 58816L)) assertEquals(bytes, File(d, "$n.dll").length())
+            assertTrue(File(d, "mfc140u.dll").isFile)
+        }
+    }
+
+    @Test fun `what an installer left out comes back`() {
+        val pattern = File(temp.root, "pattern").apply { mkdirs() }
+        val game = File(temp.root, "game").apply { mkdirs() }
+        val wine = File(temp.root, "wine.dll").apply { writeText("wine") }
+        java.nio.file.Files.createSymbolicLink(File(pattern, "a.dll").toPath(), wine.toPath())
+        java.nio.file.Files.createSymbolicLink(File(pattern, "b.dll").toPath(), wine.toPath())
+        File(pattern, "c.dll").writeText("pattern"); File(pattern, "c.ini").writeText("settings")
+        File(game, "b.dll").writeText("the installer's")
+        Sharing.mend(game, pattern)
+        assertEquals("wine", File(game, "a.dll").readText()); assertEquals("the installer's", File(game, "b.dll").readText())
+        assertEquals("pattern", File(game, "c.dll").readText()); assertFalse(File(game, "c.ini").exists())
     }
 
     @Test fun `DXVK is told what was chosen`() {
