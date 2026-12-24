@@ -569,13 +569,9 @@ impl Engine {
                     if let Some(f) = &extra { dglink::wait_readable(f.as_raw_fd(), 500); }
                     c.buffers[b].save(&format!("{folder}/shot-{:03}.raw", self.started.elapsed().as_secs()));
                 }
-                // Without vsync only the newest frame counts. The one it replaces goes back at once,
-                // so the game never waits for the display and runs as fast as it can.
-                if v[1] == 0 {
-                    while c.pending.back().is_some_and(|f| !f.every) {
-                        if let Some(f) = c.pending.pop_back() { c.release(f.buffer, f.ready, self.limit); }
-                    }
-                }
+                // Without vsync the frames it replaces go back at once, so the game never waits for
+                // the display and runs as fast as it can.
+                if v[1] == 0 { c.give_way(true, self.limit); }
                 c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0, number: v[2] });
                 self.pump(id);
             }
@@ -780,7 +776,7 @@ impl Engine {
         let place = self.place_of(c);
         // Only the newest game picture is worked on; a launcher behind it stays as it is.
         let looking = self.looking && self.post.is_some() && !c.hdr && self.chains.iter().all(|(&k, c)| k <= id || !c.live);
-        let (epoch, hz, shown) = (self.epoch, self.hz, self.shown);
+        let (epoch, hz, shown, limit) = (self.epoch, self.hz, self.shown, self.limit);
         let Some(c) = self.chains.get_mut(&id) else { return };
         let Some(place) = place else {
             // Nothing to show it on: keep the game running at an easy pace.
@@ -791,6 +787,7 @@ impl Engine {
             return;
         };
         let period = c.beat as u64;
+        c.give_way(false, limit);
         // One frame ahead of the display, so that the next picture is ready when it is wanted.
         if let Some(post) = self.post.as_ref().filter(|_| looking && c.working == 0 && c.out.len() <= (self.look.made != 0) as usize) {
             if let Some(f) = c.pending.pop_front() {
@@ -1046,6 +1043,12 @@ impl Chain {
         self.back.push_back((due, buffer, fence));
     }
 
+    /// Hands back the frames that newer ones replace, before the next one comes (`more`) or before
+    /// one is shown.
+    fn give_way(&mut self, more: bool, limit: Option<Duration>) {
+        for f in replaced(&mut self.pending, more, |f| f.ready.as_ref().map_or(true, |r| dglink::wait_readable(r.as_raw_fd(), 0))) { self.release(f.buffer, f.ready, limit); }
+    }
+
     /// Hands all pictures of ours back.
     fn drop_pictures(&mut self, post: &Post) {
         for n in std::mem::take(&mut self.ours) { post.work(Work::Back { buffer: n, fence: None }); }
@@ -1079,6 +1082,21 @@ impl Chain {
         }
         while self.times.len() > 10_000 { self.times.pop_front(); }
     }
+}
+
+/// Takes the frames out that need not be shown any more. Usually only the newest counts. A slow
+/// graphics chip still works on it when the next one is handed over, though; showing always the
+/// newest would mean to wait for it from the start each time, and many frames would never be seen.
+/// Then the older one, which is done sooner, stays in front.
+fn replaced(frames: &mut VecDeque<Frame>, more: bool, done: impl Fn(&Frame) -> bool) -> Vec<Frame> {
+    let mut out = Vec::new();
+    while frames.len() > 1 && !frames[0].every && done(&frames[1]) { out.extend(frames.pop_front()); }
+    let free = frames.iter().rev().take_while(|f| !f.every).count();
+    if more && free > 0 {
+        let keep = if frames.back().is_some_and(&done) { 0 } else { 1 };
+        while frames.iter().rev().take_while(|f| !f.every).count() > keep { out.extend(frames.pop_back()); }
+    }
+    out
 }
 
 /// The display's rhythm after two pictures `gap` apart. Only gaps of a few whole beats tell something.
@@ -1126,6 +1144,25 @@ mod tests {
         let u = |painted| Unfinished { since: t, painted };
         assert!(u(None).wait(ms(30)) && !u(None).wait(ms(61)), "not for ever");
         assert!(u(Some(ms(20))).wait(ms(24)) && !u(Some(ms(20))).wait(ms(27)));
+    }
+
+    #[test]
+    fn a_slow_graphics_chip_shows_what_is_done() {
+        let list = |n: &[usize]| -> VecDeque<Frame> { n.iter().map(|&buffer| Frame { buffer, ready: None, every: false, number: 0 }).collect() };
+        let left = |mut f: VecDeque<Frame>, more, done: &[usize]| { replaced(&mut f, more, |x| done.contains(&x.buffer)); f.iter().map(|x| x.buffer).collect::<Vec<_>>() };
+        // It keeps up: only the next one counts.
+        assert_eq!(left(list(&[1]), true, &[1]), []);
+        // It does not: the one that is done soonest stays, and there are never more than two.
+        assert_eq!(left(list(&[1]), true, &[]), [1]);
+        assert_eq!(left(list(&[1, 2]), true, &[]), [1]);
+        assert_eq!(left(list(&[1, 2]), true, &[1]), [1]);
+        // Of two finished ones the newer is shown.
+        assert_eq!(left(list(&[1, 2]), false, &[1, 2]), [2]);
+        assert_eq!(left(list(&[1, 2]), false, &[1]), [1, 2]);
+        // With vsync every frame is shown.
+        let mut every = list(&[1, 2]);
+        every.iter_mut().for_each(|f| f.every = true);
+        assert_eq!(left(every, true, &[1, 2]), [1, 2]);
     }
 
     #[test]

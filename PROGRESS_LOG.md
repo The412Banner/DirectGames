@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 3:36 PM EST — First Mali phone; slow graphics chips show more of their frames (feat/stores)
+- **Mali works:** Telegram tester Bilal Diarra, Xiaomi Redmi 22101316G (Dimensity, Mali-G68 MC4, Android 14, 7.4 GB): Assassin's Creed Brotherhood (D3D9, DXVK Sarek, PanVK faux123 v2.1.0-beta-13, 960x540) 170 s, 2714 frames, LSFG tried too, no crash. He says Dragon Quest Builders is smooth as well (log not here yet).
+- Found in his screen.log: the game draws 13-25 a second, the display gets a new picture only 10-12 times, also with frame generation off and nothing "left out late". Reading of the code: without vsync we always showed the newest frame, the one the chip had only just begun, and waited for it from the start each time. Now the older one that is done sooner stays in front while the chip lags behind (`replaced` in engine.rs, unit test). Not measured yet.
+- 103.0 MB app (e0e3857b, 48d86102) installed 3:35 PM EST, starts not tried yet.
+
 ## 2026-12-24 3:27 PM EST — Smaller app: about 103 MB instead of 135 (feat/stores)
 - User: keep the APK near 100 MB; of the ideas given "just do 1 and 2 for now" (unused code out, Wine packed tighter; not: Box64 and the old-game extras as downloads).
 - 1: R8 is on for every build now (`small`, before only for releases): app part 34.8 -> 10.1 MB (trial run 51660457870). WipeCheck and Wipe are kept by rule, as they are run on their own before an install.
