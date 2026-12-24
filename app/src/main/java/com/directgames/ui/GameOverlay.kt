@@ -32,6 +32,7 @@ import com.directgames.core.Settings
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
 import com.directgames.stores.CloudSaves
+import com.directgames.stores.StoreId
 
 /** What lies over a running game: the start picture, the menu, the frame counter. */
 @Composable
@@ -75,9 +76,10 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 }
             }
         }
+        Notes(a.notes)
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
-            val names = listOf("Game", "Frames", "Picture", "HUD", "Controls")
+            val names = listOf("Game", "Frames", "Picture", "HUD", "Controls") + if (game?.origin?.store == StoreId.STEAM && !a.desktop) listOf("Steam") else emptyList()
             var tab by remember { mutableIntStateOf(Settings.menuTab.coerceIn(names.indices)) }
             fun go(to: Int) { tab = to; Settings.menuTab = to; a.picks.open = null }
             // Settings are no Compose state; reading this redraws the lines after a change. They stay the
@@ -139,7 +141,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                         }
                                         if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
                                     }
-                                    else -> {
+                                    4 -> {
                                         Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; version++ }
                                         if (Settings.touchButtons != "off") {
                                             Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; a.redrawButtons(); version++ }
@@ -153,6 +155,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                         Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), Settings.deadZone) { Settings.deadZone = it; version++ }
                                         Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; version++ }
                                     }
+                                    else -> SteamLines(game?.origin?.app, a.steam)
                                 }
                             }
                         }

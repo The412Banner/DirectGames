@@ -190,7 +190,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 val seen = top?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "D:\\" + it.replace('/', '\\') }
                 WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen)
             }
-            val b = ProcessBuilder(command).directory(exe.parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.exe ?: exe).parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, log)
         }

@@ -35,7 +35,9 @@ import com.directgames.stores.StoreId
 import com.directgames.ui.GameOverlay
 import com.directgames.ui.LineMemory
 import com.directgames.ui.ListPlace
+import com.directgames.ui.Note
 import com.directgames.ui.Picks
+import com.directgames.ui.SteamPlace
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
@@ -52,8 +54,8 @@ class GameActivity : ComponentActivity() {
     var menu by mutableStateOf(false)
     /** The menu opens again as it was left. */
     val picks = Picks()
-    val lines = List(5) { t -> LineMemory(Settings.menuLine(t)) }
-    val places = List(5) { ListPlace() }
+    val lines = List(6) { t -> LineMemory(Settings.menuLine(t)) }
+    val places = List(6) { ListPlace() }
     var problem by mutableStateOf<String?>(null); private set
     var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
@@ -123,6 +125,7 @@ class GameActivity : ComponentActivity() {
         Screen.shape(entry.shape)
         Screen.options(entry.vsync, entry.graph)
         applyLook(entry)
+        if (entry.origin?.store == StoreId.STEAM) Engine.listeners += news
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
         thread(name = "game") { play(entry) }
         ui.post(tick)
@@ -166,6 +169,18 @@ class GameActivity : ComponentActivity() {
     }
     private var fetching = false
 
+    /** What Steam has to say while the game runs. */
+    val notes = androidx.compose.runtime.mutableStateListOf<Note>()
+    val steam = SteamPlace()
+    private val news = { s: StoreId, what: String, o: org.json.JSONObject ->
+        if (s == StoreId.STEAM) ui.post { when (what) {
+            "achievement" -> notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"))
+            "message" -> if (!menu) notes += Note(o.optString("name"), o.optString("text"), null)
+            "start" -> if (loading) step = o.optString("text")
+        } }
+        Unit
+    }
+
     private fun play(entry: GameEntry, extra: Set<WindowsPart> = emptySet()) {
         try {
             fetch(Runner.windowsParts(entry) + extra)
@@ -201,7 +216,7 @@ class GameActivity : ComponentActivity() {
                 return
             }
             if (entry.origin != null && program == null && !desktop) {
-                if (entry.origin.store == StoreId.XBOX) runCatching { Shelf.store(StoreId.XBOX).ask("ended", Launch.args(entry)) }
+                if (entry.origin.store == StoreId.XBOX || entry.origin.store == StoreId.STEAM) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
                 if (shown) saves(entry, false)
             }
             if (Settings.autoBackup && program == null && !desktop) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
@@ -420,6 +435,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onDestroy() {
         ui.removeCallbacks(tick)
+        Engine.listeners -= news
         writer.shutdown()
         pads?.close()
         ending = true

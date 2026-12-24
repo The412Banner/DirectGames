@@ -63,6 +63,11 @@ object Settings {
         get() = data.optString("filter").ifEmpty { "All" }
         set(v) = set("filter", v)
 
+    /** Steam friends see the user, and chat works. */
+    var steamOnline: Boolean
+        get() = data.optBoolean("steamOnline")
+        set(v) = set("steamOnline", v)
+
     /** A and B, X and Y change places. */
     var swapButtons: Boolean
         get() = data.optBoolean("swapButtons")

@@ -67,6 +67,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
     val scope = rememberCoroutineScope()
     var signing by remember { mutableStateOf<StoreId?>(null) }
     var open by remember { mutableStateOf<StoreId?>(null) }
+    var friends by remember { mutableStateOf(false) }
     Page {
         for (s in StoreId.entries) {
             val account = Shelf.accounts[s]
@@ -85,10 +86,12 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
             }
         }
     }
+    if (friends) { val place = remember { SteamPlace().apply { at = "friends" } }; Sheet("Steam", { friends = false }) { LaunchedEffect(place.at) { if (place.at.isEmpty()) friends = false }; SteamLines(null, place) } }
     signing?.let { s -> SignInSheet(activity, s, { signing = null }) { signing = null; scope.launch(Dispatchers.IO) { Shelf.signedIn(s) } } }
     open?.let { s ->
         Sheet(s.title, { open = null }) {
             Line("Games", "${Shelf.owned[s]?.size ?: 0}") { open = null; onGames(s) }
+            if (s == StoreId.STEAM) Line("Friends") { open = null; friends = true }
             Line("Refresh") { open = null; scope.launch(Dispatchers.IO) { Shelf.refresh(s) } }
             Line("Sign out", warn = true) { open = null; scope.launch(Dispatchers.IO) { Shelf.signOut(s) } }
         }
@@ -317,10 +320,14 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
     val o = game.origin ?: return
     fun on(name: String, usual: Boolean) = o.options[name]?.let { it == "on" } ?: usual
     fun flip(name: String, usual: Boolean) = set(o.options + (name to if (on(name, usual)) "off" else "on"))
+    var steam by remember { mutableStateOf<SteamPlace?>(null) }
+    steam?.let { p -> Sheet(game.name, { steam = null }) { LaunchedEffect(p.at) { if (p.at.isEmpty()) steam = null }; SteamLines(o.app, p) } }
     when (o.store) {
         StoreId.STEAM -> {
             Pick("Start with", listOf(Option("Ask", ""), Option("SteamLite", "lite"), Option("Goldberg", "goldberg"), Option("Game .exe", "exe")), o.options["start"] ?: "") { set(o.options + ("start" to it)) }
             Pick("Goldberg", listOf(Option("Regular", "regular"), Option("Experimental", "experimental"), Option("ColdClient", "coldclient")), o.options["goldberg"] ?: "regular") { set(o.options + ("goldberg" to it)) }
+            Line("Achievements") { steam = SteamPlace().apply { at = "achievements" } }
+            Line("Guides") { steam = SteamPlace().apply { at = "guides" } }
         }
         StoreId.EPIC -> {
             Line("Epic sign-in (EOS)", onOff(on("eos", true))) { flip("eos", true) }
