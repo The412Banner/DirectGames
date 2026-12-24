@@ -4,7 +4,7 @@ import org.json.JSONArray
 import java.io.IOException
 
 /** A community collection of parts: a list file, or the releases of a GitHub project. */
-class Repo(val title: String, private val types: Set<PartType>, private val lists: List<String> = emptyList(), private val releases: Pair<String, Regex>? = null, private val mali: Boolean = false) {
+class Repo(val title: String, private val types: Set<PartType>, private val lists: List<String> = emptyList(), private val releases: Pair<String, Regex>? = null, private val mali: Boolean = false, /** Only this one of the releases. */ private val tag: String? = null) {
 
     /** Drivers are for one kind of chip, and what is made for Mali phones is offered only there. */
     fun has(type: PartType, phone: Phone = Phone.current) = type in types && (phone.family == Phone.Family.MALI).let { here -> if (type == PartType.DRIVER) mali == here else !mali || here }
@@ -12,7 +12,7 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
     /** Everything of [type] in this collection that can work here. */
     fun offers(type: PartType): List<Offer> {
         val all = lists.flatMap { url -> parse(Components.open(url).use { it.reader().readText() }) }.toMutableList()
-        releases?.let { (project, name) -> all += releases(Components.open("https://api.github.com/repos/$project/releases?per_page=40").use { it.reader().readText() }, name, types.first()) }
+        releases?.let { (project, name) -> all += releases(Components.open("https://api.github.com/repos/$project/releases" + if (tag == null) "?per_page=40" else "/tags/$tag").use { it.reader().readText() }.let { if (tag == null) it else "[$it]" }, name, types.first()) }
         return pick(all, type)
     }
 
@@ -43,6 +43,7 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
             Repo("faux123 PanVK", setOf(PartType.DRIVER), releases = "faux123/panvk-faux123-driver-ace" to Regex("""(?i)universal.*\.zip$"""), mali = true),
             Repo("HonoVK", setOf(PartType.DRIVER), releases = "thehonored66-stack/HonoVK" to zip, mali = true),
             Repo("DanishSalute PanVK (Mali-G1)", setOf(PartType.DRIVER), releases = "DanishSalute/panvk-danishsalute-g1-ultra" to zip, mali = true),
+            Repo("DXVK MaliBridge", setOf(PartType.DXVK), releases = "The412Banner/Nightlies" to Regex("""(?i)\.wcp$"""), mali = true, tag = "dxvk-malibridge"),
             Repo("DXML", setOf(PartType.DXVK), releases = "GunaCharanTeja/Orion-Packs" to Regex("""(?i)^dxwrapper_(dxml-.+)-[0-9a-f]{8}\.tzst$"""), mali = true),
         )
 
