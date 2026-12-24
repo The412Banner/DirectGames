@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 """Makes the parts that go into the app (app/src/main/assets/base).
 
-pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS FFMPEG OPENGL OUT
+pack.py WORK WINE HELPERS WINEDIRECT PADS EXTRAS FFMPEG OPENGL OUT [WINE_X86 WINEDIRECT_X86 BOX64 FFMPEG_X86]
   WORK        folder for downloads (kept, so a second run is quick)
   WINE        unpacked Proton 11.0-19.1 arm64ec layer
   HELPERS     folder with the libraries named in wine/helpers.txt
   WINEDIRECT  output of the winedirect build, with our winegstreamer.so in aarch64-unix
-  PADS        our Direct controller from Bannerlator: system32 (arm64x) and syswow64 (i386)
+  PADS        our Direct controller from Bannerlator: system32 (arm64x), x86_64 and syswow64 (i386)
   FFMPEG      output of the ffmpeg build
   OPENGL      output of the opengl build
+  WINE_X86, WINEDIRECT_X86, FFMPEG_X86   the same for the x86-64 layer, which the user downloads
+  BOX64       output of the box64 build
   EXTRAS      folder with system32 and syswow64 files games often need (OpenAL Soft)
 """
 import hashlib, json, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-if len(sys.argv) != 10:
+if len(sys.argv) not in (10, 14):
     sys.exit(__doc__)
 work, wine, helpers, direct, pads, extras, ffmpeg, opengl, out = map(Path, sys.argv[1:10])
 SKIP = {"winewayland", "winex11", "winealsa", "winepulse", "winebth"}
@@ -78,6 +80,16 @@ d = stage / "winedirect/11.0-19.1"
 tree(direct, d)
 win32u = hashlib.sha256((wine / "lib/wine/aarch64-unix/win32u.so").read_bytes()).hexdigest()
 (d / "wine.txt").write_text(win32u + "\n")
+if len(sys.argv) == 14:
+    wine86, direct86, box64, ffmpeg86 = map(Path, sys.argv[10:14])
+    d = stage / "winedirect/11.0-19.1-x86_64"
+    tree(direct86, d)
+    (d / "wine.txt").write_text(hashlib.sha256((wine86 / "lib/wine/x86_64-unix/win32u.so").read_bytes()).hexdigest() + "\n")
+    b = stage / "box64"
+    tree(box64, b)
+    for name, version in (("avcodec", 62), ("avformat", 62), ("avutil", 60), ("swresample", 6), ("swscale", 9)):
+        shutil.copy(ffmpeg86 / "lib" / f"lib{name}.so.{version}", b / f"lib{name}.so.{version}")
+    add(b, "box64", dir="box64")
 add(stage / "winedirect", "winedirect", dir="winedirect")
 
 h = stage / "helpers"

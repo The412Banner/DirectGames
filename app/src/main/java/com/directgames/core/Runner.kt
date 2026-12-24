@@ -14,7 +14,7 @@ class Runner private constructor(private val process: Process, private val env: 
     private val log get() = record.wine
     fun isAlive() = process.isAlive
     /** For another program in the same Windows. */
-    fun toJson() = org.json.JSONObject().put("wine", File(wine.dir, "bin/wine").path).put("env", org.json.JSONObject(env))
+    fun toJson() = org.json.JSONObject().put("wine", Box64.starter(wine).path).put("env", org.json.JSONObject(env))
 
     /** Whether a program that is not one of Wine's own helpers is running. */
     fun gameRuns(): Boolean = processes(env.getValue("WINEPREFIX")).any { pid ->
@@ -79,11 +79,11 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("WINEDEBUG", "fixme-all,err+all,-ntoskrnl")
                 put("WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi,d3d12,d3d12core=n,b;" + WindowsFolder.pads.joinToString(",") { it.removeSuffix(".dll") } + "=n,b;winemenubuilder.exe,tabtip.exe,mscoree,mshtml=")
                 putAll(Sync.ESYNC.environment)
-                put("HODLL", "libwow64fex.dll")
+                if (wine.kind == Kind.ARM) put("HODLL", "libwow64fex.dll")
                 put("DG_SOCKET", SOCKET)
                 driver?.let { put("DG_DRIVER", it.path) }
                 put("TU_DEBUG", "noconform,sysmem")
-                putAll(Presets.usual(Engine.FEX).environment)
+                if (wine.kind == Kind.X86) putAll(Box64.environment(wine)) else putAll(Presets.usual(Engine.FEX).environment)
                 // OpenGL games: our own OpenGL (wine/opengl), with its work on a second core.
                 put("WINE_USE_EGL", "1")
                 put("mesa_glthread", "true")
@@ -104,7 +104,7 @@ class Runner private constructor(private val process: Process, private val env: 
         }
 
         fun server(env: Map<String, String>, wine: Part, option: String): Process {
-            val b = ProcessBuilder(File(wine.dir, "bin/wineserver").path, option)
+            val b = ProcessBuilder(wine.program("wineserver") + option)
             b.environment().apply { clear(); putAll(env) }
             return b.start()
         }
@@ -137,14 +137,17 @@ class Runner private constructor(private val process: Process, private val env: 
             // For the phone's own driver our Vulkan part does it.
             if (driver == null) env["DG_SHADERS"] = caches.path
             val preset = Presets.of(Engine.FEX, game)
-            val own32 = Presets.boxed(game) && box64 != null
+            val pc = wine.kind == Kind.X86
+            val own32 = !pc && Presets.boxed(game) && box64 != null
             if (own32) env["HODLL"] = "wowbox64.dll"
             // FEX's settings always: it helps out where Box64EC has nothing for 32-bit programs.
-            for (e in setOf(Engine.FEX, fex.engine) + if (own32) setOf(Engine.BOX64) else emptySet()) env += Presets.of(e, game).environment
+            for (e in if (pc) setOf(Engine.BOX64) else setOf(Engine.FEX, fex.engine) + if (own32) setOf(Engine.BOX64) else emptySet()) env += Presets.of(e, game).environment
             // Translated program code, too; it fits only the translator that made it, and how it was told to.
+            if (!pc) {
             env["FEX_DISKCACHE"] = "1"
             env["FEX_DISKCACHEPATH"] = WindowsFolder.path(File(caches, "code-" + fex.dir.name + if (preset === Presets.usual(Engine.FEX)) "" else "-" + preset.id.lowercase()).apply { mkdirs() }) + "\\"
             env["FEX_DISKCACHEMAXFILESIZE"] = "1073741824"
+            }
             env["DXVK_STATE_CACHE_PATH"] = WindowsFolder.path(caches)
             // DirectX 12 starts all over when it finds another driver's file, so each driver has its own.
             env["VKD3D_SHADER_CACHE_PATH"] = WindowsFolder.path(File(caches, "dx12-" + (driver?.dir?.name ?: "phone")).apply { mkdirs() })
@@ -174,7 +177,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}, ${Presets.of(fex.engine, game).title}\n32-bit programs: ${if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else "${fex.name}, ${Presets.of(fex.engine, game).title}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine
@@ -189,7 +192,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 else -> listOf(WindowsFolder.path(store?.exe ?: exe)) + if (program == null) arguments else emptyList()
             }
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
-            val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what
+            val command = wine.program("wine") + "explorer" + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what
             if (desktop) {
                 val own = drives.firstOrNull { it.letter == 'g' }?.folder
                 val seen = own?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "G:\\" + it.replace('/', '\\') }
@@ -207,7 +210,7 @@ class Runner private constructor(private val process: Process, private val env: 
             if (done.takeIf { it.isFile }?.readText() == mark) return
             for (c in all) {
                 val program = if (c[0].startsWith("/")) WindowsFolder.path(File(c[0])) else c[0]
-                val b = ProcessBuilder(listOf(File(wine.dir, "bin/wine").path, program) + c.drop(1)).directory(dir).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+                val b = ProcessBuilder(wine.program("wine") + program + c.drop(1)).directory(dir).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
                 b.environment().apply { clear(); putAll(env - "DG_SOCKET") }
                 val p = b.start()
                 if (!p.waitFor(120, TimeUnit.SECONDS)) p.destroyForcibly()
@@ -229,7 +232,7 @@ class Runner private constructor(private val process: Process, private val env: 
             game.windowsParts?.let { return it }
             val wine = Components.chosen(PartType.WINE, game.parts[PartType.WINE]) ?: return emptySet()
             val exe = File(game.exe)
-            val builtin = if (ExeInfo.is64Bit(exe) == false) "i386-windows" to "syswow64" else "aarch64-windows" to "system32"
+            val builtin = if (ExeInfo.is64Bit(exe) == false) "i386-windows" to "syswow64" else wine.kind.windows to "system32"
             return WindowsPart.needed(exe) { File(wine.dir, "lib/wine/${builtin.first}/$it").isFile || File(Paths.files, "extras/${builtin.second}/$it").isFile }
         }
 

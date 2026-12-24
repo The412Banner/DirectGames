@@ -10,10 +10,6 @@ enum class Engine { FEX, BOX64, CROSS86 }
 
 val Part.engine get() = when { File(dir, "system32/box64ec.dll").isFile || type == PartType.BOX64 -> Engine.BOX64; "cross86" in name.lowercase() -> Engine.CROSS86; else -> Engine.FEX }
 
-/** Which programs a Wine is made of; that decides what translates for it. */
-enum class Kind { ARM, X86 }
-val Part.kind get() = if (File(dir, "lib/wine/x86_64-unix").isDirectory && !File(dir, "lib/wine/aarch64-unix").isDirectory) Kind.X86 else Kind.ARM
-
 object Presets {
     private fun fex(id: String, title: String, tso: Int, vector: Int, copies: Int, half: Int, x87: Int, blocks: Int, vararg more: Pair<String, String>) = Preset(id, title, mapOf(
         "FEX_TSOENABLED" to "$tso", "FEX_VECTORTSOENABLED" to "$vector", "FEX_MEMCPYSETTSOENABLED" to "$copies", "FEX_HALFBARRIERTSOENABLED" to "$half", "FEX_X87REDUCEDPRECISION" to "$x87", "FEX_MULTIBLOCK" to "$blocks",

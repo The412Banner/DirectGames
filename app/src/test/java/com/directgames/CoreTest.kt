@@ -81,6 +81,33 @@ class CoreTest {
         assertEquals("PERFORMANCE_TSO", Presets.pick(Engine.FEX, "gone", null).id)
     }
 
+    @Test fun `a Wine of PC programs is told apart and runs in Box64`() {
+        fun wine(name: String, vararg folders: String) = Part(PartType.WINE, name, temp.newFolder(name).also { d -> folders.forEach { File(d, "lib/wine/$it").mkdirs() } }, ours = false, forMali = false)
+        assertEquals(com.directgames.core.Kind.ARM, wine("arm", "aarch64-unix", "aarch64-windows", "i386-windows").kind)
+        val pc = wine("pc", "x86_64-unix", "x86_64-windows", "i386-windows")
+        assertEquals(com.directgames.core.Kind.X86, pc.kind)
+        assertEquals("x86_64-windows", pc.folders.first { it.first == "system32" }.second)
+        assertFalse(Components.sameWine("DroidDeck-Proton 11-19.1", "DroidDeck-Proton-11.0-19.1-x86_64 (v21)"))
+        assertTrue(Components.sameWine("DroidDeck-Proton 11-19.1", "DroidDeck-Proton-11.0-19.1-arm64ec (v21)"))
+    }
+
+    @Test fun `idle services stay off in Box64`() {
+        val b = "\\\\"
+        fun key(s: String, start: String) = "[System${b}ControlSet001${b}Services${b}$s] 1798122297\n#time=1\n\"Start\"=dword:0000000$start\n"
+        val was = key("RpcSs", "3") + key("MountMgr", "0") + key("winebus", "2") + "[System${b}ControlSet001${b}Services${b}RpcSs${b}Security] 1\n\"Start\"=dword:00000003\n"
+        assertEquals(was.replaceFirst("dword:00000003", "dword:00000004").replace("dword:00000002", "dword:00000004"), Box64.quiet(was))
+    }
+
+    @Test fun `saves change over to another Windows folder`() {
+        val game = temp.newFolder("g"); val a = File(game, "windows-arm"); val b = File(game, "windows")
+        File(a, "drive_c/users/xuser/Documents/s").apply { parentFile!!.mkdirs(); writeText("newer") }
+        File(b, "drive_c/users/xuser/Documents/s").apply { parentFile!!.mkdirs(); writeText("older") }
+        Saves.move(a, b)
+        assertEquals("newer", File(b, "drive_c/users/xuser/Documents/s").readText())
+        assertEquals("newer", File(a, "drive_c/users/xuser/Documents/s").readText())
+        assertFalse(File(game, "move.zip").exists())
+    }
+
     @Test fun `DXVK is told what was chosen`() {
         val usual = DirectX.environment({ it.usual }, 1280 to 720, 1920 to 1080)
         assertEquals(mapOf("DXVK_ASYNC" to "1", "DXVK_GPLASYNCCACHE" to "1"), usual)

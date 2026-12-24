@@ -22,23 +22,24 @@ object WindowsFolder {
     fun makeTemplate(wine: Part, translator: Part) {
         val dir = template(wine)
         // Another build of the same Wine needs a new pattern.
-        val mark = wine.dir.name + " " + File(wine.dir, "lib/wine/aarch64-unix/ntdll.so").length() + " " + File(wine.dir, "lib/wine/aarch64-unix/win32u.so").length() + " " + VIDEO
+        val mark = wine.dir.name + " " + File(wine.unix, "ntdll.so").length() + " " + File(wine.unix, "win32u.so").length() + " " + VIDEO
         if (File(dir, "ready").takeIf { it.isFile }?.readText() == mark) return
         Wipe.folder(dir)
         val windows = File(dir, "drive_c/windows")
         File(windows, "system32").mkdirs()
-        linkTranslator(dir, wine, translator)
+        if (wine.kind == Kind.ARM) linkTranslator(dir, wine, translator) else File(windows, "syswow64").mkdirs()
         val env = Runner.environment(dir, wine, driver = null)
         val log = File(Paths.run.apply { mkdirs() }, "template.log")
-        val boot = ProcessBuilder(File(wine.dir, "bin/wine").path, "wineboot", "-i").redirectErrorStream(true).redirectOutput(log)
+        val boot = ProcessBuilder(wine.program("wine") + listOf("wineboot", "-i")).redirectErrorStream(true).redirectOutput(log)
         boot.environment().apply { clear(); putAll(env) }
         val p = boot.start()
         if (!p.waitFor(120, TimeUnit.SECONDS)) { p.destroyForcibly(); throw java.io.IOException("Wine did not start") }
         Runner.server(env, wine, "-w").waitFor(30, TimeUnit.SECONDS)
         if (!File(dir, "system.reg").isFile) throw java.io.IOException("Wine did not start")
+        if (wine.kind == Kind.X86) Box64.quiet(File(dir, "system.reg"))
         // Wine makes drives into the phone's storage by itself; the pattern keeps none.
         File(dir, "dosdevices").listFiles().orEmpty().filter { it.name != "c:" }.forEach { it.delete() }
-        share(File(windows, "system32"), File(wine.dir, "lib/wine/aarch64-windows"))
+        share(File(windows, "system32"), File(wine.dir, "lib/wine/${wine.kind.windows}"))
         share(File(windows, "syswow64"), File(wine.dir, "lib/wine/i386-windows"))
         for (d in listOf("system32", "syswow64")) share(File(windows, d), File(wine.dir, "share/wine/nls"))
         // Wine compares this with its own files and would set the folder up again after every update.
@@ -69,6 +70,7 @@ object WindowsFolder {
         val pattern = template(wine)
         val usedWine = File(game.folder, "wine.txt")
         // The Wine's name comes first; the rest says which build of it, and that the folder is thin.
+        turn(game, wine.kind)
         val now = wine.dir.name + "\n" + File(pattern, "ready").readText() + "\nshared2"
         if (!File(dir, "system.reg").isFile) {
             Wipe.folder(dir)
@@ -83,9 +85,10 @@ object WindowsFolder {
             Sharing.thin(dir, pattern, Paths.template, wines)
             Sharing.tidy(File(dir, "drive_c"), Paths.template, wines)
         }
+        come?.let { come = null; if (it.isDirectory) Saves.move(it, dir) }
         usedWine.writeText(now)
         dropPatterns()
-        for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
+        for ((folder, builtin) in wine.folders) {
             val d = File(dir, "drive_c/windows/$folder")
             for (name in directX) {
                 val part = if (name.startsWith("d3d12")) vkd3d else dxvk
@@ -116,7 +119,7 @@ object WindowsFolder {
                     }
                 }
             }
-            for (name in pads) File(Paths.files, "pads/$folder/$name").takeIf { it.isFile }?.let { link(File(d, name), it) }
+            for (name in pads) File(Paths.files, "pads/${if (wine.kind == Kind.X86 && folder == "system32") "x86_64" else folder}/$name").takeIf { it.isFile }?.let { link(File(d, name), it) }
             // It passes keyboard and mouse on to Wine's own DirectInput, under these names.
             for (name in listOf("dinput", "dinput8")) File(wine.dir, "lib/wine/$builtin/$name.dll").takeIf { it.isFile }?.let { own ->
                 // One copy for all games. It has to be a file of its own: Wine takes two names of one file for one library.
@@ -125,12 +128,14 @@ object WindowsFolder {
                 link(File(d, "bannerin_wine_$name.dll"), shared)
             }
         }
-        linkTranslator(dir, wine, translator)
-        box64?.let { link(File(dir, "drive_c/windows/system32/wowbox64.dll"), File(it.dir, "system32/wowbox64.dll")) }
-        val ec = File(translator.dir, "system32/box64ec.dll")
-        if (ec.isFile) link(File(dir, "drive_c/windows/system32/box64ec.dll"), ec)
-        // Wine reads here what translates 64-bit programs.
-        File(dir, "system.reg").let { r -> if ("\"box64ec.dll\"" in r.readText(Charsets.ISO_8859_1) != ec.isFile) Registry(r).set("Software\\Microsoft\\Wow64\\amd64", null, if (ec.isFile) "box64ec.dll" else "libarm64ecfex.dll").save() }
+        if (wine.kind == Kind.ARM) {
+            linkTranslator(dir, wine, translator)
+            box64?.let { link(File(dir, "drive_c/windows/system32/wowbox64.dll"), File(it.dir, "system32/wowbox64.dll")) }
+            val ec = File(translator.dir, "system32/box64ec.dll")
+            if (ec.isFile) link(File(dir, "drive_c/windows/system32/box64ec.dll"), ec)
+            // Wine reads here what translates 64-bit programs.
+            File(dir, "system.reg").let { r -> if ("\"box64ec.dll\"" in r.readText(Charsets.ISO_8859_1) != ec.isFile) Registry(r).set("Software\\Microsoft\\Wow64\\amd64", null, if (ec.isFile) "box64ec.dll" else "libarm64ecfex.dll").save() }
+        }
         drives(dir)
         // Without these Wine offers games 60 Hz only. (The first name is misleading: "Y" switches it off.)
         val registry = File(dir, "user.reg")
@@ -140,6 +145,26 @@ object WindowsFolder {
         videos(game, dir, wine)
         return dir
     }
+
+    /**
+     * A Windows of ARM programs is none for PC programs, and the other way round. A game that changes
+     * from one kind of Wine to the other gets a second folder; the first stays for the way back, and
+     * its saves come along.
+     */
+    private fun turn(game: GameEntry, kind: Kind) {
+        val dir = File(game.folder, "windows")
+        val note = File(game.folder, "kind.txt")
+        val was = note.takeIf { it.isFile }?.readText()?.let { n -> Kind.entries.firstOrNull { it.name == n } } ?: Kind.ARM
+        if (was == kind) return
+        fun other(k: Kind) = File(game.folder, "windows-" + k.name.lowercase())
+        if (File(dir, "system.reg").isFile) { Wipe.folder(other(was)); if (!dir.renameTo(other(was))) throw java.io.IOException("Not enough space") }
+        other(kind).let { if (it.isDirectory) it.renameTo(dir) }
+        File(game.folder, "wine.txt").delete()
+        note.writeText(kind.name)
+        come = other(was)
+    }
+    /** The Windows a game has just been taken out of. */
+    private var come: File? = null
 
     private const val DOUBLE_CLICK = "300"
 
@@ -153,11 +178,11 @@ object WindowsFolder {
         val registry = File(dir, "user.reg")
         if ("DisableGstByteStreamHandler" !in registry.readText()) registry.appendText(READ_VIDEOS)
         val env = Runner.environment(dir, wine, driver = null) - "DG_SOCKET" + ("WINEDEBUG" to "-all")
-        for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
+        for ((folder, builtin) in wine.folders) {
             val dll = File(wine.dir, "lib/wine/$builtin/winegstreamer.dll")
             if (!dll.isFile) return
             link(File(dir, "drive_c/windows/$folder/winegstreamer.dll"), dll)
-            val b = ProcessBuilder(File(wine.dir, "bin/wine").path, "C:\\windows\\$folder\\regsvr32.exe", "/s", "winegstreamer.dll").redirectErrorStream(true).redirectOutput(File(Paths.run, "video.log"))
+            val b = ProcessBuilder(wine.program("wine") + listOf("C:\\windows\\$folder\\regsvr32.exe", "/s", "winegstreamer.dll")).redirectErrorStream(true).redirectOutput(File(Paths.run, "video.log"))
             b.environment().apply { clear(); putAll(env) }
             val p = b.start()
             if (!p.waitFor(30, TimeUnit.SECONDS)) p.destroyForcibly()
@@ -168,7 +193,7 @@ object WindowsFolder {
     }
 
     private fun relink(dir: File, wine: Part) {
-        for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
+        for ((folder, builtin) in wine.folders) {
             val d = File(dir, "drive_c/windows/$folder")
             for (o in File(wine.dir, "lib/wine/$builtin").listFiles().orEmpty()) {
                 val at = File(d, o.name)

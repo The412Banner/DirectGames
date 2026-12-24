@@ -63,7 +63,7 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
 
         /** Drivers for Linux programs, and Wine versions our display part does not know yet, cannot work. */
         private val otherDriver = Regex("""(?i)(linux|wayland|glibc)""")
-        private val knownWine = Regex("""(?i)11\.0-19\.1.*arm64ec""")
+        private val knownWine = Regex("""(?i)11\.0-19\.1.*(arm64ec|x86_64)""")
 
         fun pick(all: List<Offer>, type: PartType): List<Offer> {
             val mine = all.filter { it.type == type }.distinctBy { it.name }

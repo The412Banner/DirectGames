@@ -201,7 +201,7 @@ private class Translation(val game: GameEntry?, val keep: ((GameEntry) -> GameEn
     val boxed get() = Presets.boxed(game)
     fun setBoxed(v: Boolean) = if (game != null) keep { it.copy(boxed = if (v == Settings.boxed) null else v) } else Settings.boxed = v
 
-    val says get() = part(types[0])?.let { "${it.name}, ${Presets.of(it.engine, game).title}" } ?: ""
+    val says get() = if (wine?.kind == Kind.X86) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else part(types[0])?.let { "${it.name}, ${Presets.of(it.engine, game).title}" } ?: ""
 }
 
 @Composable
@@ -212,13 +212,15 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
     fun changed() { version++; onChange() }
     remove?.let { p -> RemovePart(p, { remove = null }) { if (what.own(p.type) == p.name) what.set(p.type, null); remove = null; changed() }; return }
     val type = what.types[tab.coerceAtMost(what.types.size - 1)]
-    Sheet(TRANSLATOR, onClose, tabs = what.types.map { if (it == PartType.FEX) "FEXCore" else "Box64" }, tab = tab, onTab = { tab = it }, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd(type) } }) else null) {
+    Sheet(TRANSLATOR, onClose, tabs = what.types.map { if (it == PartType.FEX) "FEXCore" else "Box64" }, tab = tab, onTab = { tab = it }, bottom = if (onAdd != null && what.wine?.kind != Kind.X86) ({ PillButton("Add", main = true) { onAdd(type) } }) else null) {
         version.let {
             val engine = what.part(type)?.engine ?: Engine.FEX
             // Beside FEXCore and its like it is only there for 32-bit programs.
             if (type == PartType.BOX64 && what.types.size > 1) Line("Use for 32-bit games", onOff(what.boxed)) { what.setBoxed(!what.boxed); changed() }
             Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.all(engine).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
-            PartLines(type, what.own(type), "$RECOMMENDED (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
+            // Others than ours cannot run a whole Wine on Android yet (native/box64).
+            if (what.wine?.kind == Kind.X86) Line(Box64.NAME, "Built in", chosen = true) {}
+            else PartLines(type, what.own(type), "$RECOMMENDED (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
         }
     }
 }

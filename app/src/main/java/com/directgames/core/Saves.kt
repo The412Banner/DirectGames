@@ -89,6 +89,14 @@ object Saves {
         }
     }
 
+    /** The saves in one Windows folder of a game take the place of those in its other one. */
+    fun move(from: File, to: File) {
+        val files = files(File(from, "drive_c"), null)
+        if (files.isEmpty()) return
+        val temp = File(from.parentFile, "move.zip")
+        try { write(files, "", temp); restore(temp, File(to, "drive_c"), null) } finally { temp.delete() }
+    }
+
     // ---- games that are taken out
 
     private val kept get() = File(Paths.files, "kept.json")

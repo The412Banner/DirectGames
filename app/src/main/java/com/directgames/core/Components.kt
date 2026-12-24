@@ -72,7 +72,8 @@ object Components {
     /** The same Proton goes by "DroidDeck-Proton 11-19.1" and "11.0-19.1-arm64ec". */
     fun sameWine(a: String, b: String): Boolean {
         fun version(n: String) = wineVersion.find(n)?.let { it.groupValues[1] + "-" + it.groupValues[2] }
-        return "GE" !in a && "GE" !in b && version(a) != null && version(a) == version(b)
+        fun pc(n: String) = "x86_64" in n
+        return "GE" !in a && "GE" !in b && pc(a) == pc(b) && version(a) != null && version(a) == version(b)
     }
 
     fun remove(part: Part) {
@@ -107,9 +108,10 @@ object Components {
         list().filter { it.ours && it.name !in names }.forEach { Wipe.folder(it.dir) }
         for (wine in list(PartType.WINE)) {
             // A Wine the user added gets our newest display part too.
-            if (wine.ours) ScreenSizes.apply(File(wine.dir, "lib/wine/aarch64-unix/win32u.so")) else runCatching { addDisplayPart(wine.dir) }
+            if (wine.ours) ScreenSizes.apply(File(wine.unix, "win32u.so")) else runCatching { addDisplayPart(wine.dir) }
             makeRunnable(wine.dir)
         }
+        Box64.file.setExecutable(true, true)
         installed.writeText(text)
     }
 
@@ -124,7 +126,7 @@ object Components {
 
     fun makeRunnable(wine: File) {
         File(wine, "bin").listFiles().orEmpty().forEach { it.setExecutable(true, true) }
-        File(wine, "lib/wine/aarch64-unix").listFiles().orEmpty().forEach { it.setExecutable(true, true) }
+        for (k in Kind.entries) File(wine, "lib/wine/${k.unix}").listFiles().orEmpty().forEach { it.setExecutable(true, true) }
     }
 
     // ---- downloads
@@ -234,7 +236,8 @@ object Components {
 
     /** Gives an imported Wine our display part, if we built one for exactly this Wine. */
     private fun addDisplayPart(root: File) {
-        val unix = File(root, "lib/wine/aarch64-unix")
+        val kind = Part(PartType.WINE, "", root, ours = false, forMali = false).kind
+        val unix = File(root, "lib/wine/${kind.unix}")
         val win32u = File(unix, "win32u.so")
         if (!win32u.isFile) throw Archive.Bad("This Wine isn't supported yet")
         val parts = File(Paths.files, "winedirect").listFiles().orEmpty()
@@ -242,7 +245,7 @@ object Components {
         val note = File(root, "display.txt")
         val known = note.takeIf { it.isFile }?.readText()
         val match = parts.firstOrNull { if (known != null) it.name == known else sha256(win32u) in File(it, "wine.txt").readText() } ?: throw Archive.Bad("This Wine isn't supported yet")
-        for (sub in listOf("aarch64-unix", "aarch64-windows", "i386-windows"))
+        for (sub in listOf(kind.unix, kind.windows, "i386-windows"))
             File(match, sub).listFiles().orEmpty().forEach { it.copyTo(File(root, "lib/wine/$sub/${it.name}"), overwrite = true) }
         ScreenSizes.apply(win32u)
         note.writeText(match.name)
