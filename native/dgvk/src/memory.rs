@@ -249,6 +249,12 @@ pub unsafe extern "system" fn map(device: vk::Device, info: *const vk::MemoryMap
     let Some(place) = place else {
         return map1(device, info.memory, info.offset, info.size, vk::MemoryMapFlags::empty(), out);
     };
+    // The driver does it by itself; we only want to know where the memory is.
+    if let (None, Some(f)) = (d.placed, d.map2) {
+        let r = f(device, info, out);
+        if r == vk::Result::SUCCESS { let at = *out as usize - info.offset as usize; blocks(|b| if let Some(b) = b.get_mut(&info.memory.as_raw()) { b.theirs = Some(at); }); }
+        return r;
+    }
     let done = blocks(|b| {
         let block = b.get_mut(&info.memory.as_raw())?;
         let fd = file(&d, info.memory, block.buffer.as_ref(), block.size)?;
@@ -281,7 +287,7 @@ pub unsafe extern "system" fn unmap(device: vk::Device, info: *const vk::MemoryU
     let (Some(d), memory) = (instance::device(device), (*info).memory) else { return vk::Result::ERROR_DEVICE_LOST };
     match blocks(|b| b.get_mut(&memory.as_raw()).and_then(|b| { b.theirs = None; b.at.take().map(|at| (at, b.size)) })) {
         Some((at, size)) => leave(at, size),
-        None => d.raw.unmap_memory(memory),
+        None => match d.unmap2.filter(|_| !(*info).flags.is_empty()) { Some(f) => return f(device, info), None => d.raw.unmap_memory(memory) },
     }
     vk::Result::SUCCESS
 }

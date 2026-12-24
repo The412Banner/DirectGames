@@ -29,6 +29,9 @@ fn file(d: &Device) -> Option<PathBuf> {
     Some(PathBuf::from(folder).join(format!("driver-{hex}.bin")))
 }
 
+/// The cache for shaders of our own, where we keep one.
+pub fn own() -> vk::PipelineCache { vk::PipelineCache::from_raw(OURS.load(Relaxed)) }
+
 pub unsafe fn start(d: &Device) {
     if let Some(f) = file(d) {
         let data = std::fs::read(&f).unwrap_or_default();

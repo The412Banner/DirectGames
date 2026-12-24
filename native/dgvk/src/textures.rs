@@ -1,24 +1,88 @@
 //! Compressed textures of PC games (BC1 to BC7) on graphics chips that cannot read them, as most
 //! Mali ones. Such an image is made in a plain format instead, and when the game copies its packed
-//! data into it, the data is unpacked here first. The game notices nothing; the picture is the same,
-//! it only takes more memory.
+//! data into it, the data is converted first, by the graphics chip itself where it can (convert.rs):
+//! into packed formats it does know, or into plain points. The processor does it for the rest. The
+//! game notices nothing.
 
+use crate::convert::{self, Convert, Job, Work};
 use crate::instance::{self, Device, Instance};
 use crate::{log, memory};
 use ash::vk::{self, Handle};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use std::sync::{Mutex, OnceLock};
 
-/// Whether this driver needs our help. DG_TEXTURES=1 asks for it anyway, for tests.
-pub fn needed(i: &Instance, gpu: vk::PhysicalDevice) -> bool {
-    static NEEDED: OnceLock<bool> = OnceLock::new();
-    *NEEDED.get_or_init(|| {
-        let own = unsafe { i.raw.get_physical_device_features(gpu) }.texture_compression_bc == vk::TRUE;
-        let asked = std::env::var_os("DG_TEXTURES").is_some_and(|v| v == "1");
-        if !own || asked { log!("compressed textures are unpacked here"); }
-        !own || asked
+/// How textures are helped along. `Small` keeps them packed, with `hdr` those of BC6H as well.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Help { None, Processor, Plain, Small { hdr: bool } }
+
+static HELP: OnceLock<Help> = OnceLock::new();
+
+/// Whether this driver needs our help, and which. DG_TEXTURES asks for one way: small, plain or cpu.
+pub fn help(i: &Instance, gpu: vk::PhysicalDevice) -> Help {
+    *HELP.get_or_init(|| {
+        let f = unsafe { i.raw.get_physical_device_features(gpu) };
+        let asked = std::env::var("DG_TEXTURES").unwrap_or_default();
+        if f.texture_compression_bc == vk::TRUE && asked.is_empty() { return Help::None; }
+        let reads = |x| unsafe { i.raw.get_physical_device_format_properties(gpu, x) }.optimal_tiling_features.contains(vk::FormatFeatureFlags::SAMPLED_IMAGE_FILTER_LINEAR | vk::FormatFeatureFlags::TRANSFER_DST);
+        let small = f.texture_compression_astc_ldr == vk::TRUE && f.texture_compression_etc2 == vk::TRUE && reads(vk::Format::ASTC_4X4_UNORM_BLOCK) && reads(vk::Format::EAC_R11G11_UNORM_BLOCK);
+        let computes = unsafe { i.raw.get_physical_device_queue_family_properties(gpu) }.iter().all(|q| q.queue_flags.contains(vk::QueueFlags::COMPUTE) || !q.queue_flags.intersects(vk::QueueFlags::GRAPHICS | vk::QueueFlags::TRANSFER));
+        let h = match asked.as_str() {
+            "cpu" => Help::Processor,
+            _ if !computes => Help::Processor,
+            "plain" => Help::Plain,
+            _ if small => Help::Small { hdr: reads(vk::Format::ASTC_4X4_SFLOAT_BLOCK) },
+            _ => Help::Plain,
+        };
+        log!("compressed textures are converted here: {h:?}");
+        h
     })
+}
+
+pub fn needed(i: &Instance, gpu: vk::PhysicalDevice) -> bool { help(i, gpu) != Help::None }
+
+/// The number of a packed format's shader and what it is told.
+fn shader(f: vk::Format) -> Option<(usize, u32)> {
+    use vk::Format as F;
+    Some(match f {
+        F::BC1_RGB_UNORM_BLOCK | F::BC1_RGB_SRGB_BLOCK => (0, convert::OPAQUE),
+        F::BC1_RGBA_UNORM_BLOCK | F::BC1_RGBA_SRGB_BLOCK => (0, 0),
+        F::BC2_UNORM_BLOCK | F::BC2_SRGB_BLOCK => (1, 0),
+        F::BC3_UNORM_BLOCK | F::BC3_SRGB_BLOCK => (2, 0),
+        F::BC4_UNORM_BLOCK => (3, 0),
+        F::BC4_SNORM_BLOCK => (3, convert::SIGNED),
+        F::BC5_UNORM_BLOCK => (4, 0),
+        F::BC5_SNORM_BLOCK => (4, convert::SIGNED),
+        F::BC6H_UFLOAT_BLOCK => (5, 0),
+        F::BC6H_SFLOAT_BLOCK => (5, convert::SIGNED),
+        F::BC7_UNORM_BLOCK | F::BC7_SRGB_BLOCK => (6, 0),
+        _ => return None,
+    })
+}
+
+/// The packed format that stands in for one of a PC. Theirs and ours have blocks of 4x4 points.
+/// BC1 goes over almost as it is, two colours and a choice for each point, which takes no search.
+fn small(f: vk::Format, hdr: bool) -> Option<vk::Format> {
+    use vk::Format as F;
+    Some(match f {
+        F::BC1_RGB_UNORM_BLOCK | F::BC1_RGBA_UNORM_BLOCK | F::BC2_UNORM_BLOCK | F::BC3_UNORM_BLOCK | F::BC7_UNORM_BLOCK => F::ASTC_4X4_UNORM_BLOCK,
+        F::BC1_RGB_SRGB_BLOCK | F::BC1_RGBA_SRGB_BLOCK | F::BC2_SRGB_BLOCK | F::BC3_SRGB_BLOCK | F::BC7_SRGB_BLOCK => F::ASTC_4X4_SRGB_BLOCK,
+        F::BC4_UNORM_BLOCK => F::EAC_R11_UNORM_BLOCK,
+        F::BC4_SNORM_BLOCK => F::EAC_R11_SNORM_BLOCK,
+        F::BC5_UNORM_BLOCK => F::EAC_R11G11_UNORM_BLOCK,
+        F::BC5_SNORM_BLOCK => F::EAC_R11G11_SNORM_BLOCK,
+        F::BC6H_UFLOAT_BLOCK | F::BC6H_SFLOAT_BLOCK if hdr => F::ASTC_4X4_SFLOAT_BLOCK,
+        _ => return None,
+    })
+}
+
+/// What stands in for `f` in an image of this kind, and whether it is packed.
+fn stand_in(h: Help, f: vk::Format, kind: vk::ImageType) -> Option<(vk::Format, bool)> {
+    if let Help::Small { hdr } = h {
+        // Packed formats of our own exist for flat pictures only.
+        if let Some(s) = small(f, hdr).filter(|_| kind == vk::ImageType::TYPE_2D) { return Some((s, true)); }
+    }
+    plain(f).map(|p| (p.0, false))
 }
 
 /// The plain format that stands in for a packed one, and the bytes of a packed block of 4x4 points.
@@ -39,6 +103,9 @@ pub fn plain(f: vk::Format) -> Option<(vk::Format, usize)> {
 }
 
 fn or_plain(f: vk::Format) -> vk::Format { plain(f).map_or(f, |p| p.0) }
+
+/// What a view of an image shows that has been made packed or plain.
+fn viewed(f: vk::Format, packed: bool) -> vk::Format { if packed { small(f, true).unwrap_or(f) } else { or_plain(f) } }
 
 /// Bytes of one unpacked point.
 fn point(f: vk::Format) -> usize {
@@ -111,19 +178,46 @@ fn unpack(f: vk::Format, from: &[u8], stride: usize, w: usize, h: usize, out: &m
     });
 }
 
+/// What the processor makes of a packed picture, as numbers.
+#[cfg(test)]
+pub fn points(f: vk::Format, from: &[u8], stride: usize, w: usize, h: usize) -> Vec<[f32; 4]> {
+    let p = point(f);
+    let mut out = vec![0u8; w * h * p];
+    unpack(f, from, stride, w, h, &mut out);
+    let signed = matches!(f, vk::Format::BC4_SNORM_BLOCK | vk::Format::BC5_SNORM_BLOCK);
+    let half = |b: &[u8]| { let v = u16::from_le_bytes([b[0], b[1]]) as u32; let (e, m) = (v >> 10 & 31, v & 1023); if e == 0 { m as f32 / 16777216.0 } else { f32::from_bits((e + 112) << 23 | m << 13) } };
+    out.chunks(p).map(|c| {
+        let mut o = [0.0, 0.0, 0.0, 1.0];
+        if p == 8 { for k in 0..4 { o[k] = half(&c[k * 2..]); } } else { for k in 0..p { o[k] = if signed { (c[k] as i8 as f32 / 127.0).max(-1.0) } else { c[k] as f32 / 255.0 }; } }
+        o
+    }).collect()
+}
+
 // ---- memory for unpacked data, kept until the command buffer that uses it starts anew
 
+/// `at` is null where only the graphics chip writes.
 struct Room { buffer: vk::Buffer, memory: vk::DeviceMemory, at: *mut u8, size: usize, used: usize }
 unsafe impl Send for Room {}
 
+/// An image the game believes to be packed in a PC's format.
+#[derive(Clone, Copy)]
+struct Image { format: vk::Format, packed: bool }
+
 #[derive(Default)]
 struct State {
-    images: HashMap<u64, vk::Format>,
+    images: HashMap<u64, Image>,
     /// Buffer to memory and place in it.
     buffers: HashMap<u64, (u64, u64)>,
     pools: HashMap<u64, Vec<u64>>,
     rooms: HashMap<u64, Vec<Room>>,
     free: Vec<Room>,
+    /// What the graphics chip has to convert before a command buffer runs, and ours that do it.
+    jobs: HashMap<u64, Vec<Job>>,
+    works: HashMap<u64, Work>,
+    idle: Vec<Work>,
+    /// Command buffers that are run by others, and the kind of queue the rest are for.
+    inner: HashSet<u64>,
+    families: HashMap<u64, u32>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -134,8 +228,9 @@ fn state<T>(f: impl FnOnce(&mut State) -> T) -> T {
 
 const ROOM: usize = 16 << 20;
 
-unsafe fn new_room(d: &Device, size: usize) -> Option<Room> {
+unsafe fn new_room(d: &Device, size: usize, chip: bool) -> Option<Room> {
     let size = size.max(ROOM);
+    if chip { return chip_room(d, size); }
     let buffer = d.raw.create_buffer(&vk::BufferCreateInfo::default().size(size as u64).usage(vk::BufferUsageFlags::TRANSFER_SRC), None).ok()?;
     let need = d.raw.get_buffer_memory_requirements(buffer);
     let good = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
@@ -153,14 +248,30 @@ unsafe fn new_room(d: &Device, size: usize) -> Option<Room> {
     }
 }
 
-/// `size` bytes that `command` may copy from.
-unsafe fn room(d: &Device, command: u64, size: usize) -> Option<(vk::Buffer, u64, &'static mut [u8])> {
+unsafe fn chip_room(d: &Device, size: usize) -> Option<Room> {
+    let usage = vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::STORAGE_BUFFER;
+    let buffer = d.raw.create_buffer(&vk::BufferCreateInfo::default().size(size as u64).usage(usage), None).ok()?;
+    let need = d.raw.get_buffer_memory_requirements(buffer);
+    let kind = (0..32).filter(|&i| need.memory_type_bits & (1 << i) != 0).max_by_key(|&i| d.kind(i).contains(vk::MemoryPropertyFlags::DEVICE_LOCAL));
+    let memory = kind.and_then(|k| d.raw.allocate_memory(&vk::MemoryAllocateInfo::default().allocation_size(need.size).memory_type_index(k), None).ok());
+    if let Some(memory) = memory {
+        if d.raw.bind_buffer_memory(buffer, memory, 0).is_ok() { return Some(Room { buffer, memory, at: std::ptr::null_mut(), size, used: 0 }); }
+        d.raw.free_memory(memory, None);
+    }
+    d.raw.destroy_buffer(buffer, None);
+    log!("no memory to convert textures");
+    None
+}
+
+/// `size` bytes that `command` may copy from, written by the processor or by the graphics chip.
+unsafe fn room(d: &Device, command: u64, size: usize, chip: bool) -> Option<(vk::Buffer, u64, *mut u8)> {
+    let step = d.convert.as_ref().map_or(256, |c| c.align as usize);
     let take = |r: &mut Room| {
-        let from = r.used.next_multiple_of(256);
-        (from + size <= r.size).then(|| { r.used = from + size; (r.buffer, from as u64, std::slice::from_raw_parts_mut(r.at.add(from), size)) })
+        let from = r.used.next_multiple_of(step);
+        (from + size <= r.size).then(|| { r.used = from + size; (r.buffer, from as u64, if chip { r.at } else { r.at.add(from) }) })
     };
-    if let Some(x) = state(|s| s.rooms.entry(command).or_default().last_mut().and_then(take)) { return Some(x); }
-    let mut new = match state(|s| s.free.iter().position(|r| r.size >= size).map(|i| s.free.swap_remove(i))) { Some(r) => r, None => new_room(d, size)? };
+    if let Some(x) = state(|s| s.rooms.entry(command).or_default().iter_mut().rev().find(|r| r.at.is_null() == chip).and_then(take)) { return Some(x); }
+    let mut new = match state(|s| s.free.iter().position(|r| r.size >= size && r.at.is_null() == chip).map(|i| s.free.swap_remove(i))) { Some(r) => r, None => new_room(d, size, chip)? };
     new.used = 0;
     let got = take(&mut new);
     state(|s| s.rooms.entry(command).or_default().push(new));
@@ -170,6 +281,8 @@ unsafe fn room(d: &Device, command: u64, size: usize) -> Option<(vk::Buffer, u64
 /// The command buffer starts anew or is gone: what it copied from can be used again.
 unsafe fn done(d: &Device, command: u64) {
     let old = state(|s| {
+        s.jobs.remove(&command);
+        if let Some(w) = s.works.remove(&command) { s.idle.push(w); }
         s.free.extend(s.rooms.remove(&command).unwrap_or_default());
         // A loading screen needs much, play afterwards little.
         let keep = s.free.len().min(4);
@@ -183,6 +296,26 @@ pub unsafe fn forget(d: &Device) {
         d.raw.destroy_buffer(r.buffer, None);
         d.raw.free_memory(r.memory, None);
     }
+    for w in state(|s| { s.jobs.clear(); let mut all = std::mem::take(&mut s.idle); all.extend(s.works.drain().map(|w| w.1)); all }) { w.free(&d.raw); }
+    if let Some(c) = &d.convert { c.free(&d.raw); }
+}
+
+/// What converts on the graphics chip, for a new device whose queues can all do it.
+pub unsafe fn converter(i: &Instance, gpu: vk::PhysicalDevice, raw: &ash::Device) -> Option<Convert> {
+    if !matches!(help(i, gpu), Help::Plain | Help::Small { .. }) { return None; }
+    Convert::new(raw, &i.raw.get_physical_device_properties(gpu).limits)
+}
+
+/// Builds the shaders before the first texture comes.
+pub fn warm(d: &std::sync::Arc<Device>) {
+    let Some(c) = &d.convert else { return };
+    let (d, first) = (d.clone(), if matches!(HELP.get(), Some(Help::Small { .. })) { 0 } else { 7 });
+    // The usual ones first.
+    let t = std::thread::Builder::new().name("textures".into()).spawn(move || for n in [0, 2, 4, 6, 3, 5, 1] {
+        let Some(c) = d.convert.as_ref().filter(|c| !c.over.load(std::sync::atomic::Ordering::Relaxed)) else { break };
+        unsafe { c.pipeline(&d.raw, first + n); }
+    });
+    *c.ahead.lock().unwrap() = t.ok();
 }
 
 // ---- what Wine asks about the driver
@@ -205,7 +338,7 @@ fn only_uses(p: &mut vk::FormatProperties) {
 pub unsafe extern "system" fn format1(gpu: vk::PhysicalDevice, f: vk::Format, out: *mut vk::FormatProperties) {
     let Some(i) = instance::latest() else { return };
     let ask = i.raw.fp_v1_0().get_physical_device_format_properties;
-    match plain(f).filter(|_| needed(&i, gpu)) {
+    match stand_in(help(&i, gpu), f, vk::ImageType::TYPE_2D).filter(|_| needed(&i, gpu)) {
         Some((p, _)) => { ask(gpu, p, out); only_uses(&mut *out); }
         None => ask(gpu, f, out),
     }
@@ -214,7 +347,7 @@ pub unsafe extern "system" fn format1(gpu: vk::PhysicalDevice, f: vk::Format, ou
 pub unsafe extern "system" fn format2(gpu: vk::PhysicalDevice, f: vk::Format, out: *mut vk::FormatProperties2) {
     let Some(i) = instance::latest() else { return };
     let ask = i.raw.fp_v1_1().get_physical_device_format_properties2;
-    let Some((p, _)) = plain(f).filter(|_| needed(&i, gpu)) else { return ask(gpu, f, out) };
+    let Some((p, _)) = stand_in(help(&i, gpu), f, vk::ImageType::TYPE_2D).filter(|_| needed(&i, gpu)) else { return ask(gpu, f, out) };
     ask(gpu, p, out);
     only_uses(&mut (*out).format_properties);
     if let Some(l) = memory::find_mut::<vk::FormatProperties3>((*out).p_next, vk::StructureType::FORMAT_PROPERTIES_3) {
@@ -231,7 +364,7 @@ pub unsafe extern "system" fn image_format1(gpu: vk::PhysicalDevice, f: vk::Form
                                             flags: vk::ImageCreateFlags, out: *mut vk::ImageFormatProperties) -> vk::Result {
     let Some(i) = instance::latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let ask = i.raw.fp_v1_0().get_physical_device_image_format_properties;
-    match plain(f).filter(|_| needed(&i, gpu)) {
+    match stand_in(help(&i, gpu), f, kind).filter(|_| needed(&i, gpu)) {
         Some((p, _)) if tiling == vk::ImageTiling::OPTIMAL => ask(gpu, p, kind, tiling, usage, flags & !NOT_OURS, out),
         Some(_) => vk::Result::ERROR_FORMAT_NOT_SUPPORTED,
         None => ask(gpu, f, kind, tiling, usage, flags, out),
@@ -241,7 +374,7 @@ pub unsafe extern "system" fn image_format1(gpu: vk::PhysicalDevice, f: vk::Form
 pub unsafe extern "system" fn image_format2(gpu: vk::PhysicalDevice, info: *const vk::PhysicalDeviceImageFormatInfo2, out: *mut vk::ImageFormatProperties2) -> vk::Result {
     let Some(i) = instance::latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let ask = i.raw.fp_v1_1().get_physical_device_image_format_properties2;
-    let Some((p, _)) = plain((*info).format).filter(|_| needed(&i, gpu)) else { return ask(gpu, info, out) };
+    let Some((p, _)) = stand_in(help(&i, gpu), (*info).format, (*info).ty).filter(|_| needed(&i, gpu)) else { return ask(gpu, info, out) };
     if (*info).tiling != vk::ImageTiling::OPTIMAL { return vk::Result::ERROR_FORMAT_NOT_SUPPORTED; }
     let mut copy = *info;
     copy.format = p;
@@ -249,15 +382,22 @@ pub unsafe extern "system" fn image_format2(gpu: vk::PhysicalDevice, info: *cons
     ask(gpu, &copy, out)
 }
 
-/// Takes the feature back out of what a new device shall have.
-pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo, plain: &mut vk::PhysicalDeviceFeatures) {
-    if !info.p_enabled_features.is_null() {
-        *plain = *info.p_enabled_features;
-        plain.texture_compression_bc = vk::FALSE;
-        info.p_enabled_features = plain;
-    }
+/// Takes the feature back out of what a new device shall have, and puts in those of the stand-ins.
+pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo, own: &mut vk::PhysicalDeviceFeatures) {
+    let small = matches!(HELP.get(), Some(Help::Small { .. }));
+    let change = |f: &mut vk::PhysicalDeviceFeatures| {
+        f.texture_compression_bc = vk::FALSE;
+        if small { (f.texture_compression_astc_ldr, f.texture_compression_etc2) = (vk::TRUE, vk::TRUE); }
+    };
     if let Some(f) = memory::find_mut::<vk::PhysicalDeviceFeatures2>(info.p_next, vk::StructureType::PHYSICAL_DEVICE_FEATURES_2) {
-        f.features.texture_compression_bc = vk::FALSE;
+        change(&mut f.features);
+    } else {
+        if !info.p_enabled_features.is_null() { *own = *info.p_enabled_features; }
+        change(own);
+        info.p_enabled_features = own;
+    }
+    if matches!(HELP.get(), Some(Help::Small { hdr: true })) {
+        if let Some(f) = memory::find_mut::<vk::PhysicalDeviceVulkan13Features>(info.p_next, vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_3_FEATURES) { f.texture_compression_astc_hdr = vk::TRUE; }
     }
 }
 
@@ -266,20 +406,20 @@ pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo, plain: &mut vk::Phys
 pub unsafe extern "system" fn create_image(device: vk::Device, info: *const vk::ImageCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::Image) -> vk::Result {
     let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
     let mut copy = *info;
-    let packed = plain(copy.format);
+    let stand = stand_in(HELP.get().copied().unwrap_or(Help::Processor), copy.format, copy.image_type);
     let mut names: Vec<vk::Format> = Vec::new();
-    if let Some((p, _)) = packed {
+    if let Some((p, packed)) = stand {
         copy.format = p;
         copy.flags &= !NOT_OURS;
         // The list of formats it will be looked at with.
         if let Some(l) = memory::find_mut::<vk::ImageFormatListCreateInfo>(copy.p_next, vk::StructureType::IMAGE_FORMAT_LIST_CREATE_INFO) {
-            names.extend(std::slice::from_raw_parts(l.p_view_formats, l.view_format_count as usize).iter().map(|&f| or_plain(f)));
+            names.extend(std::slice::from_raw_parts(l.p_view_formats, l.view_format_count as usize).iter().map(|&f| viewed(f, packed)));
             l.p_view_formats = names.as_ptr();
         }
     }
     match d.raw.create_image(&copy, None) {
         Ok(i) => {
-            if packed.is_some() { state(|s| s.images.insert(i.as_raw(), (*info).format)); }
+            if let Some((_, packed)) = stand { state(|s| s.images.insert(i.as_raw(), Image { format: (*info).format, packed })); }
             *out = i;
             vk::Result::SUCCESS
         }
@@ -296,11 +436,40 @@ pub unsafe extern "system" fn destroy_image(device: vk::Device, image: vk::Image
 pub unsafe extern "system" fn create_view(device: vk::Device, info: *const vk::ImageViewCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::ImageView) -> vk::Result {
     let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
     let mut copy = *info;
-    copy.format = or_plain(copy.format);
+    copy.format = viewed(copy.format, state(|s| s.images.get(&copy.image.as_raw()).is_some_and(|i| i.packed)));
     match d.raw.create_image_view(&copy, None) { Ok(v) => { *out = v; vk::Result::SUCCESS } Err(e) => e }
 }
 
-// ---- which memory a buffer lies in
+// ---- buffers: our shaders read the game's, and the processor's way needs to know their memory
+
+fn readable(usage: &mut vk::BufferUsageFlags) {
+    if usage.contains(vk::BufferUsageFlags::TRANSFER_SRC) { *usage |= vk::BufferUsageFlags::STORAGE_BUFFER; }
+}
+
+/// The usage may also be given in a structure of its own, which then counts alone.
+unsafe fn readable_buffer(info: &mut vk::BufferCreateInfo) {
+    readable(&mut info.usage);
+    if let Some(u) = memory::find_mut::<vk::BufferUsageFlags2CreateInfoKHR>(info.p_next, vk::StructureType::BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR) {
+        if u.usage.contains(vk::BufferUsageFlags2KHR::TRANSFER_SRC) { u.usage |= vk::BufferUsageFlags2KHR::STORAGE_BUFFER; }
+    }
+}
+
+pub unsafe extern "system" fn create_buffer(device: vk::Device, info: *const vk::BufferCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::Buffer) -> vk::Result {
+    let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
+    let mut copy = *info;
+    if d.convert.is_some() { readable_buffer(&mut copy); }
+    match d.raw.create_buffer(&copy, None) { Ok(b) => { *out = b; vk::Result::SUCCESS } Err(e) => e }
+}
+
+/// What a buffer will need has to be answered for the buffer we really make.
+pub unsafe extern "system" fn buffer_needs(device: vk::Device, info: *const vk::DeviceBufferMemoryRequirements, out: *mut vk::MemoryRequirements2) {
+    let Some(d) = instance::device(device) else { return };
+    let mut buffer = *(*info).p_create_info;
+    if d.convert.is_some() { readable_buffer(&mut buffer); }
+    let mut copy = *info;
+    copy.p_create_info = &buffer;
+    if let Some(f) = d.buffer_needs { f(device, &copy, out); }
+}
 
 pub unsafe extern "system" fn bind(device: vk::Device, buffer: vk::Buffer, memory: vk::DeviceMemory, offset: u64) -> vk::Result {
     let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
@@ -335,15 +504,52 @@ unsafe fn unpack_region(d: &Device, command: vk::CommandBuffer, source: vk::Buff
     let data = std::slice::from_raw_parts(at as *const u8, length).get(from..)?;
     let data = &data[..data.len().min(picture * layers)];
     let one = w * h * p;
-    let (buffer, place, out) = room(d, command.as_raw(), one * layers)?;
+    let (buffer, place, at) = room(d, command.as_raw(), one * layers, false)?;
+    let out = std::slice::from_raw_parts_mut(at, one * layers);
     for i in 0..layers { unpack(f, data.get(i * picture..)?, stride, w, h, &mut out[i * one..(i + 1) * one]); }
     Some((buffer, vk::BufferImageCopy { buffer_offset: place, buffer_row_length: 0, buffer_image_height: 0, ..*r }))
 }
 
+/// Has the graphics chip convert what `r` would copy, and copies the result.
+unsafe fn convert_region(d: &Device, c: &Convert, command: vk::CommandBuffer, source: vk::Buffer, image: vk::Image, layout: vk::ImageLayout, i: Image, r: &vk::BufferImageCopy) -> Option<()> {
+    let ((n, flags), block) = (shader(i.format)?, plain(i.format)?.1 as u32);
+    let (w, h) = (r.image_extent.width, r.image_extent.height);
+    let (across, down) = (w.div_ceil(4), h.div_ceil(4));
+    let row = if r.buffer_row_length == 0 { across } else { r.buffer_row_length.div_ceil(4) };
+    let layer = row * if r.buffer_image_height == 0 { down } else { r.buffer_image_height.div_ceil(4) };
+    // Bytes that 4x4 points take afterwards.
+    let result = if !i.packed { 16 * point(i.format) as u64 } else if matches!(n, 3) { 8 } else { 16 };
+    let one = across as u64 * down as u64 * result;
+    let all = r.image_subresource.layer_count * r.image_extent.depth;
+    // As many layers at once as a shader can see.
+    let step = (c.most / one.max(layer as u64 * block as u64 + c.align)).min(all as u64) as u32;
+    if step == 0 { return None; }
+    let mut done = 0;
+    while done < all {
+        let layers = step.min(all - done);
+        let bytes = one * layers as u64;
+        let (to, place, _) = room(d, command.as_raw(), bytes as usize, true)?;
+        let job = Job { shader: if i.packed { n } else { n + 7 }, flags, from: source, offset: r.buffer_offset + done as u64 * layer as u64 * block as u64, row, layer, block, size: (w, h), layers, to, place, bytes };
+        state(|s| s.jobs.entry(command.as_raw()).or_default().push(job));
+        let mut copy = vk::BufferImageCopy { buffer_offset: place, buffer_row_length: 0, buffer_image_height: 0, ..*r };
+        if !i.packed { (copy.buffer_row_length, copy.buffer_image_height) = (across * 4, down * 4); }
+        if r.image_extent.depth > 1 { copy.image_offset.z += done as i32; copy.image_extent.depth = layers; }
+        else { copy.image_subresource.base_array_layer += done; copy.image_subresource.layer_count = layers; }
+        d.raw.cmd_copy_buffer_to_image(command, to, image, layout, &[copy]);
+        done += layers;
+    }
+    Some(())
+}
+
 unsafe fn copy_in(command: vk::CommandBuffer, source: vk::Buffer, image: vk::Image, layout: vk::ImageLayout, regions: &[vk::BufferImageCopy]) -> bool {
-    let Some(f) = state(|s| s.images.get(&image.as_raw()).copied()) else { return false };
+    let Some(i) = state(|s| s.images.get(&image.as_raw()).copied()) else { return false };
     let Some(d) = instance::any_device() else { return false };
+    let f = i.format;
+    let chip = d.convert.as_ref().filter(|_| !state(|s| s.inner.contains(&command.as_raw())));
     for r in regions {
+        if let Some(c) = chip { if convert_region(&d, c, command, source, image, layout, i, r).is_some() { continue; } }
+        // The processor makes plain points only.
+        if i.packed { log!("a texture could not be converted"); continue; }
         match unpack_region(&d, command, source, f, r) {
             Some((buffer, r)) => d.raw.cmd_copy_buffer_to_image(command, buffer, image, layout, &[r]),
             None => {
@@ -370,6 +576,28 @@ pub unsafe extern "system" fn copy2(command: vk::CommandBuffer, info: *const vk:
     copy(command, i.src_buffer, i.dst_image, i.dst_image_layout, regions.len() as u32, regions.as_ptr());
 }
 
+/// What we hold is not what the game believes, and larger than the room it has for it.
+fn ours_out(image: vk::Image) -> bool {
+    let ours = state(|s| s.images.contains_key(&image.as_raw()));
+    static SAID: OnceLock<()> = OnceLock::new();
+    if ours { SAID.get_or_init(|| log!("the game wants a compressed texture back: left out")); }
+    ours
+}
+
+pub unsafe extern "system" fn copy_out(command: vk::CommandBuffer, image: vk::Image, layout: vk::ImageLayout, to: vk::Buffer, count: u32, regions: *const vk::BufferImageCopy) {
+    if ours_out(image) { return; }
+    if let Some(d) = instance::any_device() { d.raw.cmd_copy_image_to_buffer(command, image, layout, to, std::slice::from_raw_parts(regions, count as usize)); }
+}
+
+pub unsafe extern "system" fn copy_out2(command: vk::CommandBuffer, info: *const vk::CopyImageToBufferInfo2) {
+    let i = &*info;
+    let regions: Vec<vk::BufferImageCopy> = std::slice::from_raw_parts(i.p_regions, i.region_count as usize).iter().map(|r| vk::BufferImageCopy {
+        buffer_offset: r.buffer_offset, buffer_row_length: r.buffer_row_length, buffer_image_height: r.buffer_image_height,
+        image_subresource: r.image_subresource, image_offset: r.image_offset, image_extent: r.image_extent,
+    }).collect();
+    copy_out(command, i.src_image, i.src_image_layout, i.dst_buffer, regions.len() as u32, regions.as_ptr());
+}
+
 // ---- when a command buffer is done with its data
 
 pub unsafe extern "system" fn begin(command: vk::CommandBuffer, info: *const vk::CommandBufferBeginInfo) -> vk::Result {
@@ -378,12 +606,73 @@ pub unsafe extern "system" fn begin(command: vk::CommandBuffer, info: *const vk:
     d.raw.begin_command_buffer(command, &*info).err().unwrap_or(vk::Result::SUCCESS)
 }
 
+/// The game has told everything: now ours is written that runs before it.
+pub unsafe extern "system" fn end(command: vk::CommandBuffer) -> vk::Result {
+    let Some(d) = instance::any_device() else { return vk::Result::ERROR_DEVICE_LOST };
+    if let (Some(c), Some(mut jobs)) = (&d.convert, state(|s| s.jobs.remove(&command.as_raw()))) {
+        let (family, old) = state(|s| {
+            let f = s.pools.iter().find(|(_, l)| l.contains(&command.as_raw())).and_then(|(p, _)| s.families.get(p)).copied().unwrap_or(d.family);
+            (f, s.idle.iter().position(|w| w.holds(f, jobs.len())).map(|i| s.idle.swap_remove(i)))
+        });
+        match c.record(&d.raw, family, old, &mut jobs) {
+            Ok(w) => state(|s| { s.works.insert(command.as_raw(), w); }),
+            Err(e) => log!("textures could not be converted: {e:?}"),
+        }
+    }
+    d.raw.end_command_buffer(command).err().unwrap_or(vk::Result::SUCCESS)
+}
+
+/// `commands` with ours before those that need them, or None if none does.
+fn joined(commands: impl Iterator<Item = u64> + Clone) -> Option<Vec<vk::CommandBuffer>> {
+    state(|s| commands.clone().any(|c| s.works.contains_key(&c)).then(|| commands.flat_map(|c| s.works.get(&c).map(|w| w.command).into_iter().chain([vk::CommandBuffer::from_raw(c)])).collect()))
+}
+
+pub unsafe extern "system" fn submit(queue: vk::Queue, count: u32, infos: *const vk::SubmitInfo, fence: vk::Fence) -> vk::Result {
+    let Some(d) = instance::any_device() else { return vk::Result::ERROR_DEVICE_LOST };
+    let mut all = if count == 0 { Vec::new() } else { std::slice::from_raw_parts(infos, count as usize).to_vec() };
+    let mut keep = Vec::new();
+    for i in all.iter_mut().filter(|i| i.command_buffer_count > 0) {
+        if let Some(l) = joined(std::slice::from_raw_parts(i.p_command_buffers, i.command_buffer_count as usize).iter().map(|c| c.as_raw())) {
+            (i.p_command_buffers, i.command_buffer_count) = (l.as_ptr(), l.len() as u32);
+            keep.push(l);
+        }
+    }
+    d.raw.queue_submit(queue, &all, fence).err().unwrap_or(vk::Result::SUCCESS)
+}
+
+pub unsafe extern "system" fn submit2(queue: vk::Queue, count: u32, infos: *const vk::SubmitInfo2, fence: vk::Fence) -> vk::Result {
+    let Some(d) = instance::any_device() else { return vk::Result::ERROR_DEVICE_LOST };
+    let mut all = if count == 0 { Vec::new() } else { std::slice::from_raw_parts(infos, count as usize).to_vec() };
+    let mut keep = Vec::new();
+    for i in all.iter_mut().filter(|i| i.command_buffer_info_count > 0) {
+        let theirs = std::slice::from_raw_parts(i.p_command_buffer_infos, i.command_buffer_info_count as usize);
+        if let Some(l) = joined(theirs.iter().map(|c| c.command_buffer.as_raw())) {
+            let l: Vec<vk::CommandBufferSubmitInfo> = l.into_iter().map(|c| theirs.iter().find(|t| t.command_buffer == c).copied().unwrap_or(vk::CommandBufferSubmitInfo::default().command_buffer(c))).collect();
+            (i.p_command_buffer_infos, i.command_buffer_info_count) = (l.as_ptr(), l.len() as u32);
+            keep.push(l);
+        }
+    }
+    let Some(f) = d.submit2 else { return vk::Result::ERROR_UNKNOWN };
+    f(queue, all.len() as u32, all.as_ptr(), fence)
+}
+
+pub unsafe extern "system" fn create_pool(device: vk::Device, info: *const vk::CommandPoolCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::CommandPool) -> vk::Result {
+    let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
+    match d.raw.create_command_pool(&*info, None) {
+        Ok(p) => { state(|s| s.families.insert(p.as_raw(), (*info).queue_family_index)); *out = p; vk::Result::SUCCESS }
+        Err(e) => e,
+    }
+}
+
 pub unsafe extern "system" fn allocate_commands(device: vk::Device, info: *const vk::CommandBufferAllocateInfo, out: *mut vk::CommandBuffer) -> vk::Result {
     let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
     let r = (d.raw.fp_v1_0().allocate_command_buffers)(device, info, out);
     if r == vk::Result::SUCCESS {
         let new = std::slice::from_raw_parts(out, (*info).command_buffer_count as usize);
-        state(|s| s.pools.entry((*info).command_pool.as_raw()).or_default().extend(new.iter().map(|c| c.as_raw())));
+        state(|s| {
+            s.pools.entry((*info).command_pool.as_raw()).or_default().extend(new.iter().map(|c| c.as_raw()));
+            for c in new { if (*info).level == vk::CommandBufferLevel::SECONDARY { s.inner.insert(c.as_raw()); } else { s.inner.remove(&c.as_raw()); } }
+        });
     }
     r
 }
@@ -404,7 +693,7 @@ pub unsafe extern "system" fn reset_pool(device: vk::Device, pool: vk::CommandPo
 
 pub unsafe extern "system" fn destroy_pool(device: vk::Device, pool: vk::CommandPool, _: *const vk::AllocationCallbacks) {
     let Some(d) = instance::device(device) else { return };
-    for c in state(|s| s.pools.remove(&pool.as_raw()).unwrap_or_default()) { done(&d, c); }
+    for c in state(|s| { s.families.remove(&pool.as_raw()); s.pools.remove(&pool.as_raw()).unwrap_or_default() }) { done(&d, c); }
     d.raw.destroy_command_pool(pool, None);
 }
 

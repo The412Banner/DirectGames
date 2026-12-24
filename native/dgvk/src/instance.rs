@@ -26,6 +26,13 @@ pub struct Device {
     pub placed: Option<memory::Way>,
     /// Set when we unpack textures, see textures.rs.
     pub textures: bool,
+    /// The graphics chip converts them.
+    pub convert: Option<crate::convert::Convert>,
+    pub submit2: Option<vk::PFN_vkQueueSubmit2>,
+    pub buffer_needs: Option<vk::PFN_vkGetDeviceBufferMemoryRequirements>,
+    /// The driver's own way to put memory at a given address.
+    pub map2: Option<vk::PFN_vkMapMemory2KHR>,
+    pub unmap2: Option<vk::PFN_vkUnmapMemory2KHR>,
     /// Names the driver and chip that finished shaders belong to.
     pub cache_id: [u8; 16],
     /// A family of queues the game uses.
@@ -184,6 +191,11 @@ pub unsafe extern "system" fn device_extensions(gpu: vk::PhysicalDevice, layer: 
     }
 }
 
+unsafe fn named(raw: &ash::Device, i: &Instance, name: &CStr, before: &CStr) -> vk::PFN_vkVoidFunction {
+    let ask = i.raw.fp_v1_0().get_device_proc_addr;
+    ask(raw.handle(), name.as_ptr()).or_else(|| ask(raw.handle(), before.as_ptr()))
+}
+
 pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *const vk::DeviceCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::Device) -> vk::Result {
     let Some(instance) = latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let have = instance.raw.enumerate_device_extension_properties(gpu).unwrap_or_default();
@@ -221,6 +233,11 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         kinds: all.memory_types_as_slice().iter().map(|t| t.property_flags).collect(),
         placed: None,
         textures: unpack,
+        convert: None,
+        submit2: named(&raw, &instance, c"vkQueueSubmit2", c"vkQueueSubmit2KHR").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkQueueSubmit2>(f)),
+        buffer_needs: named(&raw, &instance, c"vkGetDeviceBufferMemoryRequirements", c"vkGetDeviceBufferMemoryRequirementsKHR").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkGetDeviceBufferMemoryRequirements>(f)),
+        map2: named(&raw, &instance, c"vkMapMemory2KHR", c"vkMapMemory2").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkMapMemory2KHR>(f)),
+        unmap2: named(&raw, &instance, c"vkUnmapMemory2KHR", c"vkUnmapMemory2").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkUnmapMemory2KHR>(f)),
         family: (*info).p_queue_create_infos.as_ref().map_or(0, |q| q.queue_family_index),
         // Now, because libraries stay loaded: a program that has tried DirectX 10 once is not one for ever.
         api: api::exact(instance.api),
@@ -232,10 +249,12 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         d.placed = memory::choose(&d);
         match d.placed { Some(w) => log!("memory for a 32-bit game by {w:?}"), None => log!("this driver has no way to give memory to a 32-bit game") }
     }
+    if unpack { d.convert = textures::converter(&d.instance, gpu, &d.raw); }
     let d = Arc::new(d);
     *out = d.raw.handle();
     DEVICES.lock().unwrap().get_or_insert_with(HashMap::new).insert(d.raw.handle().as_raw(), d.clone());
     shaders::start(&d);
+    textures::warm(&d);
     vk::Result::SUCCESS
 }
 

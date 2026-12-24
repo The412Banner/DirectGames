@@ -3,6 +3,7 @@
 //! Android display buffers that go to the app over one socket.
 
 mod api;
+mod convert;
 mod instance;
 mod memory;
 mod shaders;
@@ -82,6 +83,13 @@ fn unpacking(name: &CStr) -> Option<Function> {
         b"vkCreateImage" => textures::create_image as vk::PFN_vkCreateImage,
         b"vkDestroyImage" => textures::destroy_image as vk::PFN_vkDestroyImage,
         b"vkCreateImageView" => textures::create_view as vk::PFN_vkCreateImageView,
+        b"vkCreateBuffer" => textures::create_buffer as vk::PFN_vkCreateBuffer,
+        b"vkGetDeviceBufferMemoryRequirements" => textures::buffer_needs as vk::PFN_vkGetDeviceBufferMemoryRequirements,
+        b"vkGetDeviceBufferMemoryRequirementsKHR" => textures::buffer_needs as vk::PFN_vkGetDeviceBufferMemoryRequirements,
+        b"vkEndCommandBuffer" => textures::end as vk::PFN_vkEndCommandBuffer,
+        b"vkQueueSubmit" => textures::submit as vk::PFN_vkQueueSubmit,
+        b"vkQueueSubmit2" => textures::submit2 as vk::PFN_vkQueueSubmit2,
+        b"vkQueueSubmit2KHR" => textures::submit2 as vk::PFN_vkQueueSubmit2,
         b"vkBindBufferMemory" => textures::bind as vk::PFN_vkBindBufferMemory,
         b"vkBindBufferMemory2" => textures::bind2 as vk::PFN_vkBindBufferMemory2,
         b"vkBindBufferMemory2KHR" => textures::bind2 as vk::PFN_vkBindBufferMemory2,
@@ -89,6 +97,10 @@ fn unpacking(name: &CStr) -> Option<Function> {
         b"vkCmdCopyBufferToImage" => textures::copy as vk::PFN_vkCmdCopyBufferToImage,
         b"vkCmdCopyBufferToImage2" => textures::copy2 as vk::PFN_vkCmdCopyBufferToImage2,
         b"vkCmdCopyBufferToImage2KHR" => textures::copy2 as vk::PFN_vkCmdCopyBufferToImage2,
+        b"vkCmdCopyImageToBuffer" => textures::copy_out as vk::PFN_vkCmdCopyImageToBuffer,
+        b"vkCmdCopyImageToBuffer2" => textures::copy_out2 as vk::PFN_vkCmdCopyImageToBuffer2,
+        b"vkCmdCopyImageToBuffer2KHR" => textures::copy_out2 as vk::PFN_vkCmdCopyImageToBuffer2,
+        b"vkCreateCommandPool" => textures::create_pool as vk::PFN_vkCreateCommandPool,
         b"vkBeginCommandBuffer" => textures::begin as vk::PFN_vkBeginCommandBuffer,
         b"vkAllocateCommandBuffers" => textures::allocate_commands as vk::PFN_vkAllocateCommandBuffers,
         b"vkFreeCommandBuffers" => textures::free_commands as vk::PFN_vkFreeCommandBuffers,
