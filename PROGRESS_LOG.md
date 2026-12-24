@@ -1,5 +1,9 @@
 # Progress log
 
+## 2026-12-23 7:44 PM EST — v0.7.8 (branch feat/opengl, building): the HUD stays where it was put, for each game
+- Owner: the menu fix and the small graph work. The HUD did not come back where he had moved it: it was put there while still hidden, without a size, and so always landed in the corner.
+- Its place is now kept per game (a new game starts with the last one) and set once the HUD is on screen. It may hang over the edge as far as it was dragged, but always stays in reach.
+
 ## 2026-12-23 7:40 PM EST — v0.7.7 (5fb4cdc5): OpenGL's graph small, in the top left corner
 - Owner: it was far too big. Now 96x50 points of the game's own picture instead of 251x100 at double size; a graph this small shows only its highest and lowest number (patch in Mesa, the numbers lay on top of each other). Looked at in Balatro without a display. The HUD starts in the same corner and lies over it when it is there.
 

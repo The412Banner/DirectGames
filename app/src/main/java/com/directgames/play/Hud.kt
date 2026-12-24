@@ -11,10 +11,11 @@ import com.winlator.star.widget.fusionhud.FusionHudView
 import com.winlator.star.widget.fusionhud.FusionSize
 
 /** Our FusionHUD (github.com/The412Banner/FusionHUD), fed with the times frames really appeared. */
-class Hud(context: Context, gpu: String, wine: String) {
+class Hud(context: Context, gpu: String, wine: String, private val place: Pair<Float, Float>?, moved: (Float, Float) -> Unit) {
     private val times = DisplayTimes()
     val holder = FrameLayout(context)
     private val view: FusionHudView
+    private var placed = false
 
     init {
         AppThemeState.setCurrentAccentArgb(0xFF22D3EE.toInt())
@@ -26,11 +27,17 @@ class Hud(context: Context, gpu: String, wine: String) {
             setDisplayServer("Direct")
             setOnSizeCycledListener { Settings.hud = it }
             setOnLockChangedListener { Settings.hudLocked = it }
-            setOnMovedListener { x, y -> Settings.hudPlace = x to y }
+            setOnMovedListener { x, y -> placed = true; moved(x, y) }
         }
         holder.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         holder.clipChildren = false
-        view.post { Settings.hudPlace?.let { (x, y) -> view.x = x.coerceIn(0f, maxOf(0f, (holder.width - view.width).toFloat())); view.y = y.coerceIn(0f, maxOf(0f, (holder.height - view.height).toFloat())) } }
+        // Only a view that is on screen has a size to place it by.
+        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (!placed && holder.width > 0 && view.width > 0) {
+                placed = true
+                place?.let { (x, y) -> view.x = seen(x, holder.width, view.width); view.y = seen(y, holder.height, view.height) }
+            }
+        }
         apply()
     }
 
@@ -49,6 +56,12 @@ class Hud(context: Context, gpu: String, wine: String) {
     }
 
     companion object {
+        /** As it was, but never so far out that it cannot be caught again. */
+        fun seen(at: Float, room: Int, size: Int): Float {
+            val part = minOf(size / 2f, 96f)
+            return at.coerceIn(part - size, maxOf(part - size, room - part))
+        }
+
         const val OFF = "off"
 
         /** What can be shown or hidden, with FusionHUD's own names for it. */

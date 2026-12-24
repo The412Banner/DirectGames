@@ -332,4 +332,12 @@ class CoreTest {
         assertEquals("settings", File(game, "system.reg").readText())
         assertFalse(big.exists())
     }
+
+    @Test fun `the HUD comes back where it was and stays in reach`() {
+        assertEquals(498.7f, com.directgames.play.Hud.seen(498.7f, 1920, 1100), 0f)
+        assertEquals(-9.6f, com.directgames.play.Hud.seen(-9.6f, 1080, 60), 0f)
+        assertEquals(1824f, com.directgames.play.Hud.seen(5000f, 1920, 1100), 0f)
+        assertEquals(-1004f, com.directgames.play.Hud.seen(-3000f, 1920, 1100), 0f)
+        assertEquals(-30f, com.directgames.play.Hud.seen(-50f, 1080, 60), 0f)
+    }
 }

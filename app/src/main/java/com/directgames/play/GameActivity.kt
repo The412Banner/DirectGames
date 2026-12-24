@@ -75,7 +75,11 @@ class GameActivity : ComponentActivity() {
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
-        val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "")
+        val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "", entry.hudPlace ?: Settings.hudPlace) { x, y ->
+            // Each game keeps its own place; a new game starts with the last one.
+            Settings.hudPlace = x to y
+            keep { it.copy(hudPlace = x to y) }
+        }
         counter.holder.visibility = View.GONE
         hud = counter
         setContentView(FrameLayout(this).apply {
