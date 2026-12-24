@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 12:26 PM EST — x86-64 Wine runs inside the app (feat/stores eec11e3a, installed, not on main)
+- Installed 12:24 PM (sha fd9bec85, WipeCheck SAFE). Added 11.0-19.1-x86_64 through Settings > Components on the Odin (about 25 s with download), AIO D3D11 on it: 120 fps (display limit), HUD fine, closed by the user normally, logs name Box64 0.4.5 Extreme.
+- Found and fixed: the first start failed (ENXIO) because a socket of wineserver in the pattern was copied; an added x86-64 Wine no longer becomes the choice for all games. The general Wine on the Odin was set back to Recommended.
+- NOT tested in the app: a real game, controller, saves moving between the two kinds, SteamLite and store starts on x86-64 Wine, sound heard by ear.
+
 ## 2026-12-24 12:35 PM EST — x86-64 Wine works outside the app; in the app next (feat/stores f89744a3)
 - Box64 (native/box64, 37a6acf7a + android.patch, workflow box64.yml): signal mask kept over longjmp, qsort_r, new wrappers for libaaudio, liblog, __system_property_get. Community 0.4.x builds hang, so only ours is offered for x86-64 Wine.
 - Proven in the test place (Odin, script runs): AIO dx7-dx12, Vulkan, OpenGL (64 bit), dx7-dx11, OpenGL (32 bit); sound in real time (64 + 32 bit); video files (64 + 32 bit); https; controller DLL loads.
