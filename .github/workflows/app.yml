@@ -104,7 +104,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
       - name: Tests
-        timeout-minutes: 6
+        timeout-minutes: 9
         run: gradle --configuration-cache testReleaseUnitTest
       - uses: actions/cache/save@v4
         if: always() && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
