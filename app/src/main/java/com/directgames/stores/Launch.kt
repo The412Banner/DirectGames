@@ -40,7 +40,7 @@ object Launch {
         val o = game.origin
         val exe = File(r.getString("exe"))
         val dir = (programs(o).firstOrNull { it.name == o.options["program"] }?.folder ?: o.options["folder"])?.let { File(place(game), it.replace('\\', '/')) }?.takeIf { it.isDirectory && exe.startsWith(place(game)) } ?: exe.parentFile!!
-        val setup = runCatching { JSONArray(o.options["setup"] ?: "[]").objects().map { s -> (listOf(s.getString("program")) + Runner.split(s.optString("arguments"))).map { it.replace("{folder}", com.directgames.core.WindowsFolder.path(place(game))) } } }.getOrDefault(emptyList())
+        val setup = runCatching { JSONArray(o.options["setup"] ?: "[]").objects().map { s -> (listOf(File(place(game), s.getString("program")).path) + strings(s.optJSONArray("arguments"))).map { it.replace("{folder}", com.directgames.core.WindowsFolder.path(place(game))) } } }.getOrDefault(emptyList())
         return Start(exe, strings(r.optJSONArray("arguments")), env, if (r.isNull("instead")) null else strings(r.optJSONArray("instead")), strings(r.optJSONArray("overrides")), dir, setup)
     }
 
