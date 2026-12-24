@@ -182,7 +182,7 @@ class Runner private constructor(private val process: Process, private val env: 
             )
             val log = record.wine
             record.dir?.let { d ->
-                if (typed["WINEDEBUG"] == null && variables(game.variables)["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,+loaddll,+timestamp"
+                if (typed["WINEDEBUG"] == null && variables(game.variables)["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,fixme-keyboard,+loaddll,+timestamp"
                 env["DXVK_LOG_PATH"] = WindowsFolder.path(d)
             }
             val what = when {
