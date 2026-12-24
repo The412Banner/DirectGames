@@ -396,14 +396,25 @@ fun SavesSheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onC
             Toast.makeText(activity, r.fold({ if (it == null) "Nothing to back up yet" else done }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
         }
     }
+    // What was brought in is offered for use at once.
+    fun bring(f: File) {
+        busy = true
+        scope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { Saves.take(game, f) } }
+            busy = false; mode = ""; list = Saves.list(game); version++
+            r.onSuccess { ask = it }.onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val others by produceState(emptyList<File>(), version) { value = withContext(Dispatchers.IO) { runCatching { Saves.others(game) }.getOrDefault(emptyList()) } }
     val chosen = ask
     when {
         busy -> Sheet(game.name, {}) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         chosen != null -> Sheet(day(chosen.date), { ask = null }) {
             Line("Restore") { run("Restored") { Saves.restore(game, chosen.file); Unit } }
+            Line("Export for Bannerlator") { run("Saved in Download/Winlator/Backups/GameSaves") { Saves.export(game, chosen.file) } }
             Line("Delete", warn = true) { chosen.file.delete(); list = Saves.list(game); ask = null }
         }
-        mode == "import" -> FilePicker("Import backup", { mode = "" }, folder = false, accept = { it.extension.equals("zip", true) }) { f -> run("Imported") { Saves.take(game, f) } }
+        mode == "import" -> FilePicker("Import backup", { mode = "" }, folder = false, accept = { it.extension.equals("zip", true) }) { f -> bring(f) }
         mode == "folder" -> FilePicker("Extra save folder", { mode = "" }, folder = true, accept = { false }, start = File(game.exe).parentFile) { f -> mode = ""; onChange(game.copy(saveFolder = f.path)) }
         else -> Sheet(game.name, onClose, bottom = { PillButton("Import") { mode = "import" }; PillButton("Back up now", main = true) { run("Backed up") { Saves.backUp(game, automatic = false) } } }) {
             val state = remember(busy, version) { CloudSaves.state(game) }
@@ -415,6 +426,7 @@ fun SavesSheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onC
             }
             for (b in list) Line(day(b.date), if (b.automatic) "Automatic" else null) { ask = b }
             if (list.isEmpty()) Text("No backups yet", Modifier.padding(12.dp), color = Color.White)
+            for (f in others) Line("From Bannerlator", day(f.lastModified())) { bring(f) }
             Line("Extra save folder", game.saveFolder?.let { File(it).name } ?: "None") { if (game.saveFolder == null) mode = "folder" else onChange(game.copy(saveFolder = null)) }
         }
     }

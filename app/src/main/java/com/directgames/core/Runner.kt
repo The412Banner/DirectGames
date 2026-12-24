@@ -214,6 +214,15 @@ class Runner private constructor(private val process: Process, private val env: 
             done.writeText(mark)
         }
 
+        /** Sets up [game]'s Windows without starting anything. */
+        fun makeWindows(game: GameEntry) {
+            fun part(t: PartType) = Components.chosen(t, game.parts[t])
+            val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
+            val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
+            Paths.run.mkdirs()
+            WindowsFolder.prepare(game, wine, fex, Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = part(PartType.DRIVER) == null), part(PartType.VKD3D), windowsParts(game).filter { it.installed }.toSet())
+        }
+
         /** The Windows components a game gets: the user's choice, or what its files ask for. */
         fun windowsParts(game: GameEntry): Set<WindowsPart> {
             game.windowsParts?.let { return it }

@@ -639,4 +639,17 @@ class CoreTest {
         f.up(2); f.down(1, all[1].x, all[1].y); f.up(1)
         assertTrue(keys.isEmpty())
     }
+
+    @Test fun `saves of other apps find their place`() {
+        fun p(n: String) = com.directgames.core.Saves.place(n, "xuser")
+        assertEquals("windows/users/xuser/Documents/My Games/A/1.sav", p("/drive_c/users/steamuser/Documents/My Games/A/1.sav"))
+        assertEquals("windows/users/xuser/AppData/Local/A/1.sav", p("drive_c/users/xuser/AppData/Local/A/1.sav"))
+        assertEquals("windows/users/Public/Documents/x", p("drive_c/users/Public/Documents/x"))
+        assertEquals("windows/ProgramData/Steam/e/1/s", p("/drive_c/ProgramData/Steam/e/1/s"))
+        // Packed anew, with a folder around it, or only the user's part.
+        assertEquals("windows/users/xuser/Saved Games/A/s", p("My backup/drive_c/users/abc/Saved Games/A/s"))
+        assertEquals("windows/users/xuser/AppData/Roaming/A/s", p("AppData\\Roaming\\A\\s"))
+        assertNull(p("drive_c/users/xuser/Desktop/Game.lnk"))
+        assertNull(p("readme.txt")); assertNull(p("drive_c/users/../../x")); assertNull(p("drive_c/windows/system.ini"))
+    }
 }

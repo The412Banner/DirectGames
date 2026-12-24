@@ -87,9 +87,56 @@ object Saves {
         }
     }
 
+    /** Marks a backup that came from another app: it is laid over what is there, nothing is removed first. */
+    private const val FOREIGN = "other"
+
+    /** The name of the user in [windows] (Wine's own choice). */
+    private fun user(windows: File) = File(windows, "users").listFiles().orEmpty().filter { it.isDirectory && !it.name.equals("Public", true) }.let { l -> l.firstOrNull { File(it, "AppData").isDirectory } ?: l.firstOrNull() }?.name ?: "xuser"
+
+    /**
+     * Where a file from another app's backup belongs in ours; null = nowhere. Bannerlator, Winlator
+     * and GameHub pack "drive_c/users/NAME/...", and people pack such folders anew in many ways.
+     */
+    fun place(name: String, user: String): String? {
+        var p = name.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }
+        if (p.isEmpty() || ".." in p) return null
+        p.indexOfFirst { it.equals("drive_c", true) }.let { if (it >= 0) p = p.drop(it + 1) }
+        val users = p.indexOfFirst { it.equals("users", true) }
+        val data = p.indexOfFirst { it.equals("ProgramData", true) }
+        val own = p.indexOfFirst { n -> listOf("AppData", "Documents", "My Documents", "Saved Games").any { n.equals(it, true) } }
+        p = when {
+            users >= 0 && p.size > users + 2 -> listOf("users", if (p[users + 1].equals("Public", true)) "Public" else user) + p.drop(users + 2)
+            data >= 0 && p.size > data + 1 -> listOf("ProgramData") + p.drop(data + 1)
+            own >= 0 && p.size > own + 1 -> listOf("users", user) + p.drop(own)
+            else -> return null
+        }
+        if (p.last().substringAfterLast('.').lowercase() in setOf("lnk", "desktop", "url")) return null
+        return "windows/" + p.joinToString("/")
+    }
+
+    /** Backups of this game that Bannerlator or Winlator left on the phone, the newest first. */
+    fun others(game: GameEntry): List<File> {
+        val down = File(Environment.getExternalStorageDirectory(), "Download")
+        val names = listOfNotNull(game.name, game.title).map(GameNames::key).toSet()
+        val own = File(down, "Bannerlator/game saves").listFiles().orEmpty().filter { GameNames.key(it.name) in names }.flatMap { it.listFiles().orEmpty().asList() }
+        val sent = File(down, "Winlator/Backups/GameSaves").listFiles().orEmpty().filter { GameNames.key(it.nameWithoutExtension.replace(Regex("_\\d{10,}$"), "")) in names }
+        return (own + sent).filter { it.extension.equals("zip", true) }.sortedByDescending { it.lastModified() }.take(5)
+    }
+
+    /** A backup the other apps can take in; it lies where Bannerlator looks for them. */
+    fun export(game: GameEntry, backup: File): File {
+        val to = File(Environment.getExternalStorageDirectory(), "Download/Winlator/Backups/GameSaves/${game.name.replace(Regex("[/\\\\:*?\"<>|]"), "_")}_${System.currentTimeMillis()}.zip")
+        to.parentFile!!.mkdirs()
+        ZipFile(backup).use { from -> ZipOutputStream(to.outputStream().buffered(1 shl 16)).use { z ->
+            for (e in from.entries()) if (!e.isDirectory && e.name.startsWith("windows/")) { z.putNextEntry(ZipEntry("drive_c/" + e.name.removePrefix("windows/")).apply { time = e.time }); from.getInputStream(e).use { it.copyTo(z, 1 shl 16) }; z.closeEntry() }
+        } }
+        return to
+    }
+
     /** Puts a backup back. What is there now is backed up first, so this can be undone. */
     fun restore(game: GameEntry, backup: File) {
-        if (!File(game.folder, "windows/system.reg").isFile) throw IOException("Start the game once first")
+        // A game that has never been started gets its Windows now.
+        if (!File(game.folder, "windows/system.reg").isFile) Runner.makeWindows(game)
         backUp(game, automatic = false)
         restore(backup, windows(game), extra(game))
     }
@@ -103,7 +150,7 @@ object Saves {
             }.toList()
             if (plan.isEmpty()) throw Archive.Bad("The backup is empty")
             // Only inside the game's own Windows. In a folder of the user nothing is ever deleted.
-            files(windows, null).values.forEach { it.delete() }
+            if (z.comment != FOREIGN) files(windows, null).values.forEach { it.delete() }
             for ((e, f) in plan) {
                 if (f == null) continue
                 f.parentFile?.mkdirs()
@@ -115,8 +162,25 @@ object Saves {
 
     /** Takes a backup file from elsewhere into the list. */
     fun take(game: GameEntry, from: File): Backup {
-        ZipFile(from).use { z -> if (z.entries().asSequence().none { it.name.startsWith("windows/") || it.name.startsWith("game/") }) throw Archive.Bad("Not a DirectGames backup") }
         val to = File(folder(game).apply { mkdirs() }, from.nameWithoutExtension.removeSuffix(AUTO) + ".zip")
+        ZipFile(from).use { z ->
+            val all = z.entries().asSequence().filter { !it.isDirectory }.toList()
+            if (all.none { it.name.startsWith("windows/") || it.name.startsWith("game/") }) {
+                val user = user(windows(game))
+                val plan = all.mapNotNull { e -> place(e.name, user)?.let { it to e } }.distinctBy { it.first }
+                if (plan.isEmpty()) throw Archive.Bad("No saves were found in this file")
+                val made = File(to.parentFile, "${to.nameWithoutExtension} (imported).zip")
+                val next = File(made.path + ".tmp")
+                try {
+                    ZipOutputStream(next.outputStream().buffered(1 shl 16)).use { o ->
+                        o.setComment(FOREIGN)
+                        for ((name, e) in plan) { o.putNextEntry(ZipEntry(name).apply { time = e.time }); z.getInputStream(e).use { it.copyTo(o, 1 shl 16) }; o.closeEntry() }
+                    }
+                    if (!next.renameTo(made)) throw IOException("The backup could not be written")
+                } finally { next.delete() }
+                return Backup(made, false)
+            }
+        }
         if (to.canonicalPath != from.canonicalPath) from.copyTo(to, overwrite = true)
         return Backup(to, false)
     }
