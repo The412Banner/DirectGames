@@ -8,6 +8,8 @@ object Screen {
 
     @JvmStatic external fun start(socket: String, width: Int, height: Int, hz: Float): Boolean
     @JvmStatic external fun stop()
+    /** The engine's messages go to the game's log. */
+    @JvmStatic external fun log(file: String)
     @JvmStatic external fun surface(surface: Surface?, width: Int, height: Int)
     @JvmStatic external fun pointer(flags: Int, x: Float, y: Float, wheel: Int)
     @JvmStatic external fun key(scan: Int, flags: Int)

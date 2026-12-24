@@ -26,10 +26,17 @@ pub extern "system" fn Java_com_directgames_play_Screen_start(mut env: JNIEnv, _
     let Ok(name) = env.get_string(&name) else { return 0 };
     let mut slot = ENGINE.lock().unwrap();
     if let Some(old) = slot.take() { old.post(Event::Stop); }
+    ndk::log_ends();
     match engine::start(&String::from(name), w, h, hz) {
         Ok(handle) => { *slot = Some(handle); 1 }
         Err(e) => { ndk::log(&format!("screen does not start: {e}")); 0 }
     }
+}
+
+/// The file the engine writes its messages to.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_log(mut env: JNIEnv, _: JClass, file: JString) {
+    if let Ok(f) = env.get_string(&file) { ndk::log_to(&String::from(f)); }
 }
 
 #[no_mangle]

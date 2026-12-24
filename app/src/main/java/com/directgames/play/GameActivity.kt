@@ -139,6 +139,7 @@ class GameActivity : ComponentActivity() {
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
             val r = Runner.start(this, entry, program, extra)
             runner = r
+            Screen.log(r.log.path)
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
             // Wine's desktop stays open when the game is gone, so the game itself is watched.

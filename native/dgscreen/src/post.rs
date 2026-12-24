@@ -455,7 +455,7 @@ impl Gpu {
         self.done_frames += 1;
         if self.since.elapsed() >= Duration::from_secs(10) {
             let s = bwl_framegen::controls::stats();
-            log(&format!("{} frames worked on, {} pictures made in between, {:.1} ms for those", self.done_frames, bwl_framegen::controls::stats_take(), s[5]));
+            log(&format!("last 10 s: {} frames worked on, {} pictures made in between; {:?}", self.done_frames, bwl_framegen::controls::stats_take(), s));
             (self.since, self.done_frames) = (Instant::now(), 0);
         }
         Ok(Made { chain: job.chain, epoch: job.epoch, index: job.index, done, pictures, failed: false })

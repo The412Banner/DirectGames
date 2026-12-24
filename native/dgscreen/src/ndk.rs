@@ -42,7 +42,27 @@ extern "C" {
     fn __android_log_write(priority: i32, tag: *const c_char, text: *const c_char) -> i32;
 }
 
+/// The game's log file; what comes before it is known waits.
+static LOG: std::sync::Mutex<(Option<std::fs::File>, Vec<String>)> = std::sync::Mutex::new((None, Vec::new()));
+
+pub fn log_to(file: &str) {
+    use std::io::Write;
+    let Ok(mut l) = LOG.lock() else { return };
+    l.0 = std::fs::OpenOptions::new().append(true).create(true).open(file).ok();
+    for t in std::mem::take(&mut l.1) { if let Some(f) = &mut l.0 { let _ = f.write_all(t.as_bytes()); } }
+}
+
+/// The next game writes to its own file.
+pub fn log_ends() { if let Ok(mut l) = LOG.lock() { *l = (None, Vec::new()); } }
+
 pub fn log(text: &str) {
+    if let Ok(mut l) = LOG.lock() {
+        use std::io::Write;
+        let line = format!("screen: {text}\n");
+        let (file, early) = &mut *l;
+        if let Some(f) = file { let _ = f.write_all(line.as_bytes()); }
+        else if early.len() < 200 { early.push(line); }
+    }
     if std::env::var_os("DG_TRACE").is_some() { println!("{text}"); }
     if let Ok(c) = std::ffi::CString::new(text) {
         // SAFETY: NUL-terminated strings.

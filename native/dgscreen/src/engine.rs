@@ -177,6 +177,9 @@ struct Engine {
     post: Option<Post>,
     failures: u32,
     stats_due: Instant,
+    /// Every ten seconds the log tells how evenly the display was fed.
+    told: Instant,
+    late: u32,
     /// Set DG_TRACE to print every message (for the headless test).
     trace: bool,
     /// Set DG_SHOTS to a folder to save a picture of the game every two seconds (also for tests).
@@ -200,7 +203,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
-            clip: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
+            clip: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -263,6 +266,7 @@ impl Engine {
                 for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
             }
             Event::Refresh { hz, shown } => {
+                if shown != self.shown { log(&format!("meant to show {shown:.0} a second (0 = any number)")); }
                 self.shown = shown;
                 if (hz - self.hz).abs() > 0.5 && hz > 1.0 {
                     log(&format!("the display now runs at {hz:.1} Hz"));
@@ -275,6 +279,7 @@ impl Engine {
             }
             Event::Look(look, shaders, driver) => {
                 (self.look, self.shaders, self.failures) = (look, shaders, 0);
+                log(&format!("chosen: {:?}", self.look));
                 self.looking = self.look.apply(self.hz, self.shaders.as_deref());
                 if self.looking && self.post.is_none() { let me = self.me.clone(); self.post = Post::start(driver, move |m| me.post(m.map_or(Event::PostGone, Event::Made))); }
                 self.set_limit();
@@ -648,6 +653,7 @@ impl Engine {
         if c.waiting { return; }
         // Pictures that are overdue make room for newer ones.
         while c.out.len() > 1 && c.out[1].when > 0 && c.out[1].when + period / 2 < post::now() {
+            self.late += 1;
             if let (Some(p), Some(x)) = (&self.post, c.out.pop_front()) { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
         }
         // Getting ready the first time can take a second or two; until then the game is shown as it is.
@@ -789,12 +795,26 @@ impl Engine {
         c.shown = true;
     }
 
+    fn tell(&mut self, now: Instant) {
+        if now - self.told < Duration::from_secs(10) { return; }
+        self.told = now;
+        let late = std::mem::take(&mut self.late);
+        let Some(c) = self.chains.values().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) else { return };
+        let Some(&end) = c.times.back() else { return };
+        let recent: Vec<u64> = c.times.iter().rev().take_while(|&&t| end - t < 10_000_000_000).copied().collect();
+        let mut stood = [0u32; 6];
+        for w in recent.windows(2) { stood[(((w[0] - w[1]) as f64 / c.beat).round() as usize).clamp(1, 6) - 1] += 1; }
+        log(&format!("last 10 s: game {:.1} a second, display {:.1} at {:.2} Hz; pictures that stood for 1, 2, 3, 4, 5, more refreshes: {stood:?}; {late} left out late; limit {:?}",
+            pace(&c.made).0, pace(&c.times).0, 1e9 / c.beat, self.limit));
+    }
+
     fn write_stats(&mut self) {
         let now = Instant::now();
         if now < self.stats_due { return; }
         self.stats_due = now + Duration::from_millis(250);
         for c in self.chains.values_mut() { c.read_times(); }
         self.set_limit();
+        self.tell(now);
         let mut s = self.me.stats.lock().unwrap();
         s.processes = self.connections.iter().filter(|c| c.role == dglink::ROLE_WINDOWS).count() as i32;
         s.games = self.chains.values().filter(|c| c.live).count() as i32;
