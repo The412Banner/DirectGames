@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 12:10 AM EST - aa6d51fd installed (sha ad4a322b), more proven on the device
+- Device-proven: Get layouts (shared list), layout editor (move, button sheet, Add, delete), install from the store list, Dead In Bermuda with SteamLite at 120 fps (German only because the game saved it at an earlier start; the owner changed it in the game's options).
+- "99 %" for 80 s = the SD card: 60 MB with fsync 42 MB/s, 250 MB 3.4 MB/s, also by plain dd. The list now says "Writing to the SD card" (next build).
+- Running: owner plays Dead In Bermuda; after it closes check cloud.json, result.txt, scrubbing, share zip. Remove the game afterwards.
+
 ## 2026-12-23 11:59 PM EST - Brawlhalla through Steam works; two faults found while quitting it (feat/stores, build next)
 - Device-proven (24a54164): Brawlhalla with SteamLite (error 17 fixed by the record for Steamworks Shared): game menu at 120 fps, achievements list in the game (2 of 65), "Closing the game", all processes gone, logs folder filled (31 files).
 - FAULT: the frame count was read after the game's window was gone, so it was always 0 after a quit: the cloud upload was skipped ("if shown") and result.txt said "Frames: 0". Now counted while it runs.

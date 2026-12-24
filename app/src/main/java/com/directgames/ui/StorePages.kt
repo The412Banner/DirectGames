@@ -36,6 +36,7 @@ import com.directgames.MainActivity
 import com.directgames.R
 import com.directgames.core.GameEntry
 import com.directgames.stores.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -359,8 +360,11 @@ fun DownloadsSheet(onClose: () -> Unit) {
                 Text(if (i.total > 0) "${(i.part * 100).toInt()} %" else "", color = Color.White, style = MaterialTheme.typography.bodyMedium)
             }
             if (i.total > 0 || i.state == Downloads.State.LOADING) LinearProgressIndicator({ i.part }, Modifier.fillMaxWidth().height(5.dp), gapSize = 0.dp, drawStopIndicator = {})
+            // Everything has arrived, but a slow card may take minutes to write down what is waiting.
+            var still by remember(i.id) { mutableStateOf(false) }
+            LaunchedEffect(i.done) { still = false; delay(3000); still = true }
             val line = i.says ?: when (i.state) {
-                Downloads.State.LOADING -> if (i.speed > 0) "${"%.1f".format(i.speed / 1e6)} MB/s" + (i.minutes?.let { if (it < 60) " · $it min" else " · ${it / 60} h ${it % 60} min" } ?: "") else "Starting"
+                Downloads.State.LOADING -> if (still && i.part > 0.95f) (if (i.folder.path.startsWith("/storage/emulated")) "Finishing" else "Writing to the SD card") else if (i.speed > 0) "${"%.1f".format(i.speed / 1e6)} MB/s" + (i.minutes?.let { if (it < 60) " · $it min" else " · ${it / 60} h ${it % 60} min" } ?: "") else "Starting"
                 Downloads.State.WAITING -> "Waiting"; Downloads.State.PAUSED -> "Paused"; else -> ""
             }
             Text(line + if (i.total > 0 && i.says == null) " · ${size(i.done)} of ${size(i.total)}" else "", color = if (i.state == Downloads.State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
