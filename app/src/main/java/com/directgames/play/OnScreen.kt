@@ -130,8 +130,9 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
         val box = RectF()
 
         fun round(c: Canvas, cx: Float, cy: Float, halfW: Float, halfH: Float, p: Paint) { box.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH); c.drawRoundRect(box, halfH, halfH, p) }
-        fun fade(top: Float, bottom: Float, a: Int, b: Int) { fill.shader = LinearGradient(0f, top, 0f, bottom, a, b, Shader.TileMode.CLAMP) }
-        fun glow(x: Float, y: Float, radius: Float, vararg colours: Int) { fill.shader = RadialGradient(x, y, radius, colours, null, Shader.TileMode.CLAMP) }
+        // A paint's own colour weakens its gradients, so it has to be solid first.
+        fun fade(top: Float, bottom: Float, a: Int, b: Int) { fill.color = Color.BLACK; fill.shader = LinearGradient(0f, top, 0f, bottom, a, b, Shader.TileMode.CLAMP) }
+        fun glow(x: Float, y: Float, radius: Float, vararg colours: Int) { fill.color = Color.BLACK; fill.shader = RadialGradient(x, y, radius, colours, null, Shader.TileMode.CLAMP) }
 
         /** The soft shadow a raised part throws on the case. */
         fun shadow(c: Canvas, cx: Float, cy: Float, halfW: Float, halfH: Float) {
@@ -212,6 +213,7 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
             // It tips towards the pressed side.
             val dx = (if (cross and 2 != 0) 1 else 0) - (if (cross and 8 != 0) 1 else 0); val dy = (if (cross and 4 != 0) 1 else 0) - (if (cross and 1 != 0) 1 else 0)
             c.save(); c.translate(dx * r * 0.03f, dy * r * 0.03f)
+            fill.color = Color.BLACK
             fill.shader = LinearGradient(cx - dx * long, cy - (if (dx == 0 && dy == 0) long else dy * long), cx + dx * long, cy + (if (dx == 0 && dy == 0) long else dy * long), if (cross == 0) 0xFF434C5C.toInt() else 0xFF4A5466.toInt(), 0xFF171C26.toInt(), Shader.TileMode.CLAMP)
             c.drawPath(arm, fill)
             line.color = 0x40FFFFFF; line.strokeWidth = r * 0.025f; c.drawPath(arm, line)

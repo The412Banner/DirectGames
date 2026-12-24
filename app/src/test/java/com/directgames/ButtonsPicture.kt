@@ -32,7 +32,7 @@ class ButtonsPicture {
         val d = a.resources.displayMetrics.density
         val (w, h) = (832 * d).toInt() to (468 * d).toInt()
         fun lay() { v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)); v.layout(0, 0, w, h) }
-        a.setContentView(v); lay(); v.build(); lay()
+        a.setContentView(v); lay(); shadowOf(android.os.Looper.getMainLooper()).idle(); v.build(); lay()
         fun shot(name: String) {
             val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             Canvas(b).apply { drawColor(0xFF4A6072.toInt()); v.draw(this) }
