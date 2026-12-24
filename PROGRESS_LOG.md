@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 8:47 PM EST — v0.8.3 (building): menus that stay in place
+## 2026-12-23 8:47 PM EST — v0.8.3 (15eaae5b, run 51485215433 green, sha fa10423c, INSTALLED 8:47 PM EST): menus that stay in place
 - Owner (video 8:42 PM): after choosing something the menu's top line was sometimes cut off. Cause: an opening list scrolled the menu to make room and nothing brought it back.
 - `ui/ListPlace.kt`: a menu always comes to rest with a whole line at its top (at its end too), an open list keeps its own line in view, closing it returns to the place before. Title and tabs hang from the top and no longer move when the number of lines changes.
 - Frame generation gives back the frame limit from before when it is switched off. The suggestion uses the best ten seconds of the last two minutes, so films at 30 do not count, and no longer appears by itself in an open menu.
