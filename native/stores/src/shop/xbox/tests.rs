@@ -160,7 +160,7 @@ esac"#, "", vec![]);
     assert_eq!(call(&s.x, "sign_in", &json!({}), &Quiet::default()).unwrap(), json!({ "pages": true }));
     let x = &s.x;
     std::thread::scope(|t| {
-        let job = t.spawn(|| x.more("sign_in", &json!({}), &Quiet::default()));
+        let job = t.spawn(|| call(x, "log_in", &json!({}), &Quiet::default()));
         let until = |n: usize| { for _ in 0..200 { if s.told.lock().unwrap().len() >= n { break; } std::thread::sleep(Duration::from_millis(20)); } s.told.lock().unwrap()[n - 1].clone() };
         let first = until(1);
         assert_eq!((&first["open"], &first["session"], &first["headers"]["hostapp"]), (&json!("https://login.live.com/ppsecure/x"), &json!(1), &json!("CloudExperienceHost")));
@@ -183,11 +183,11 @@ fn the_user_can_close_the_sign_in() {
     let t = Quiet::default();
     std::thread::scope(|h| {
         h.spawn(|| { std::thread::sleep(Duration::from_millis(300)); t.stop().store(true, Ordering::Relaxed); });
-        assert_eq!(s.x.more("sign_in", &json!({}), &t), Err(Wrong::Stopped));
+        assert_eq!(s.x.more("log_in", &json!({}), &t), Err(Wrong::Stopped));
     });
     assert_eq!(s.told.lock().unwrap().last(), Some(&json!({ "close": true })));
     let s = set("xbox-login3", "echo 'NEXUS_AUTH_V1 {\"type\":\"open\",\"session\":1,\"url\":\"https://login.live.com.evil.example/\"}'; read a", "", vec![]);
-    assert!(s.x.more("sign_in", &json!({}), &Quiet::default()).is_err());
+    assert!(s.x.more("log_in", &json!({}), &Quiet::default()).is_err());
 }
 
 /// `streaming PRODUCT FOLDER ...`

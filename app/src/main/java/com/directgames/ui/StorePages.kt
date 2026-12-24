@@ -3,8 +3,10 @@ package com.directgames.ui
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,7 +33,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.directgames.MainActivity
 import com.directgames.R
 import com.directgames.core.GameEntry
@@ -131,15 +135,45 @@ fun SignInSheet(activity: MainActivity, id: StoreId, onClose: () -> Unit, onDone
     }
 }
 
+/** The browser's name without what marks it as a part of an app: Cloudflare and Google turn those away. From Bannerlator. */
+private fun plainAgent(own: String) = own.replace(Regex(" Build/[^;)]*"), "").replace("; wv)", ")").replace(" Version/4.0", "")
+
+/** What all sign-in pages need. The size matters: with "as large as its content" a page that wants to fill the view gets no height and stays empty. */
+@SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
+private fun WebView.browser(agent: String?) {
+    layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    settings.apply {
+        javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true; loadWithOverviewMode = true
+        userAgentString = agent ?: plainAgent(userAgentString)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this, emptySet())
+    }
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    setBackgroundColor(0xFF121828.toInt())
+    isFocusableInTouchMode = true
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun StorePage(url: String, agent: String?, reads: Boolean, modifier: Modifier, onBusy: (Boolean) -> Unit, onPage: (String, String?) -> Unit) = AndroidView({ context ->
-    WebView(context).apply {
-        // Whoever was signed in here before is forgotten.
-        CookieManager.getInstance().run { removeAllCookies(null); setAcceptThirdPartyCookies(this@apply, true) }
-        settings.apply { javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true; loadWithOverviewMode = true; if (agent != null) userAgentString = agent }
-        setBackgroundColor(0xFF121828.toInt())
-        isFocusableInTouchMode = true
+    val all = FrameLayout(context)
+    // Whoever was signed in here before is forgotten.
+    CookieManager.getInstance().removeAllCookies(null)
+    fun page(): WebView = WebView(context).apply {
+        browser(agent)
+        // "Sign in with Google" and the like open a window of their own, which lies on top here.
+        settings.setSupportMultipleWindows(true); settings.javaScriptCanOpenWindowsAutomatically = true
+        webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(v: WebView, dialog: Boolean, gesture: Boolean, result: android.os.Message): Boolean {
+                val top = page()
+                all.addView(top)
+                (result.obj as WebView.WebViewTransport).webView = top
+                result.sendToTarget()
+                top.requestFocus()
+                return true
+            }
+            // Not at once: the page is still at work.
+            override fun onCloseWindow(v: WebView) { if (all.childCount > 1) all.post { all.removeView(v); v.destroy() } }
+        }
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { onPage(r.url.toString(), null); return r.url.scheme?.startsWith("http") != true }
             override fun onPageStarted(v: WebView, u: String, icon: android.graphics.Bitmap?) { onBusy(true); onPage(u, null) }
@@ -148,10 +182,9 @@ private fun StorePage(url: String, agent: String?, reads: Boolean, modifier: Mod
                 if (reads) v.evaluateJavascript("document.body ? document.body.innerText : ''") { t -> onPage(u, runCatching { org.json.JSONTokener(t).nextValue() as String }.getOrNull()) }
             }
         }
-        loadUrl(url)
-        requestFocus()
     }
-}, modifier, onRelease = { it.stopLoading(); it.destroy() })
+    all.apply { addView(page().apply { loadUrl(url); requestFocus() }) }
+}, modifier, onRelease = { all -> (0 until all.childCount).map { all.getChildAt(it) as WebView }.forEach { it.stopLoading(); all.removeView(it); it.destroy() } })
 
 /** Xbox: Microsoft's pages, which talk with the engine while they are shown. */
 @Composable
@@ -170,7 +203,7 @@ private fun XboxSignIn(onClose: () -> Unit, onDone: () -> Unit) {
     }
     LaunchedEffect(again) {
         problem = null; page = null
-        val r = withContext(Dispatchers.IO) { runCatching { Shelf.store(StoreId.XBOX).ask("sign_in", JSONObject(), "xbox-sign-in") } }
+        val r = withContext(Dispatchers.IO) { runCatching { Shelf.store(StoreId.XBOX).ask("log_in", JSONObject(), "xbox-sign-in") } }
         r.onSuccess { onDone() }.onFailure { if (it !is Stopped) problem = it.message }
     }
     Sheet("Xbox", onClose, scroll = false, bottom = if (problem != null) ({ PillButton("Again", main = true) { again++ } }) else null) {
@@ -187,10 +220,8 @@ private fun XboxSignIn(onClose: () -> Unit, onDone: () -> Unit) {
 @Composable
 private fun TalkingPage(p: JSONObject, modifier: Modifier, onView: (WebView?) -> Unit, onText: (String) -> Unit) = AndroidView({ context ->
     WebView(context).apply {
-        CookieManager.getInstance().run { if (p.optLong("session") <= 1) removeAllCookies(null); setAcceptThirdPartyCookies(this@apply, true) }
-        settings.apply { javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true; loadWithOverviewMode = true; p.optString("agent").takeIf { it.isNotEmpty() }?.let { userAgentString = it } }
-        setBackgroundColor(0xFF121828.toInt())
-        isFocusableInTouchMode = true
+        if (p.optLong("session") <= 1) CookieManager.getInstance().removeAllCookies(null)
+        browser(p.optString("agent").ifEmpty { null })
         val hosts = p.getJSONArray("hosts").let { a -> (0 until a.length()).map { a.getString(it) } }
         val from = hosts.map { "https://$it" }.toSet()
         WebViewCompat.addWebMessageListener(this, "dg", from) { _, message, _, main, _ -> if (main) message.data?.let(onText) }

@@ -7,7 +7,7 @@
 //! Beyond the trait:
 //! - `more("parts", {"parts": folder})`: `[{name, bytes, url, sha256, ready, folder}]`. The app loads
 //!   `url`, checks it, unpacks it into `folder` and then puts a file `ready` in there.
-//! - Signing in: `more("sign_in")` runs until it is done (true). Meanwhile the events "page" say what
+//! - Signing in: `more("log_in")` runs until it is done (true). Meanwhile the events "page" say what
 //!   the app's panel does: `{session, open, headers, agent, script, hosts}` (a fresh page; `script`
 //!   runs before the page's own; only `hosts` may be shown), `{session, run}` (JavaScript for the
 //!   page), `{close: true}`. The script calls `dg.postMessage(text)`; that goes back with
@@ -283,7 +283,8 @@ impl Shop for Xbox {
                 let folder = self.package();
                 json!([{ "name": name, "bytes": bytes, "url": url, "sha256": sha256, "ready": folder.join("ready").is_file(), "folder": folder }])
             }
-            "sign_in" => {
+            // Not "sign_in": that asks every store how it is done.
+            "log_in" => {
                 let done = self.log_in(task);
                 *self.page.lock().unwrap() = None;
                 if done.is_err() { (self.tell)("page", &json!({ "close": true })); }
