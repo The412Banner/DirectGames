@@ -111,6 +111,11 @@ class HomeTest(private val name: String, private val screen: String) {
         rule.onAllNodesWithText("Settings").onFirst().performClick(); rule.waitForIdle()
         rule.onNodeWithText("Controls").performClick(); rule.waitForIdle(); shot("controls")
         rule.onNodeWithText("Make my own").assertExists()
+        // The lines move, the tabs above them do not.
+        val before = rule.onNodeWithText("Components").getUnclippedBoundsInRoot()
+        rule.onNodeWithText("Swap A/B and X/Y").performScrollTo(); rule.waitForIdle(); shot("controls-end")
+        rule.onNodeWithText("Swap A/B and X/Y").assertIsDisplayed()
+        assertEquals(before, rule.onNodeWithText("Components").getUnclippedBoundsInRoot())
         rule.onNodeWithText("Logs").performClick(); rule.waitForIdle(); shot("logs")
         rule.onNodeWithText("Record logs").assertExists()
         rule.onNodeWithText("Components").performClick(); rule.waitForIdle(); shot("components")

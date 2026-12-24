@@ -35,8 +35,8 @@ import org.json.JSONObject
 @Composable
 fun ControlLines(layout: String?, game: Boolean, version: Int, changed: () -> Unit, redraw: () -> Unit, onEdit: () -> Unit, onPick: (String?) -> Unit) = version.let {
     Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; changed() }
+    LayoutLines(layout, game, onEdit) { onPick(it); changed() }
     if (Settings.touchButtons != "off") {
-        LayoutLines(layout, game, onEdit) { onPick(it); changed() }
         Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; redraw(); changed() }
         Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; redraw(); changed() }
     }
