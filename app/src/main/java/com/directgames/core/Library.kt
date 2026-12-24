@@ -1,5 +1,6 @@
 package com.directgames.core
 
+import com.directgames.stores.Origin
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -47,6 +48,8 @@ data class GameEntry(
     val plainLimit: Int? = null,
     /** An Android app instead of a Windows program: its package name. */
     val app: String? = null,
+    /** The store it came from. */
+    val origin: Origin? = null,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
@@ -97,7 +100,7 @@ object Library {
             if (o.has("hudX")) o.optDouble("hudX", 0.0).toFloat() to o.optDouble("hudY", 0.0).toFloat() else null,
             Look.from(o.optJSONObject("look")), o.optString("lookDriver").ifEmpty { null }, o.optInt("hz"),
             if (o.has("plainLimit")) o.getInt("plainLimit") else null,
-            o.optString("app").ifEmpty { null },
+            o.optString("app").ifEmpty { null }, Origin.from(o.optJSONObject("origin")),
         )
     }
 
@@ -109,7 +112,7 @@ object Library {
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
                 .apply { if (g.vsync != 0) put("vsync", g.vsync); if (g.shape != 0) put("shape", g.shape); if (g.graph) put("graph", true); g.hudPlace?.let { (x, y) -> put("hudX", x.toDouble()); put("hudY", y.toDouble()) } }
-                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz); g.plainLimit?.let { put("plainLimit", it) }; g.app?.let { put("app", it) } }
+                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz); g.plainLimit?.let { put("plainLimit", it) }; g.app?.let { put("app", it) }; g.origin?.let { put("origin", it.toJson()) } }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )
