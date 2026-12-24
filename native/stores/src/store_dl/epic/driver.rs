@@ -230,6 +230,7 @@ pub fn run(m: &Manifest, hosts: &[String], targets: &[Target], aside: &Path, wor
         for p in &m.files[t.file].parts {
             let chunk = *numbers.get(&p.guid).ok_or(Fault::List)?;
             let from = p.offset as u32 as u64;
+            if from + p.size as u32 as u64 > 64 << 20 { return Err(Fault::List); }
             steps.push(Step { chunk, from, len: p.size as u32 as usize, here: t.have.get(&p.guid).map(|h| h + from) });
         }
         let (good, begun, sum) = if t.go_on { grown(m, &growing(&t.path), &steps[begin..], stop) } else { Default::default() };
