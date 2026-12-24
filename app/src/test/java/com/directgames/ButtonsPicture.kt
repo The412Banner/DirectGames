@@ -56,5 +56,7 @@ class ButtonsPicture {
         touch(MotionEvent.ACTION_DOWN, c.x + 40 to c.y)
         v.arranging = true
         shot("buttons-move")
+        v.arranging = false; v.keys = true; v.build(); lay()
+        shot("buttons-keys")
     }
 }

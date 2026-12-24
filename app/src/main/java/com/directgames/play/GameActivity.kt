@@ -9,6 +9,7 @@ import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.Display
 import android.view.HapticFeedbackConstants
@@ -85,6 +86,8 @@ class GameActivity : ComponentActivity() {
         window.setDecorFitsSystemWindows(false)
         view = GameView(this).apply {
             isFocusable = true
+            // The game draws its own pointer.
+            pointerIcon = PointerIcon.getSystemIcon(this@GameActivity, PointerIcon.TYPE_NULL)
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
             holder.addCallback(object : SurfaceHolder.Callback {
@@ -96,7 +99,8 @@ class GameActivity : ComponentActivity() {
             setOnGenericMotionListener { _, e -> mouse(e) }
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
-        buttons = OnScreen(this, { s -> if (inGame) pads?.screen(s) }, finger, { relative || Settings.touchpad }) { if (arranging) arrange(false) else { buttons.release(); menu = true } }
+        buttons = OnScreen(this, { s -> if (inGame) pads?.screen(s) }, finger, { relative || Settings.touchpad || keys }) { if (arranging) arrange(false) else { buttons.release(); menu = true } }
+        buttons.keys = entry.keys
         buttons.visibility = View.GONE
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
         val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "", entry.hudPlace ?: Settings.hudPlace) { x, y ->
@@ -253,10 +257,10 @@ class GameActivity : ComponentActivity() {
                 val label = if (s.made) "$e + ${Look.MADE[game?.look?.made ?: 0]}" else e
                 if (label != shownEngine) { shownEngine = label; hud?.engine(label) }
             }
-            if (relative != s.relative) {
-                relative = s.relative
-                if (relative && hasMouse()) view.requestPointerCapture() else view.releasePointerCapture()
-            }
+            relative = s.relative
+            // A game that turns the view with the mouse gets all of it; the menu gets it back.
+            val hold = relative && inGame && hasMouse()
+            if (hold != view.hasPointerCapture()) { if (hold) view.requestPointerCapture() else view.releasePointerCapture() }
             ui.postDelayed(this, 100)
         }
     }
@@ -379,7 +383,7 @@ class GameActivity : ComponentActivity() {
         val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Settings.touchButtons) {
             "on" -> true
             "off" -> false
-            else -> InputDevice.getDeviceIds().none { Pads.isPad(InputDevice.getDevice(it)) }
+            else -> InputDevice.getDeviceIds().none { Pads.isPad(InputDevice.getDevice(it)) } && !(hasMouse() && hasKeys())
         }
         if (want != (buttons.visibility == View.VISIBLE)) {
             if (!want) buttons.release()
@@ -390,6 +394,10 @@ class GameActivity : ComponentActivity() {
     }
 
     fun redrawButtons() = buttons.build()
+
+    /** The buttons on the screen are those of a keyboard and a mouse, for games without controller support. */
+    val keys get() = game?.keys == true
+    fun keys(on: Boolean) { buttons.release(); pads?.screen(null); keep { it.copy(keys = on) }; buttons.keys = on; buttons.build() }
 
     /** Lets the user move the buttons; their menu key ends it. */
     fun arrange(on: Boolean) {
@@ -521,6 +529,7 @@ class GameActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(e)
     }
 
+    private fun hasKeys() = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.let { d -> !d.isVirtual && d.isExternal && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true }
     private fun hasMouse() = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.let { d -> !d.isVirtual && d.sources and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE } == true }
 
     private val finger = Touch(Screen::pointer, { ms, then -> ui.postDelayed(then, ms) }) { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
@@ -556,6 +565,7 @@ class GameActivity : ComponentActivity() {
             MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> when (e.actionButton) {
                 MotionEvent.BUTTON_PRIMARY -> Screen.pointer(if (down) Screen.LEFT_DOWN else Screen.LEFT_UP, 0f, 0f, 0)
                 MotionEvent.BUTTON_SECONDARY -> Screen.pointer(if (down) Screen.RIGHT_DOWN else Screen.RIGHT_UP, 0f, 0f, 0)
+                MotionEvent.BUTTON_BACK, MotionEvent.BUTTON_FORWARD -> Screen.pointer(if (down) Screen.SIDE_DOWN else Screen.SIDE_UP, 0f, 0f, if (e.actionButton == MotionEvent.BUTTON_BACK) 1 else 2)
                 MotionEvent.BUTTON_TERTIARY -> Screen.pointer(if (down) Screen.MIDDLE_DOWN else Screen.MIDDLE_UP, 0f, 0f, 0)
             }
             MotionEvent.ACTION_SCROLL -> Screen.pointer(Screen.WHEEL, 0f, 0f, (e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt())

@@ -145,7 +145,8 @@ struct Overlay {
     count: i64,
 }
 
-struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool }
+/// `resting`: out of sight in a game, because nobody has moved it for a while.
+struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool, resting: bool, moved: Instant }
 
 struct Engine {
     listener: OwnedFd,
@@ -202,7 +203,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
             listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
-            cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
+            cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
             clip: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
@@ -360,6 +361,7 @@ impl Engine {
     fn pointer(&mut self, flags: i32, x: f32, y: f32, wheel: i32) {
         const MOVE: i32 = 1;
         const ABSOLUTE: i32 = 0x8000;
+        (self.cursor.moved, self.cursor.resting) = (Instant::now(), false);
         let (w, h) = (self.desktop.w, self.desktop.h);
         let (mut mx, mut my) = (0, 0);
         if flags & ABSOLUTE != 0 {
@@ -781,7 +783,7 @@ impl Engine {
     fn move_cursor(&mut self) {
         let Some((window, w, h)) = &self.surface else { return };
         let c = &mut self.cursor;
-        let Some(image) = &c.image else {
+        let Some(image) = c.image.as_ref().filter(|_| !c.resting) else {
             if let Some(l) = c.layer.as_ref().filter(|_| c.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
             c.shown = false;
             return;
@@ -825,6 +827,8 @@ impl Engine {
         if now < self.stats_due { return; }
         self.stats_due = now + Duration::from_millis(250);
         for c in self.chains.values_mut() { c.read_times(); }
+        // Someone who plays with a controller does not want an arrow in the middle of the picture.
+        if !self.cursor.resting && self.cursor.shown && now - self.cursor.moved > Duration::from_secs(4) && self.chains.values().any(|c| c.live) { self.cursor.resting = true; self.move_cursor(); }
         self.set_limit();
         self.tell(now);
         let mut s = self.me.stats.lock().unwrap();

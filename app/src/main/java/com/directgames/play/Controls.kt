@@ -10,11 +10,17 @@ import kotlin.math.roundToInt
 /** What on-screen buttons do, without drawing them. All lengths are in dp. */
 enum class Kind { BUTTON, TRIGGER, CROSS, STICK, MENU }
 
+/** Scan codes stay below this; mouse buttons are this and 1 (left), 2 (right) or 4 (middle). */
+const val MOUSE = 0x1000
+/** The four keys a stick presses: up, right, down, left. */
+val WALK = intArrayOf(0x11, 0x20, 0x1f, 0x1e)
+
 /** One control: round, or longer by [wide] to both sides. [bit]: its button, trigger (0/1) or stick (0/1). */
-data class Control(val id: String, val kind: Kind, val bit: Int, val x: Float, val y: Float, val r: Float, val wide: Float = 0f) {
+data class Control(val id: String, val kind: Kind, val bit: Int, val x: Float, val y: Float, val r: Float, val wide: Float = 0f, /** The key or mouse button it stands for. */ val key: Int = 0) {
     /** How far a finger is from the middle: 1 = at the edge. */
     fun away(px: Float, py: Float) = hypot(max(abs(px - x) - wide, 0f), py - y) / r
-    val face get() = kind == Kind.BUTTON && bit < 4
+    val face get() = kind == Kind.BUTTON && bit < 4 && key == 0
+    val mouse get() = key and MOUSE != 0
 }
 
 /** The places of a real pad: stick and buttons where the thumbs rest, the others below them, shoulders on top. */
@@ -35,13 +41,32 @@ fun controls(w: Float, h: Float, size: Float, moved: Map<String, Pair<Float, Flo
         Control("SELECT", Kind.BUTTON, 6, w / 2 - 62f * s, low(26f), 13f * s, 13f * s), Control("START", Kind.BUTTON, 7, w / 2 + 62f * s, low(26f), 13f * s, 13f * s),
         Control("menu", Kind.MENU, 0, w / 2, low(28f), 18f * s),
     )
-    return all.map { c -> moved[c.id]?.let { (dx, dy) -> c.copy(x = (c.x + dx).coerceIn(c.r, w - c.r), y = (c.y + dy).coerceIn(c.r, h - c.r)) } ?: c }
+    return all.placed(w, h, moved)
+}
+
+private fun List<Control>.placed(w: Float, h: Float, moved: Map<String, Pair<Float, Float>>) = map { c -> moved[c.id]?.let { (dx, dy) -> c.copy(x = (c.x + dx).coerceIn(c.r, w - c.r), y = (c.y + dy).coerceIn(c.r, h - c.r)) } ?: c }
+
+/** Keyboard and mouse: walking on the left, shooting on the right; everywhere else a finger turns the view. */
+fun keyControls(w: Float, h: Float, size: Float, moved: Map<String, Pair<Float, Float>> = emptyMap()): List<Control> {
+    val s = size * min(h / 440f, 1.15f)
+    fun key(id: String, code: Int, x: Float, y: Float, r: Float = 23f, wide: Float = 0f) = Control(id, Kind.BUTTON, 31, if (x < 0) w + x * s else x * s, if (y < 0) h + y * s else y * s, r * s, wide * s, code)
+    return listOf(
+        key("Esc", 0x01, 46f, 34f, 17f, 10f), key("Tab", 0x0f, 112f, 34f, 17f, 10f), key("I", 0x17, 170f, 34f, 17f), key("M", 0x32, 214f, 34f, 17f),
+        key("1", 0x02, -178f, 34f, 17f), key("2", 0x03, -134f, 34f, 17f), key("3", 0x04, -90f, 34f, 17f), key("4", 0x05, -46f, 34f, 17f),
+        Control("WASD", Kind.STICK, 0, 98f * s, h - 176f * s, 60f * s, key = 1),
+        key("Shift", 0x2a, 56f, -290f, 20f, 18f), key("Ctrl", 0x1d, 200f, -62f, 20f, 16f), key("C", 0x2e, 262f, -62f, 20f),
+        key("left", MOUSE or 1, -84f, -122f, 38f), key("right", MOUSE or 2, -176f, -86f, 30f), key("Space", 0x39, -270f, -48f, 21f, 30f),
+        key("R", 0x13, -70f, -226f), key("E", 0x12, -134f, -200f), key("F", 0x21, -190f, -162f), key("Q", 0x10, -70f, -288f), key("G", 0x22, -254f, -110f, 20f),
+        Control("menu", Kind.MENU, 0, w / 2, h - 28f * s, 18f * s),
+    ).placed(w, h, moved)
 }
 
 class PadState {
     var buttons = 0
     /** 1 up, 2 right, 4 down, 8 left. */
     var cross = 0
+    /** Keys and mouse buttons that are down. */
+    var keys = emptySet<Int>()
     /** Left stick, right stick, triggers. */
     val axes = FloatArray(6)
 }
@@ -50,11 +75,13 @@ class PadState {
  * Fingers on the controls. A finger that began on a button may slide to others: it presses what is
  * under it. A stick comes to the finger that touches its surroundings and goes home when it leaves.
  */
-class Fingers(var controls: List<Control>, private val changed: (PadState) -> Unit, private val pressed: () -> Unit = {}, private val menu: () -> Unit = {}) {
+class Fingers(var controls: List<Control>, private val changed: (PadState) -> Unit, private val pressed: () -> Unit = {}, private val menu: () -> Unit = {}, private val look: (Float, Float) -> Unit = { _, _ -> }) {
     private class Stick(val control: Control, val x: Float, val y: Float)
 
     val state = PadState()
     private val sliding = LinkedHashMap<Int, List<Control>>()
+    /** Fingers on a mouse button turn the view while they hold it. */
+    private val aiming = HashMap<Int, Pair<Float, Float>>()
     private val sticks = LinkedHashMap<Int, Stick>()
 
     /** What is pressed now, by name. */
@@ -72,7 +99,7 @@ class Fingers(var controls: List<Control>, private val changed: (PadState) -> Un
     /** False: this finger is none of ours. */
     fun down(id: Int, x: Float, y: Float): Boolean {
         val on = under(x, y)
-        if (on.isNotEmpty()) { sliding[id] = on; pressed(); tell(id, x, y); return true }
+        if (on.isNotEmpty()) { sliding[id] = on; if (on[0].mouse) aiming[id] = x to y; pressed(); tell(id, x, y); return true }
         val stick = controls.filter { c -> c.kind == Kind.STICK && sticks.values.none { it.control.id == c.id } }.minByOrNull { it.away(x, y) } ?: return false
         if (stick.away(x, y) > AROUND) return false
         sticks[id] = Stick(stick, x, y)
@@ -81,6 +108,7 @@ class Fingers(var controls: List<Control>, private val changed: (PadState) -> Un
     }
 
     fun move(id: Int, x: Float, y: Float) {
+        aiming[id]?.let { (fx, fy) -> aiming[id] = x to y; look(x - fx, y - fy); return }
         val before = sliding[id]
         if (before != null) {
             val on = under(x, y)
@@ -97,12 +125,12 @@ class Fingers(var controls: List<Control>, private val changed: (PadState) -> Un
         val stick = sticks.remove(id)
         if (on == null && stick == null) return
         stick?.control?.let { state.axes[it.bit * 2] = 0f; state.axes[it.bit * 2 + 1] = 0f }
-        crosses.remove(id)
+        crosses.remove(id); aiming.remove(id)
         tell(-1, 0f, 0f)
         if (on?.any { it.kind == Kind.MENU } == true) menu()
     }
 
-    fun release() { sliding.clear(); sticks.clear(); crosses.clear(); state.axes.fill(0f); tell(-1, 0f, 0f) }
+    fun release() { sliding.clear(); sticks.clear(); crosses.clear(); aiming.clear(); state.axes.fill(0f); tell(-1, 0f, 0f) }
 
     private val crosses = HashMap<Int, Int>()
 
@@ -122,6 +150,8 @@ class Fingers(var controls: List<Control>, private val changed: (PadState) -> Un
         state.buttons = on.filter { it.kind == Kind.BUTTON }.fold(0) { a, c -> a or (1 shl c.bit) }
         state.cross = crosses.values.fold(0) { a, c -> a or c }
         for (t in 0..1) state.axes[4 + t] = if (on.any { it.kind == Kind.TRIGGER && it.bit == t }) 1f else 0f
+        val walk = controls.firstOrNull { it.kind == Kind.STICK && it.key != 0 }?.let { directions(state.axes[0], state.axes[1], 1.5f) } ?: 0
+        state.keys = on.mapNotNull { c -> c.key.takeIf { it != 0 } }.toSet() + WALK.filterIndexed { i, _ -> walk and (1 shl i) != 0 }
         changed(state)
     }
 

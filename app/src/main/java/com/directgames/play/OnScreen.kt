@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -25,7 +26,33 @@ import kotlin.math.hypot
 @SuppressLint("ViewConstructor")
 class OnScreen(context: Context, private val send: (PadState) -> Unit, private val free: Touch, private val touchpad: () -> Boolean, private val menu: () -> Unit) : FrameLayout(context) {
     private val dp = resources.displayMetrics.density
-    private val fingers = Fingers(emptyList(), { send(it); show() }, { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }, menu)
+    private val fingers = Fingers(emptyList(), { if (keys) type(it.keys) else send(it); show() }, { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }, menu, ::aim)
+
+    /** A keyboard's and a mouse's keys instead of a controller's. */
+    var keys = false
+    private var held = emptySet<Int>()
+
+    private fun type(now: Set<Int>) {
+        for (k in held - now) tell(k, false)
+        for (k in now - held) tell(k, true)
+        held = now
+    }
+
+    private fun tell(k: Int, on: Boolean) = when (k) {
+        MOUSE or 1 -> Screen.pointer(if (on) Screen.LEFT_DOWN else Screen.LEFT_UP, 0f, 0f, 0)
+        MOUSE or 2 -> Screen.pointer(if (on) Screen.RIGHT_DOWN else Screen.RIGHT_UP, 0f, 0f, 0)
+        else -> Screen.key(k and 0xff, (if (k and 0x100 != 0) Screen.KEY_EXTENDED else 0) or if (on) 0 else Screen.KEY_UP)
+    }
+
+    private var restX = 0f
+    private var restY = 0f
+    private fun aim(dx: Float, dy: Float) {
+        // Whole steps only; what is left counts next time.
+        restX += dx * dp * Settings.pointerSpeed / 100f; restY += dy * dp * Settings.pointerSpeed / 100f
+        val x = restX.toInt(); val y = restY.toInt()
+        restX -= x; restY -= y
+        if (x != 0 || y != 0) Screen.pointer(Screen.MOVE, x.toFloat(), y.toFloat(), 0)
+    }
     private val faces = LinkedHashMap<String, Face>()
     private val caps = HashMap<String, Cap>()
     private val strangers = ArrayList<Int>()
@@ -45,7 +72,7 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
     fun build() {
         if (width == 0 || height == 0) return
         removeAllViews(); faces.clear(); caps.clear()
-        fingers.controls = controls(width / dp, height / dp, Settings.touchSize / 100f, Settings.touchPlaces)
+        fingers.controls = (if (keys) ::keyControls else ::controls)(width / dp, height / dp, Settings.touchSize / 100f, Settings.touchPlaces)
         alpha = Settings.touchOpacity / 100f
         for (c in fingers.controls) {
             faces[c.id] = Face(context, c, dp).also { it.frame = arranging; put(it, c, c.wide) }
@@ -76,6 +103,9 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
     fun release() { fingers.release(); if (strangers.isNotEmpty()) { strangers.clear(); free.cancel() } }
 
     override fun onInterceptTouchEvent(e: MotionEvent) = true
+
+    /** A real mouse goes past the buttons, to the game. */
+    override fun dispatchTouchEvent(e: MotionEvent) = if (e.isFromSource(InputDevice.SOURCE_MOUSE) && !arranging) false else super.dispatchTouchEvent(e)
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -182,6 +212,14 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
             when (control.id) {
                 "START", "menu" -> { line.strokeWidth = r * 0.13f; for (i in -1..1) c.drawLine(cx - r * 0.38f, cy + i * r * 0.3f, cx + r * 0.38f, cy + i * r * 0.3f, line); if (control.id == "menu") dot(c, cx, cy) }
                 "SELECT" -> { line.strokeWidth = r * 0.12f; val q = r * 0.3f; c.drawRect(cx - q * 1.3f, cy - q * 1.1f, cx + q * 0.6f, cy + q * 0.6f, line); c.drawRect(cx - q * 0.5f, cy - q * 0.4f, cx + q * 1.3f, cy + q * 1.2f, line) }
+                "left", "right" -> {
+                    // A mouse with that button filled.
+                    val a = r * 0.34f; val b = r * 0.5f; val side = if (control.id == "left") -1 else 1
+                    fill.shader = null; fill.color = colour; head.reset()
+                    box.set(cx - a, cy - b, cx + a, cy + b); head.addRoundRect(box, a, a, Path.Direction.CW)
+                    c.save(); c.clipRect(if (side < 0) cx - a else cx + r * 0.03f, cy - b, if (side < 0) cx - r * 0.03f else cx + a, cy - r * 0.03f); c.drawPath(head, fill); c.restore()
+                    line.strokeWidth = r * 0.06f; c.drawPath(head, line); c.drawLine(cx - a, cy, cx + a, cy, line); c.drawLine(cx, cy - b, cx, cy, line)
+                }
                 else -> {
                     text.textSize = r * if (control.id.length > 1) 0.72f else 1.0f
                     // Printed: a dark edge below, then the letter.

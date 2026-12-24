@@ -588,4 +588,25 @@ class CoreTest {
         assertEquals(17, l.values().size)
         assertEquals(0f, l.values(made = 0)[13], 0f)
     }
+
+    @Test fun `a keyboard and a mouse on the screen`() {
+        var keys = emptySet<Int>()
+        val turned = ArrayList<Pair<Float, Float>>()
+        val all = com.directgames.play.keyControls(832f, 468f, 1f)
+        val f = com.directgames.play.Fingers(all, { keys = it.keys }, look = { x, y -> turned += x to y })
+        fun at(id: String) = all.first { it.id == id }
+        // Two controls never cover each other.
+        for (a in all) for (b in all) if (a.id < b.id) assertTrue("${a.id} and ${b.id}", kotlin.math.abs(a.x - b.x) > a.wide + b.wide + (a.r + b.r) * 0.8f || kotlin.math.abs(a.y - b.y) > (a.r + b.r) * 0.8f)
+        assertTrue(f.down(1, at("WASD").x, at("WASD").y))
+        f.move(1, at("WASD").x + 40, at("WASD").y - 40)
+        assertEquals(setOf(0x11, 0x20), keys)
+        // Shooting and aiming with one thumb; it does not slide on to another button.
+        f.down(2, at("left").x, at("left").y)
+        f.move(2, at("right").x, at("right").y)
+        assertEquals(setOf(0x11, 0x20, com.directgames.play.MOUSE or 1), keys)
+        assertEquals(at("right").x - at("left").x, turned.single().first)
+        f.up(2); f.up(1)
+        assertTrue(keys.isEmpty())
+        assertTrue(!f.down(3, 416f, 200f))
+    }
 }

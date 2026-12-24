@@ -34,6 +34,9 @@ object Screen {
     const val RIGHT_UP = 0x10
     const val MIDDLE_DOWN = 0x20
     const val MIDDLE_UP = 0x40
+    /** The two side buttons; which one goes where the wheel does. */
+    const val SIDE_DOWN = 0x80
+    const val SIDE_UP = 0x100
     const val WHEEL = 0x800
     const val ABSOLUTE = 0x8000
     const val KEY_EXTENDED = 0x1
