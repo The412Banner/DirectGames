@@ -82,6 +82,8 @@ pub enum SignIn {
     Web { url: String, agent: Option<String>, reads: bool },
     /// Steam: name and password, or a code for the phone app; see `more`.
     Steam,
+    /// Xbox: pages that talk with the engine while they are shown; see `xbox`.
+    Pages,
 }
 
 /// What a game is started with. The store may change all of it.
@@ -203,7 +205,7 @@ pub fn call(shop: &dyn Shop, what: &str, args: &Value, task: &dyn Task) -> Res<V
     let game = || Owned::read(&args["game"]);
     Ok(match what {
         "account" => json!(shop.account()),
-        "sign_in" => match shop.sign_in() { SignIn::Web { url, agent, reads } => json!({ "url": url, "agent": agent, "reads": reads }), SignIn::Steam => json!({}) },
+        "sign_in" => match shop.sign_in() { SignIn::Web { url, agent, reads } => json!({ "url": url, "agent": agent, "reads": reads }), SignIn::Steam => json!({}), SignIn::Pages => json!({ "pages": true }) },
         "signed" => json!(shop.signed(&text(args, "url"), args["page"].as_str())?),
         "sign_out" => { shop.sign_out(); Value::Null }
         "owned" => shop.owned()?.iter().map(Owned::write).collect(),
