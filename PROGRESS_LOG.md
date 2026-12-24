@@ -1,11 +1,11 @@
 # Progress log
 
-## 2026-12-23 7:21 PM EST — v0.7.5 (branch feat/opengl, building): games share everything of Windows that never changes
+## 2026-12-23 7:21 PM EST — v0.7.5 (43a8c662, INSTALLED 7:26 PM EST): games share everything of Windows that never changes
 - Owner's wish: as GameHub does it, Wine unpacked once, each game only a small Windows folder of its own for saves and components. That was so already for Wine's libraries (1609 links in a game), but 56 MB of a game's 60 MB were still copies: side-by-side libraries, themes, sorting tables, drivers, explorer.
 - `core/Sharing.kt`: those are links to one pattern now. A game keeps its registry (3.9 MB), settings, users' files and what an installer brought in another version. Old games are made thin at their next start (byte compare). A new game is there at once.
 - "Run installer" first gives the game files of its own, so an installer cannot write through a link into what all games use; the next start shares again what is still the same. Before, such a write would have changed Wine for every game. A game that runs an installer by itself is not covered.
 - Patterns no Wine and no game uses are deleted (one from 0.3 was left, 58 MB).
-- Proof without a display: DiRT (32-bit, controller) and Balatro (64-bit) from a folder thinned the same way (471 MB of copies in the test setup -> 6 MB). `SharingCheck` runs the app's code on copies of real game folders.
+- Proof without a display: DiRT (32-bit, controller) and Balatro (64-bit) from a folder thinned the same way (471 MB of copies in the test setup -> 6 MB). `SharingCheck` ran the app's code on copies of the owner's four games: every file reads the same, 58 -> 5 MB each in 0.1 s.
 
 ## 2026-12-23 7:16 PM EST — v0.7.4 (bf4b4855, INSTALLED 7:18 PM EST): what comes with the app is marked
 - Owner had the built-in Proton and the same one from the catalog side by side and asked what the difference is (none that matters; the added copy is 96 MB larger). Parts now carry "Built in" or "Added", and the download list marks the Proton that is already there.
