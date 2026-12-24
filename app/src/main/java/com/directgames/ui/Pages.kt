@@ -165,7 +165,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("Picture", "Games", "Components", "Art", "About")
+    val names = listOf("Screen", "Games", "Components", "Art", "About")
     val turn by activity.turn
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
@@ -177,6 +177,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
             version.let {
                 when (tab) {
                     0 -> {
+                        Pick("Orientation", listOf(Option("Auto", "auto"), Option("Landscape", "landscape"), Option("Portrait", "portrait")), Settings.orientation) { Settings.orientation = it; activity.turn(); version++ }
                         Pick("Picture size", listOf(recommended(GameEntry.DEFAULT_SIZE)) + sizes, Settings.size) { Settings.size = it; version++ }
                         LimitPick(Settings.limit, null, Look(), 0, remember { rates(activity) }) { Settings.limit = it ?: 0; version++ }
                         Pick("HUD", Hud.sizes.map { Option(Hud.name(it), it) }, Settings.hud) { Settings.hud = it; version++ }

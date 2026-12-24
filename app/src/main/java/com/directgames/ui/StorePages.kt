@@ -301,7 +301,7 @@ fun InstallSheet(game: Owned, onClose: () -> Unit) {
     val bytes = (o?.bytes ?: 0) + (o?.extras?.filter { it.id in chosen }?.sumOf { it.bytes } ?: 0)
     val free = remember(place) { Downloads.free(place.dir) }
     val fits = bytes < free
-    Sheet(game.title, onClose, bottom = {
+    Sheet(game.title, onClose, part = o != null, bottom = {
         if (o != null) {
             Text(size(bytes) + if (fits) "" else ", not enough space", Modifier.weight(1f).padding(start = 8.dp).align(Alignment.CenterVertically), color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
             PillButton("Install", main = true, enabled = fits) { Downloads.add(Downloads.Item(game, Downloads.folder(place.dir, game.title), language ?: o.languages.firstOrNull { it.on }?.id, chosen.toList(), update = false)); onClose() }

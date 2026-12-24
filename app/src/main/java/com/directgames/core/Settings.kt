@@ -58,6 +58,11 @@ object Settings {
         get() = data.optInt("deadZone")
         set(v) = set("deadZone", v)
 
+    /** How the app's pages stand: "auto", "landscape" or "portrait". Games are always sideways. */
+    var orientation: String
+        get() = data.optString("orientation").ifEmpty { "auto" }
+        set(v) = set("orientation", v)
+
     /** What the library shows: "All", "Installed", a store or "Android". */
     var filter: String
         get() = data.optString("filter").ifEmpty { "All" }

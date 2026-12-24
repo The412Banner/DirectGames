@@ -2,6 +2,11 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+
+## 2026-12-23 11:05 PM EST - 0.0.4 (0dee5470) installed on the Odin, Steam works with a real account
+- Signed in with Bannerlator's Steam sign-in (user: yes, for tests), 130 games with covers, "the static speaks my name" installed on the SD card.
+- Next: starts with SteamLite/Goldberg/exe, achievements, cloud, friends, Lossless.dll; next build has Orientation (user order 11:03 PM), "No games found", focus in the install sheet.
+
 ## 2026-12-23 10:39 PM EST - all five stores in one engine (feat/stores, builds running, nothing tried with an account)
 - Merged: Steam, Epic, GOG, Amazon, Xbox (each in Rust, tested against made-up servers; 86 tests). SteamLite/Goldberg/plain start in `steam_start.rs`, packages on demand in `parts.rs`.
 - App: one library with filters, store signs, SD sign, install, one download list, sign-in inside the app (Steam code/password, Microsoft's pages in our panel), Steam start question, cloud saves around a game, Steam tab (friends, chat, achievements, guides), achievement notes, keyboard and mouse mode, pointer rests, Lossless.dll from Steam, uninstall.

@@ -204,12 +204,12 @@ fun shoulder(e: KeyEvent): Int = when (e.key) {
 
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val start = remember { FocusRequester() }
         val picks = remember(tab) { Picks() }
         val place = remember(tab, title) { ListPlace() }
-        FocusFirst(start, title to tab)
+        FocusFirst(start, Triple(title, tab, part))
         Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = if (tabs.isEmpty()) Alignment.Center else Alignment.TopCenter) {
             Column(
                 // Taps on the panel itself must not close it.

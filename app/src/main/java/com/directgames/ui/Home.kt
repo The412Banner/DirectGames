@@ -126,7 +126,7 @@ fun Home(activity: MainActivity) {
                 if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { if (search.isEmpty()) searching = true else search = "" })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
-                        0 -> key(filter, search) { Covers(list, front, wide, { shown = it.id }, { files { adding = true } }, { g ->
+                        0 -> key(filter, search) { Covers(list, front, wide, games.isEmpty() && filters.size == 1, { shown = it.id }, { files { adding = true } }, { g ->
                             when {
                                 g.app != null -> if (!AndroidGames.open(activity, g)) Toast.makeText(activity, "${g.name} is no longer installed", Toast.LENGTH_LONG).show()
                                 g.exe.isEmpty() -> if (Downloads.items.any { it.id == g.id }) loading = true else files { installing = Shelf.find(g) }
@@ -211,18 +211,18 @@ private fun AddCard(modifier: Modifier, focus: FocusRequester? = null, onClick: 
 
 /** The game's own logo, or its name in letters. */
 @Composable
-private fun Title(game: GameEntry?, wide: Boolean, height: Dp) {
+private fun Title(game: GameEntry?, wide: Boolean, height: Dp, none: String) {
     val logo = rememberPicture(game?.logo?.takeIf { it.isFile && Settings.art != "off" }, 640, game?.artDate)
     val side = if (wide) Alignment.CenterStart else Alignment.Center
     Box(Modifier.fillMaxWidth().height(height).floating(Settings.art == "3d" && moving(), 7f, 5f), contentAlignment = side) {
         if (logo != null) Image(logo, game?.name, Modifier.fillMaxHeight().widthIn(max = 340.dp), alignment = side, contentScale = ContentScale.Fit)
-        else Text(game?.name ?: "Add your first game", style = if (height > 60.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, textAlign = if (wide) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        else Text(game?.name ?: none, style = if (height > 60.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, textAlign = if (wide) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** The chosen game large, all covers on a shelf below: the same page upright and sideways. */
 @Composable
-private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, onFront: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
+private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, new: Boolean, onFront: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
     val first = remember { FocusRequester() }
     FocusFirst(first, games.isEmpty())
     val list = rememberLazyListState()
@@ -234,7 +234,7 @@ private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, onF
         val cover: Dp = (if (wide) maxHeight - (if (title) logo + 76.dp else 0.dp) - 32.dp else maxHeight * 0.4f).coerceIn(90.dp, 320.dp)
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
             if (title) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Title(front, wide, logo)
+                Title(front, wide, logo, if (new) "Add your first game" else "No games found")
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (front != null) { 
                         val here = front.exe.isNotEmpty() || front.app != null

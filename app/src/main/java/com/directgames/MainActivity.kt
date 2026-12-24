@@ -1,11 +1,13 @@
 package com.directgames
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
+import com.directgames.core.Settings
 import com.directgames.ui.AppTheme
 import com.directgames.ui.Home
 
@@ -24,7 +26,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         enableEdgeToEdge()
+        turn()
         setContent { AppTheme { Home(this) } }
+    }
+
+    /** Turns the pages the way the user wants them. */
+    fun turn() {
+        requestedOrientation = when (Settings.orientation) { "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
     }
 
     override fun onResume() {
