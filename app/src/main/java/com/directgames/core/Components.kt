@@ -200,6 +200,8 @@ object Components {
         }
         val meta = File(root, "meta.json")
         if (meta.isFile) return PartType.DRIVER to JSONObject(meta.readText()).optString("name").ifEmpty { fallback }
+        // Bare files, as Winlator and its kin pack them for themselves.
+        if (File(root, "system32/d3d11.dll").isFile && File(root, "system32/dxgi.dll").isFile) return PartType.DXVK to fallback
         throw Archive.Bad("Not a package DirectGames knows")
     }
 

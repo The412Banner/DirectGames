@@ -193,9 +193,10 @@ class HomeTest(private val name: String, private val screen: String) {
             rule.onNodeWithText("Game").performClick(); rule.waitForIdle()
             rule.onNodeWithText("System").performClick(); rule.waitForIdle()
             rule.onNodeWithText("Mali").performScrollTo().performClick(); rule.waitForIdle(); shot("mali")
-            rule.onNodeWithText("Unpack textures in the app").performClick(); rule.waitForIdle()
-            assertEquals(mapOf(Mali.TEXTURES to "on"), Library.load().first { it.id == "g1" }.mali)
-            assertEquals(mapOf("DG_TEXTURES" to "1"), Mali.environment(Library.load().first { it.id == "g1" }, null))
+            rule.onNodeWithText("Textures").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Small").performClick(); rule.waitForIdle()
+            assertEquals(mapOf(Mali.TEXTURES to "small"), Library.load().first { it.id == "g1" }.mali)
+            assertEquals(mapOf("DG_TEXTURES" to "small"), Mali.environment(Library.load().first { it.id == "g1" }, null))
             // PanVK's own settings are for PanVK drivers.
             rule.onAllNodesWithText("Tile memory").assertCountEquals(0)
         } finally { Phone.pretend = null }

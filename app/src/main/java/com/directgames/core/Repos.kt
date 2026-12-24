@@ -6,7 +6,8 @@ import java.io.IOException
 /** A community collection of parts: a list file, or the releases of a GitHub project. */
 class Repo(val title: String, private val types: Set<PartType>, private val lists: List<String> = emptyList(), private val releases: Pair<String, Regex>? = null, private val mali: Boolean = false) {
 
-    fun has(type: PartType, phone: Phone = Phone.current) = type in types && (type != PartType.DRIVER || mali == (phone.family == Phone.Family.MALI))
+    /** Drivers are for one kind of chip, and what is made for Mali phones is offered only there. */
+    fun has(type: PartType, phone: Phone = Phone.current) = type in types && (phone.family == Phone.Family.MALI).let { here -> if (type == PartType.DRIVER) mali == here else !mali || here }
 
     /** Everything of [type] in this collection that can work here. */
     fun offers(type: PartType): List<Offer> {
@@ -38,6 +39,11 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
             Repo("zenithblue PanVK", setOf(PartType.DRIVER), releases = "zenithblue-oss/panvk-kbase-android" to Regex("""(?i)-adrenotools\.zip$"""), mali = true),
             Repo("FristOneRR PanVK", setOf(PartType.DRIVER), releases = "FristOneRR/FristOneRR-Panvk-Driver" to zip, mali = true),
             Repo("GunaCharanTeja PanVK", setOf(PartType.DRIVER), releases = "GunaCharanTeja/panvk-kbase-android" to Regex("""(?i)-adrenotools\.zip$"""), mali = true),
+            // His projects for single handhelds hold the same driver for all.
+            Repo("faux123 PanVK", setOf(PartType.DRIVER), releases = "faux123/panvk-faux123-driver-ace" to Regex("""(?i)universal.*\.zip$"""), mali = true),
+            Repo("HonoVK", setOf(PartType.DRIVER), releases = "thehonored66-stack/HonoVK" to zip, mali = true),
+            Repo("DanishSalute PanVK (Mali-G1)", setOf(PartType.DRIVER), releases = "DanishSalute/panvk-danishsalute-g1-ultra" to zip, mali = true),
+            Repo("DXML", setOf(PartType.DXVK), releases = "GunaCharanTeja/Orion-Packs" to Regex("""(?i)^dxwrapper_(dxml-.+)-[0-9a-f]{8}\.tzst$"""), mali = true),
         )
 
         fun of(type: PartType) = all.filter { it.has(type) }
@@ -56,8 +62,11 @@ class Repo(val title: String, private val types: Set<PartType>, private val list
             val list = JSONArray(text)
             return (0 until list.length()).flatMap { i ->
                 val assets = list.getJSONObject(i).getJSONArray("assets")
-                (0 until assets.length()).map { assets.getJSONObject(it) }.filter { name.containsMatchIn(it.getString("name")) }
-                    .map { Offer(type, it.getString("name").removeSuffix(".zip").removeSuffix(".wcp"), it.getString("browser_download_url")) }
+                (0 until assets.length()).map { assets.getJSONObject(it) }.mapNotNull { a ->
+                    val m = name.find(a.getString("name")) ?: return@mapNotNull null
+                    // What is in brackets is the name without its trimmings.
+                    Offer(type, m.groupValues.getOrNull(1) ?: a.getString("name").removeSuffix(".zip").removeSuffix(".wcp"), a.getString("browser_download_url"))
+                }
             }
         }
 

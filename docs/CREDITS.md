@@ -23,4 +23,6 @@ The idea of handing a game's buffers straight to Android's display was first sho
 
 Frame generation, screen effects and their sources: [native/bannerlator](../native/bannerlator/README.md).
 
+For Mali chips: the shaders that convert PC textures are from [MaliBridge](https://github.com/ASEbrahim/MaliBridge) by ASEbrahim (GPL-3.0), with parts by Lee Gao (MIT) and Sergii Kudlai (MIT), see [native/dgvk/shaders](../native/dgvk/shaders/README.md). Its idea to keep them packed on the chip goes back to Lee Gao's [bcn_layer](https://github.com/leegao/bcn_layer). Offered for download, not part of the app: PanVK drivers by zenithblue, FristOneRR, GunaCharanTeja, faux123, HonoVK and DanishSalute, and GunaCharanTeja's DXML.
+
 The HUD's own way to the GPU's load and clock ([native/gpu](../native/gpu)): Adreno first made for DroidDeck, Mali by [WinlatorMali](https://github.com/GunaCharanTeja/WinlatorMali) (GunaCharanTeja, MIT). Speed hints for Android: made for DroidDeck (GPL-3.0) by kmnkv1, Tapuuk and xlulx. Presets for FEX and Box64: Bannerlator's, some of them by WinNative, GameNative and WinlatorMali.

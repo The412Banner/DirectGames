@@ -6,7 +6,8 @@ package com.directgames.core
  * all of them. After Bannerlator and the read-me of FristOneRR's driver.
  */
 enum class Mali(val title: String, private val variable: String, val usual: String, vararg val choices: Pair<String, String>, val panvk: Boolean = false) {
-    TEXTURES("Unpack textures in the app", "DG_TEXTURES", "off"),
+    /** How textures packed for a PC get to a chip that cannot read them (native/dgvk/src/textures.rs). */
+    TEXTURES("Textures", "DG_TEXTURES", "", "" to "Automatic", "small" to "Small", "plain" to "Best picture", "cpu" to "By the processor"),
     MEMORY("Graphics memory", "DG_MEMORY", "", "" to "Automatic", "512" to "512 MB", "1024" to "1 GB", "2048" to "2 GB", "3072" to "3 GB", "4096" to "4 GB", "6144" to "6 GB"),
     CARD("Graphics card games see", "", "", "" to "Automatic", "10de:2187" to "GeForce GTX 1650 SUPER", "10de:13c2" to "GeForce GTX 970", "10de:06c0" to "GeForce GTX 480", "8086:3e91" to "Intel UHD 630"),
     HIDDEN("Hidden driver features", "DG_HIDE", ""),

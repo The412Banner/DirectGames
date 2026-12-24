@@ -4,6 +4,15 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 4:14 PM EST — All help for Mali: textures by the graphics chip, more drivers, DXML (feat/stores)
+- User: "I want all Mali help available in app".
+- Textures (native/dgvk/src/convert.rs, textures.rs): where a chip cannot read BC1-BC7, it now converts them itself. Kept packed: ASTC 4x4 for BC1/2/3/7, EAC for BC4/5, ASTC HDR for BC6H where the chip has it: a quarter of the memory of plain points (BC6H an eighth). Else plain points, made by the chip; the processor's old way stays for the rest. Shaders: MaliBridge's, unchanged. Ours run in command buffers of our own that are put before the game's in vkQueueSubmit/2: nothing of the game's state is touched, and data written after recording (DirectX 12) counts.
+- Tested on the Odin with DG_TEXTURES (Turnip and Qualcomm's driver): a test in convert.rs sends every kind (odd size, two layers, long lines, offset) and compares with the processor's result: plain = exact (BC3 to 1/255), small = 34-61 dB, BC6H 40 dB. DiRT Showdown (32-bit, D3D11) looks right at its title; Horizon Zero Dawn (D3D12) runs, its picture not judged yet. A 32-bit game with a driver that places memory by itself could not map memory once textures were ours: fixed (vkMapMemory2 is passed on).
+- The Mali sheet's first line is a choice now: Automatic, Small, Best picture, By the processor. All other switches keep AIO's D3D12 cube drawing, too.
+- Download list, only on Mali: faux123, HonoVK, DanishSalute (Mali-G1) drivers; DXML 0.4.0 from Orion-Packs (bare files are recognised now).
+- DXVK with MaliBridge's changes: only its source is public; `.github/workflows/dxvk-mali.yml` builds it. Where to put the result is open (needs a public place). Its DirectX 12 (MLD3D) is not published.
+- Not tried on a Mali phone yet.
+
 ## 2026-12-24 3:55 PM EST — Slow frames fix proven on the Odin, 103 MB app tried (feat/stores)
 - b1f51c98 (CI 51663801449 green: build + 4 test jobs) installed 3:53 PM EST, 49a1070c, 103.0 MB.
 - DiRT Showdown at its title screen, no limit, vsync off, GPU 99 % busy, 120 Hz. Old build: game 182.5 a second, display **60.2**, most pictures stood for 2 refreshes. New: game 181-184, display **120.4**, 1204 of 1204 for one. So the fault was there on every phone as soon as the graphics chip is the limit and vsync is off, not only on Mali.
