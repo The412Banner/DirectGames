@@ -7,7 +7,8 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. The app is an ea
 ## What makes it different
 
 - **No X11 and no Wayland.** Similar apps run a Linux display server between Wine and the screen. DirectGames has its own display driver for Wine, WineDirect, which talks to the app directly. The app hands each finished frame to Android without copying it.
-- **One app, set up by itself.** There are no containers to create or manage. Every game gets its own small Windows folder, while the large files behind it are shared.
+- **One app, set up by itself.** There are no containers to create or manage. Every game gets its own small Windows folder.
+- **Easy on storage.** Wine and the other large files are stored once and shared by all games. See the sizes below.
 - **Mostly Rust.** The screen engine, the Vulkan layer and the store connections are written in Rust. The interface is Kotlin.
 
 ## What it can do
@@ -17,6 +18,19 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. The app is an ea
 - DirectX 7 to 12, OpenGL and Vulkan games
 - HDR10, upscaling, screen effects and frame generation
 - Controllers, touch layouts you can edit and share, mouse and keyboard
+
+## Storage
+
+| Part | Size | How often |
+|---|---|---|
+| Download | about 120 MB | once |
+| Installed app with everything it needs | about 790 MB, of which Wine is 470 MB | once |
+| A game's Windows folder | about 5 MB; 10 to 40 MB for Steam games | per game |
+| Shader and code caches | 10 to 300 MB, growing with play | per game |
+
+A full copy of Windows files for every game would take 500 to 700 MB each. In DirectGames a game's folder links to the shared files and holds only what is its own: settings, saves and whatever an installer adds. Extra parts, such as Microsoft's older DirectX files or the Steam client files, are downloaded only when a game needs them.
+
+Measured on an AYN Odin 3 Portal with eight games; the games themselves are not included.
 
 ## What it has in common with others
 
