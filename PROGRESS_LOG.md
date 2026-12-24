@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 6:55 PM EST — GOG tab and achievement cards (feat/gog-tab 68e6775c, build 51689096716 running)
+- 0.2 is out: main = da70be86, release run 51688415486, tag v0.2, file identical to the one on the Odin (b62f6683). Backup refs/backup/20261224/main-before-gog-online.
+- User: "like part of the in game side menu for gog games only", "build it all and let me know when it's all done and ready, working to test", "in game achievements popups like we do in bannerlator".
+- Built: native/stores/src/shop/gog_social.rs (achievements, friends with their games, requests, asking by name, chat, news; formats from GOG's own chat page), comet tells its news (run.rs), the Steam pages serve GOG too (LocalStore), GOG tab in the in-game menu, Achievements in a GOG game's Store page, Friends in the GOG store, "Show me online" (GOG adds "Playing - ..." itself, renewed every minute), cards at the top right in gold for achievements and cyan for messages with a short sound of our own, "Pop-ups" switch. Steam uses the same cards.
+- Checked with GOG's server: achievements of DOOM (33), presence, and that invites, answers, rooms and chat take our requests ("Can't invite yourself"). The user has no friends at GOG, so a real chat needs a second person.
+- Next: install, a pretend game (scratch comet/fake.py) reports an invented achievement to see the card on the Odin.
+
 ## 2026-12-24 6:38 PM EST — 0.2 cut (feat/galaxy, versionCode 25)
 - 30eace83 on the Odin, DOOM's Windows cleaned of Galaxy before: started from the app, signed in by itself, match list after 25 s, user joined a deathmatch with a Steam player ("worked"), 120 fps, 6.3-6.5 GB. App 104.5 MB (+1.3).
 - Added: no waiting without a connection (not tried without one), version 0.2, release text. User said yes to merge and release.
