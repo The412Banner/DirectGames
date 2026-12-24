@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 12:35 PM EST — x86-64 Wine works outside the app; in the app next (feat/stores f89744a3)
+- Box64 (native/box64, 37a6acf7a + android.patch, workflow box64.yml): signal mask kept over longjmp, qsort_r, new wrappers for libaaudio, liblog, __system_property_get. Community 0.4.x builds hang, so only ours is offered for x86-64 Wine.
+- Proven in the test place (Odin, script runs): AIO dx7-dx12, Vulkan, OpenGL (64 bit), dx7-dx11, OpenGL (32 bit); sound in real time (64 + 32 bit); video files (64 + 32 bit); https; controller DLL loads.
+- Parts: base/box64.tzst (Box64 + x86-64 FFmpeg, 5.5 MB), winedirect.tzst has 11.0-19.1-x86_64, pads.tzst has x86_64. Libraries for Box64 must be linked with --pack-dyn-relocs=none.
+- App: core/Kind.kt; a game has one Windows folder per kind of Wine (windows / windows-arm / windows-x86, kind.txt), saves move along. Catalog offers 11.0-19.1-x86_64. NOT yet run inside the app.
+- Tester Dante (OnePlus, 8 Elite, Android 17), logs read: GTA V plays (~31 fps), GTA IV and Cyberpunk stop at start with mods and replaced protection files (cracked copies: not looked into). Log flood of NtUserActivateKeyboardLayout silenced.
+- User 12:15 PM: all stores signed in (GOG + Xbox fixes confirmed). Leftover own-steam-387860 is gone from the device by itself.
+
 ## 2026-12-24 9:40 AM EST — x86-64 Wine: starts, not usable yet (feat/stores, test place only)
 - Done: winedirect.yml input `kind=x86_64` builds our display part for x86-64 Wine (run 51603819168, green). App 7ca782c0 (D3D10/D3D7 labels) INSTALLED 9:26 AM, WipeCheck SAFE.
 - Test place /data/local/tmp/dg: `w` = DroidDeck-Proton 11.0-19.1 x86_64 (v21), `pfx64`, `x64run.sh SECONDS PROGRAM...` with BX=box64-N (1 = 0.4.2, 2 = 0.4.5-415416f2b, 3 = 0.3.8, 4 = Bannerlator's 0.4.5-gst, 5 = nightly d5b6f5b64) and XE="extra variables"; `svc.sh` switches off the services Bannerlator's "Essential" does. Copies in /root/scratch/dg.
