@@ -383,7 +383,7 @@ class CoreTest {
         WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null, listOf("Game folder" to "D:\\", "SD card" to "F:\\"))
         assertTrue("F:\\" in String(File(icons, "SD card (F).lnk").readBytes(), Charsets.ISO_8859_1).replace("\u0000", ""))
         WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null, listOf("Game folder" to "D:\\"))
-        assertEquals(listOf("A.lnk", "Baldur's Gate.lnk", "Computer.lnk", "Game folder (D).lnk", "Mine.lnk"), icons.list()!!.sorted())
+        assertEquals(listOf("Baldur's Gate.lnk", "Computer.lnk", "Game folder (D).lnk", "Mine.lnk"), icons.list()!!.sorted())
     }
 
     @Test fun `every game has the same drives`() {
