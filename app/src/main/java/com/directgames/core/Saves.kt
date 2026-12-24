@@ -32,7 +32,7 @@ object Saves {
     fun list(game: GameEntry): List<Backup> = folder(game).listFiles().orEmpty().filter { it.extension.equals("zip", true) }
         .map { Backup(it, it.nameWithoutExtension.endsWith(AUTO)) }.sortedByDescending { it.date }
 
-    private val skip = Regex("""(^|/)(Temp|Temporary Internet Files|INetCache|INetCookies|History|CrashDumps|D3DSCache|NVIDIA|AMD|dxvk-cache|ShaderCache|GPUCache|Code Cache|Package Cache|Microsoft)(/|$)""", RegexOption.IGNORE_CASE)
+    private val skip = Regex("""(^|/)(Temp|Temporary Internet Files|INetCache|INetCookies|History|CrashDumps|D3DSCache|NVIDIA|AMD|dxvk-cache|ShaderCache|GPUCache|Code Cache|Package Cache|Microsoft)(/|$)|^GOG\.com/Galaxy/""", RegexOption.IGNORE_CASE)
 
     /** What is worth keeping: name in the backup to file. */
     fun files(windows: File, extra: File?): Map<String, File> {

@@ -75,7 +75,7 @@ jobs:
           cmake -S extra -B "$RUNNER_TEMP/extra" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static
           cmake --build "$RUNNER_TEMP/extra"
           $N/llvm-strip -o ../app/src/main/jniLibs/arm64-v8a/liblsfg4fp16.so ../half/liblsfg4fp16.so
-          cp "$RUNNER_TEMP"/extra/lib{dgextra,gpuclock}.so ../app/src/main/jniLibs/arm64-v8a/
+          cp "$RUNNER_TEMP"/extra/lib{dgextra,gpuclock,dgshare}.so ../app/src/main/jniLibs/arm64-v8a/
           $N/llvm-readelf -d ../app/src/main/jniLibs/arm64-v8a/*.so | grep NEEDED
           # Would only be in the way of the two hashes.
           cd .. && git status --short native | head

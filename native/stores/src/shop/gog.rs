@@ -60,6 +60,16 @@ struct Build { id: String, version: String, old: Option<String>, product: String
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Setup { script: bool, programs: Vec<(String, String, String)> }
 
+/// Where Galaxy keeps its sign-in in the registry.
+const GALAXY: &str = "Software\\GOG.com\\Galaxy";
+
+/// Galaxy's refresh token in Wine's user.reg.
+fn galaxys(registry: &str) -> Option<String> {
+    let head = format!("[{}]", GALAXY.replace('\\', "\\\\")).to_lowercase();
+    let mut lines = registry.lines().skip_while(|l| !l.to_lowercase().starts_with(&head)).skip(1).take_while(|l| !l.starts_with('['));
+    lines.find_map(|l| l.strip_prefix("\"refreshToken\"=\"")?.strip_suffix('"').filter(|t| !t.is_empty()).map(Into::into))
+}
+
 /// Numbers come as numbers or as text.
 fn number(v: &Value) -> u64 { v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0) }
 fn id(v: &Value) -> String { v.as_str().map(Into::into).or_else(|| v.as_u64().map(|n| n.to_string())).unwrap_or_default() }
@@ -186,10 +196,23 @@ impl Gog {
 
     fn token(&self) -> Res<String> {
         let _one = self.fresh.lock().unwrap_or_else(|e| e.into_inner());
+        self.take_back();
         let v = self.vault.read();
         let refresh = some(&v, "refresh").ok_or(Wrong::SignedOut)?;
         if v["until"].as_u64().unwrap_or(0) > now() + 300 { return Ok(text(&v, "access")); }
         Ok(text(&self.tokens(&[("grant_type", "refresh_token"), ("refresh_token", &refresh)])?, "access"))
+    }
+
+    /// GOG Galaxy in a game's Windows works with this account too. A refresh token is good for once,
+    /// so when Galaxy has got itself a newer one, that is ours from now on.
+    fn take_back(&self) {
+        let mut v = self.vault.read();
+        let (Some(lent), Some(to)) = (some(&v, "lent"), some(&v, "lent_to")) else { return };
+        let Some(now) = std::fs::read(&to).ok().and_then(|r| galaxys(&String::from_utf8_lossy(&r))) else { return };
+        if now == lent { return; }
+        if some(&v, "refresh").as_ref() == Some(&lent) { v["refresh"] = json!(now); }
+        v["lent"] = json!(now);
+        self.vault.write(&v);
     }
 
     fn ask(&self, at: &str) -> Res<Value> { http::json(self.get(at).bearer_auth(self.token()?)) }
@@ -359,6 +382,7 @@ impl Gog {
         if let Some((t, u, until)) = self.tokens.lock().ok().and_then(|t| t.get(app).cloned()) { if until > now() + 60 { return Ok((format!("cloudstorage.gog.com/v1/{u}/{client}"), t)); } }
         self.token()?;
         let _one = self.fresh.lock().unwrap_or_else(|e| e.into_inner());
+        self.take_back();
         let refresh = some(&self.vault.read(), "refresh").ok_or(Wrong::SignedOut)?;
         // Without a new session: the account's own token stays good.
         let a = http::json(self.get("auth.gog.com/token").query(&[("client_id", client.as_str()), ("client_secret", &secret), ("grant_type", "refresh_token"), ("refresh_token", &refresh), ("without_new_session", "1")]))?;
@@ -566,6 +590,21 @@ impl Shop for Gog {
     }
 
     fn newest(&self, game: &Owned) -> Res<Option<String>> { Ok(self.item(&game.app)?.map(|i| id(&i["build_id"]))) }
+
+    /// With Galaxy beside the game, Galaxy gets this sign-in and nobody has to type it again.
+    fn prepare(&self, start: &mut Start, _: &dyn Task) -> Res<()> {
+        if !start.on("galaxy", false) { return Ok(()); }
+        // Without a connection Galaxy may still know the account.
+        let _ = self.token();
+        let _one = self.fresh.lock().unwrap_or_else(|e| e.into_inner());
+        let mut v = self.vault.read();
+        let Some(refresh) = some(&v, "refresh").filter(|r| !r.contains(['"', '\\', '\n'])) else { return Ok(()) };
+        v["lent"] = json!(refresh);
+        v["lent_to"] = json!(start.prefix.join("user.reg"));
+        self.vault.write(&v);
+        start.registry.push(("user".into(), GALAXY.into(), Some("refreshToken".into()), format!("\"{refresh}\"")));
+        Ok(())
+    }
 
     fn cloud(&self) -> Option<&dyn Cloud> { Some(self) }
 }

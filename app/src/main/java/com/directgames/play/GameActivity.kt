@@ -217,7 +217,7 @@ class GameActivity : ComponentActivity() {
             ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
             if (!desktop) Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
+            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null) { t -> ui.post { step = t } }
             runner = r
             Screen.log(r.record.screen.path)
             ui.post { pads = Pads(this).apply { connect() } }

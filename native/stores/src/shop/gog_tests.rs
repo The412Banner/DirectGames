@@ -361,3 +361,27 @@ fn live_gog() {
     g.load(&b, &d, &all, 0, &Pace::new(&t, 8_810_948)).unwrap();
     assert!(d.join("DOSBOX/DOSBox.exe").is_file());
 }
+
+#[test]
+fn galaxy_gets_the_sign_in_and_gives_the_newer_one_back() {
+    let (g, _, _) = start(World::default());
+    let d = folder("galaxy");
+    let far = now() + 9000;
+    g.vault.write(&json!({ "access": "good", "refresh": "mine", "until": far, "user": "77" }));
+    let mut s = Start { prefix: d.clone(), ..Default::default() };
+    g.prepare(&mut s, &Quiet::default()).unwrap();
+    assert!(s.registry.is_empty() && some(&g.vault.read(), "lent").is_none());
+    s.options.insert("galaxy".into(), json!("on"));
+    g.prepare(&mut s, &Quiet::default()).unwrap();
+    assert_eq!(s.registry, [("user".to_string(), GALAXY.to_string(), Some("refreshToken".to_string()), "\"mine\"".to_string())]);
+    let put = |t: &str| std::fs::write(d.join("user.reg"), format!("WINE REGISTRY Version 2\n\n[Software\\\\GOG.com] 1\n\n[Software\\\\GOG.com\\\\Galaxy] 1798151979\n#time=1dd\n\"other\"=\"x\"\n\"refreshToken\"=\"{t}\"\n\n[Z] 1\n\"refreshToken\"=\"no\"\n")).unwrap();
+    // Galaxy has not used it yet, then has a newer one, twice.
+    for (t, is) in [("mine", "mine"), ("newer", "newer"), ("newest", "newest"), ("", "newest")] { put(t); g.token().unwrap(); assert_eq!(text(&g.vault.read(), "refresh"), is); }
+    // Somebody else signed in meanwhile: that one stays.
+    let mut v = g.vault.read();
+    v["refresh"] = json!("other");
+    g.vault.write(&v);
+    put("late");
+    g.token().unwrap();
+    assert_eq!(text(&g.vault.read(), "refresh"), "other");
+}

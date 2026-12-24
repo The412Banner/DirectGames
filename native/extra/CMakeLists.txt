@@ -17,3 +17,9 @@ add_library(gpuclock SHARED ${G}/kgsl_clock.c ${G}/kgsl_busy.c ${G}/mali_counter
 target_compile_options(gpuclock PRIVATE -fvisibility=hidden)
 target_link_libraries(gpuclock PRIVATE log)
 target_link_options(gpuclock PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s)
+
+# Goes into Wine's server: what a game does to a shared file of Windows stays with that game.
+add_library(dgshare SHARED share.c)
+target_compile_options(dgshare PRIVATE -fvisibility=hidden -Wall)
+target_link_libraries(dgshare PRIVATE dl)
+target_link_options(dgshare PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s)
