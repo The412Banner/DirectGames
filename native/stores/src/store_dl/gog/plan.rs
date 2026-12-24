@@ -72,11 +72,8 @@ pub fn opt_u64(obj: &Value, key: &str) -> u64 {
 }
 
 /// Parses one inflated gen2 depot manifest and appends its files to `out`
-/// (`GogDownloadManager.parseDepotManifest`). Malformed JSON adds nothing, like Java's catch-all.
-pub fn parse_depot_manifest(json: &str, out: &mut Vec<PlannedFile>, folders: &mut Vec<String>) {
-    let Ok(root) = serde_json::from_str::<Value>(json) else {
-        return;
-    };
+/// (`GogDownloadManager.parseDepotManifest`).
+pub fn parse_depot_manifest(root: &Value, out: &mut Vec<PlannedFile>, folders: &mut Vec<String>) {
     let Some(items) = root
         .get("depot")
         .and_then(|d| d.get("items"))
@@ -200,7 +197,7 @@ mod tests {
     fn parse_mirrors_java_rules() {
         let mut files = Vec::new();
         let mut folders = Vec::new();
-        parse_depot_manifest(MANIFEST, &mut files, &mut folders);
+        parse_depot_manifest(&serde_json::from_str(MANIFEST).unwrap(), &mut files, &mut folders);
         assert_eq!(files.len(), 3, "empty-path, no-hash and directory entries drop");
         assert_eq!(folders, ["dir"]);
         assert!(files[2].relative_path == "empty.txt" && files[2].chunks.is_empty() && files[2].support);
@@ -226,11 +223,10 @@ mod tests {
     }
 
     #[test]
-    fn malformed_manifest_adds_nothing() {
+    fn a_strange_manifest_adds_nothing() {
         let mut files = Vec::new();
-        parse_depot_manifest("{not json", &mut files, &mut Vec::new());
-        parse_depot_manifest(r#"{"depot": {}}"#, &mut files, &mut Vec::new());
-        parse_depot_manifest(r#"{"items": []}"#, &mut files, &mut Vec::new());
+        parse_depot_manifest(&serde_json::json!({ "depot": {} }), &mut files, &mut Vec::new());
+        parse_depot_manifest(&serde_json::json!({ "items": [] }), &mut files, &mut Vec::new());
         assert!(files.is_empty());
     }
 

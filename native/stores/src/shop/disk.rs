@@ -96,6 +96,8 @@ impl Notes {
         let mut coming: HashSet<String> = self.coming.drain(..).collect();
         coming.extend(load.iter().filter(|w| !known.contains(w.name)).map(|w| w.name.into()));
         self.coming = coming.into_iter().collect();
+        // From now on nobody knows what is in them until all is done.
+        for w in load { if let Some(m) = self.files.get_mut(w.name) { m.clear(); } }
         self.write()
     }
 

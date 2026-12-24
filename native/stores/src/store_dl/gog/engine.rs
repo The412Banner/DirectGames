@@ -1019,7 +1019,7 @@ mod tests {
 
     fn plan(manifest: &str) -> Vec<PlannedFile> {
         let mut files = Vec::new();
-        super::super::plan::parse_depot_manifest(manifest, &mut files, &mut Vec::new());
+        super::super::plan::parse_depot_manifest(&serde_json::from_str(manifest).unwrap(), &mut files, &mut Vec::new());
         files
     }
 

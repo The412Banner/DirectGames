@@ -49,6 +49,12 @@ impl Hash {
     }
 }
 
+/// A checksum in letters; anything else is no checksum.
+pub fn hex(s: &str) -> Vec<u8> {
+    if s.len() % 2 != 0 || !s.is_ascii() { return Vec::new(); }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16)).collect::<Result<_, _>>().unwrap_or_default()
+}
+
 fn part(p: &Path) -> PathBuf { let mut n = p.as_os_str().to_owned(); n.push(PART); n.into() }
 fn size(p: &Path) -> Option<u64> { fs::symlink_metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len()) }
 
@@ -110,6 +116,19 @@ impl FetchSink for Sink<'_> {
         fs::rename(&p, &to).map_err(|e| io("rename", e))?;
         Ok(0)
     }
+}
+
+/// Those that are not here yet; `found` hears the size of each good one.
+pub fn missing(entries: Vec<Entry>, dir: &Path, stop: &AtomicBool, found: &(dyn Fn(u64) + Sync)) -> Vec<Entry> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let left = Mutex::new(Vec::new());
+    std::thread::scope(|s| for _ in 0..8.min(entries.len()) {
+        s.spawn(|| while let Some((i, e)) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|i| Some((i, entries.get(i)?))) {
+            if is_whole(dir, e, stop) { found(e.size); } else if let Ok(mut l) = left.lock() { l.push(i); }
+        });
+    });
+    let left: std::collections::HashSet<usize> = left.into_inner().unwrap_or_default().into_iter().collect();
+    entries.into_iter().enumerate().filter(|(i, _)| left.contains(i)).map(|(_, e)| e).collect()
 }
 
 /// Loads all `entries`, whatever is there under their names. `at` hears the bytes on disk. The
