@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 7:44 PM EST — v0.7.8 (branch feat/opengl, building): the HUD stays where it was put, for each game
+## 2026-12-23 7:44 PM EST — v0.7.8 (c7e588ec, INSTALLED 7:46 PM EST): the HUD stays where it was put, for each game
 - Owner: the menu fix and the small graph work. The HUD did not come back where he had moved it: it was put there while still hidden, without a size, and so always landed in the corner.
 - Its place is now kept per game (a new game starts with the last one) and set once the HUD is on screen. It may hang over the edge as far as it was dragged, but always stays in reach.
 
