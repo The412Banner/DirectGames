@@ -427,12 +427,7 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
             }
         }
         StoreId.GOG -> {
-            val galaxy = com.directgames.stores.Galaxy
-            var asks by remember { mutableStateOf(false) }
-            val on = galaxy.on(game) && galaxy.here
-            Line("GOG Galaxy", if (on) "On" else "Off") { if (on) set(o.options + ("galaxy" to "off")) else if (galaxy.here && galaxy.installed(game)) set(o.options + ("galaxy" to "on")) else asks = true }
-            if (galaxy.here && com.directgames.core.Library.load().none { galaxy.on(it) }) Line("Remove GOG Galaxy", "640 MB") { scope.launch { withContext(Dispatchers.IO) { runCatching { galaxy.remove() } }; onClose() } }
-            if (asks) GalaxySheet(activity, game, { asks = false }) { asks = false; set(o.options + ("galaxy" to "on")) }
+            Line("GOG online", onOff(on("online", true))) { flip("online", true) }
         }
         else -> {}
     }
@@ -455,31 +450,6 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
         } }
     }
     Line("Check files") { load() }
-}
-
-/** GOG's own client for this game, loaded when the first game wants it. */
-@Composable
-private fun GalaxySheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onDone: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var says by remember { mutableStateOf<String?>(null) }
-    var progress by remember { mutableStateOf(0f) }
-    var wrong by remember { mutableStateOf<String?>(null) }
-    fun go() {
-        says = ""; wrong = null
-        scope.launch {
-            val r = withContext(Dispatchers.IO) { runCatching { com.directgames.stores.Galaxy.install(game, { says = it }) { progress = it } } }
-            says = null
-            r.onSuccess { onDone() }.onFailure { android.util.Log.w("DirectGames", "galaxy", it); wrong = it.message ?: "That did not work" }
-        }
-    }
-    Sheet("GOG Galaxy", { if (says == null) onClose() }, bottom = if (says != null) null else ({ PillButton("Install", main = true) { go() } })) {
-        Text("Online play and achievements, with your GOG sign-in." + if (com.directgames.stores.Galaxy.here) "" else " 342 MB to load, 640 MB on the phone, once for all games.", Modifier.padding(12.dp), color = Color.White)
-        says?.let { s ->
-            Text(s, Modifier.padding(horizontal = 12.dp), color = Color.White)
-            if (progress >= 0) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(12.dp), gapSize = 0.dp, drawStopIndicator = {}) else LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))
-        } ?: Line("GOG's terms") { runCatching { activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.directgames.stores.Galaxy.TERMS))) } }
-        wrong?.let { Text(it, Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error) }
-    }
 }
 
 /** A Steam game asks once how it should start. */

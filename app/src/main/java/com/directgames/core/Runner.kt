@@ -139,7 +139,7 @@ class Runner private constructor(private val process: Process, private val env: 
         }
 
         /** Starts [game], or [program] (an installer the user picked) in the game's Windows, or only its [desktop]. */
-        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false, ready: (() -> Start)? = null, says: (String) -> Unit = {}): Runner {
+        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false, ready: (() -> Start)? = null): Runner {
             val exe = program ?: File(game.exe)
             if (!exe.isFile && !desktop) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
@@ -150,16 +150,14 @@ class Runner private constructor(private val process: Process, private val env: 
             val dxvk = Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = driver == null)
             val vkd3d = part(PartType.VKD3D)
             Paths.run.mkdirs()
-            val galaxy = Galaxy.on(game) && Galaxy.here && Galaxy.installed(game)
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, box64, dxvk, vkd3d, windowsParts)
             val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
             if (program != null || desktop && wine.kind == Kind.X86) WindowsFolder.loosen(game)
             // The store of the game has its say as soon as the game's Windows is there.
             val store = ready?.invoke()
-            // On the desktop the user starts Galaxy himself; its sign-in is there, too.
-            if (galaxy && desktop) runCatching { com.directgames.stores.Launch.prepare(game) }
-            if (galaxy) Galaxy.place(prefix, if (desktop) "shell" else "dg")
+            // Without a connection or a sign-in the game starts all the same.
+            if (Galaxy.on(game) && program == null) runCatching { Galaxy.start(context, prefix) }.onFailure { android.util.Log.w("DirectGames", "gog", it) }
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
             val caches = caches(game).apply { mkdirs() }
@@ -242,47 +240,9 @@ class Runner private constructor(private val process: Process, private val env: 
             }
             guard(env, wine)
             store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
-            if (galaxy && !desktop && program == null) return beside(prefix, command, env, wine, size, record, (store?.dir ?: exe.parentFile)!!, says)
             val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, record)
-        }
-
-        /** Starts GOG Galaxy, waits until the account is in, then the game in the same Windows. */
-        private fun beside(prefix: File, game: List<String>, env: Map<String, String>, wine: Part, size: String, record: Logs.Run, dir: File, says: (String) -> Unit): Runner {
-            fun run(command: List<String>, at: File) = ProcessBuilder(command).directory(at).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(record.wine)).also { it.environment().apply { clear(); putAll(env) } }.start()
-            says("Starting GOG Galaxy")
-            // This one keeps the desktop open, whoever comes and goes on it.
-            Sharing.link(File(prefix, "drive_c/windows/stay.exe"), File(Paths.files, "extras/windows/stay.exe"))
-            val explorer = wine.program("wine") + "explorer" + "/desktop=dg,$size"
-            val r = Runner(run(explorer + "C:\\windows\\stay.exe", prefix), env, wine, record)
-            // Two that open the desktop at the same time get in each other's way.
-            val open = System.currentTimeMillis() + 20_000
-            while (System.currentTimeMillis() < open && r.isAlive() && "stay.exe" !in r.programs()) Thread.sleep(100)
-            val watch = Galaxy.Watch(prefix)
-            run(explorer + Galaxy.quiet, prefix)
-            val until = System.currentTimeMillis() + 60_000
-            while (System.currentTimeMillis() < until && r.isAlive() && watch.signedIn() == null) Thread.sleep(250)
-            says("")
-            run(game, dir)
-            return r
-        }
-
-        /** Runs one program in [game]'s Windows out of sight and waits for everything it started. */
-        fun tool(game: GameEntry, command: List<String>, seconds: Long) {
-            val wine = Components.chosen(PartType.WINE, game.parts[PartType.WINE]) ?: throw IOException("Wine is missing")
-            val prefix = File(game.folder, "windows")
-            val env = environment(prefix, wine, null) - "DG_SOCKET"
-            val log = File(Paths.run.apply { mkdirs() }, "tool.log")
-            guard(env, wine)
-            val b = ProcessBuilder(wine.program("wine") + command).directory(prefix).redirectErrorStream(true).redirectOutput(log)
-            b.environment().apply { clear(); putAll(env) }
-            val p = b.start()
-            if (!p.waitFor(seconds, TimeUnit.SECONDS)) p.destroyForcibly()
-            // Services end by themselves; whatever does not is ended, and the registry is written.
-            val end = server(env, wine, "-w")
-            if (!end.waitFor(15, TimeUnit.SECONDS)) { end.destroy(); server(env, wine, "-k").waitFor(5, TimeUnit.SECONDS); server(env, wine, "-w").waitFor(10, TimeUnit.SECONDS) }
-            killLeftovers(prefix.path)
         }
 
         /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */
@@ -354,7 +314,7 @@ class Runner private constructor(private val process: Process, private val env: 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
 
-        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe") + Galaxy.programs
+        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe", "galaxycommunication.exe")
 
         /** Every process of ours that works in [prefix]. */
         private fun processes(prefix: String): List<Int> {

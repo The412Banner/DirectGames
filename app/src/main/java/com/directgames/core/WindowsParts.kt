@@ -99,9 +99,9 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
         private const val SOURCE = "https://raw.githubusercontent.com/The412Banner/Bannerlator/2f5a352f7cb95f92ddb09180680c92b59c2ab5a8/app/src/main/assets/wincomponents"
 
         /** From one of Microsoft's installers: the libraries whose names are [name], with a "u" or in English. */
-        internal fun take(installer: ByteArray, name: String, to: File, kind: String = "(?:amd64|x64|x86)") {
+        internal fun take(installer: ByteArray, name: String, to: File) {
             // "mfc140u.dll_amd64" in new ones, "F_CENTRAL_mfc120u_x64" in older ones.
-            val wanted = Regex("(?:F_CENTRAL_)?($name(?:u|enu)?)(?:\\.dll)?_$kind")
+            val wanted = Regex("(?:F_CENTRAL_)?($name(?:u|enu)?)(?:\\.dll)?_(?:amd64|x64|x86)")
             var found = 0
             for (at in Cabinet.find(installer)) for (inner in Cabinet.read(installer, at) { _, head -> head.startsWith("MSCF") }.values) {
                 for ((n, data) in Cabinet.read(inner) { n, _ -> wanted.matches(n) }) wanted.matchEntire(n)?.let { m -> to.mkdirs(); File(to, m.groupValues[1] + ".dll").writeBytes(data); found++ }
