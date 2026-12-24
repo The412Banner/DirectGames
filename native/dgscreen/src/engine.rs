@@ -2,6 +2,7 @@
 //! hands them to the display and passes the input on.
 
 use crate::desktop::{fit, Area, Desktop, Game, Pixels, Shape};
+use crate::post::{self, Job, Look, Made, Picture, Post, Work};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
 use std::collections::{HashMap, VecDeque};
@@ -23,8 +24,15 @@ pub enum Event {
     Shape(Shape),
     /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
     Options([i32; 2]),
+    /// Effects, enlargement and frame generation, where LSFG's shaders are, and the driver file
+    /// for all of it (None = the phone's own). The driver counts from the first use on.
+    Look(Look, Option<String>, Option<String>),
+    /// Frames that were worked on.
+    Made(Made),
+    /// The thread that does so has ended.
+    PostGone,
     Taken { chain: u64, epoch: u32 },
-    Shown { chain: u64, epoch: u32, before: Option<usize>, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
+    Shown { chain: u64, epoch: u32, before: Option<Pic>, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
     WindowsTaken { epoch: u32 },
     WindowsShown { epoch: u32, before: Option<usize>, previous: Option<OwnedFd> },
     Stop,
@@ -68,6 +76,10 @@ impl Handle {
     }
 }
 
+/// What a game's layer shows: one of the game's own buffers or one of ours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pic { Game(usize), Ours(usize) }
+
 struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool }
 
 /// The screen buffers of one game window.
@@ -81,18 +93,24 @@ struct Chain {
     epoch: u32,
     pending: VecDeque<Frame>,
     waiting: bool,
-    /// The buffer handed to the display last.
-    last: Option<usize>,
+    /// The picture handed to the display last, and its size.
+    last: Option<Pic>,
+    source: (i32, i32),
+    /// Frames being worked on, finished pictures waiting for the display, and ours it holds.
+    working: usize,
+    out: VecDeque<Picture>,
+    ours: Vec<usize>,
     /// Buffers the display may still read.
     held: Vec<usize>,
     /// Buffers to hand back, not before the given time.
     back: VecDeque<(Instant, usize, Option<OwnedFd>)>,
     next_back: Instant,
-    placed: Option<(Area, i32)>,
+    placed: Option<(Area, i32, (i32, i32))>,
     live: bool,
     /// When frames appeared on the display, and when the game finished them. Without vsync a game
     /// may draw more than the display can show.
     times: VecDeque<u64>,
+    last_vsync: u64,
     made: VecDeque<u64>,
     began: Instant,
     /// Frames handed over whose time on screen is not known yet, oldest first.
@@ -137,9 +155,17 @@ struct Engine {
     windows: Overlay,
     cursor: Cursor,
     clip: bool,
+    /// The user's limit in frames per second (0 = none), and the one in force.
+    asked: f32,
     limit: Option<Duration>,
     shape: Shape,
     options: [i32; 2],
+    /// What to do with frames before they are shown; `post` exists from the first time on.
+    look: Look,
+    shaders: Option<String>,
+    looking: bool,
+    post: Option<Post>,
+    failures: u32,
     stats_due: Instant,
     /// Set DG_TRACE to print every message (for the headless test).
     trace: bool,
@@ -164,7 +190,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
-            clip: false, limit: None, shape: Shape::Whole, options: [0; 2], stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
+            clip: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -215,7 +241,7 @@ impl Engine {
             Event::Stop => return false,
             Event::Surface(s) => self.set_surface(s),
             Event::Send(m) => self.to_input(&m),
-            Event::Limit(f) => self.limit = (f > 0.0).then(|| Duration::from_secs_f32(1.0 / f)),
+            Event::Limit(f) => { self.asked = f; self.set_limit(); }
             Event::Shape(s) => {
                 self.shape = s;
                 self.windows.dirty = true;
@@ -225,6 +251,27 @@ impl Engine {
             Event::Options(o) => {
                 self.options = o;
                 for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
+            }
+            Event::Look(look, shaders, driver) => {
+                (self.look, self.shaders, self.failures) = (look, shaders, 0);
+                self.looking = self.look.apply(self.hz, self.shaders.as_deref());
+                if self.looking && self.post.is_none() { let me = self.me.clone(); self.post = Post::start(driver, move |m| me.post(m.map_or(Event::PostGone, Event::Made))); }
+                self.set_limit();
+                self.pump_all();
+            }
+            Event::Made(m) => self.finished(m),
+            Event::PostGone => {
+                log("effects and frame generation have stopped");
+                (self.post, self.looking) = (None, false);
+                self.set_limit();
+                let limit = self.limit;
+                for c in self.chains.values_mut() {
+                    (c.working, c.ours) = (0, Vec::new());
+                    c.out.clear();
+                    let shown = c.last;
+                    for b in c.held.clone() { if shown != Some(Pic::Game(b)) { c.release(b, None, limit); } }
+                }
+                self.pump_all();
             }
             Event::Pointer { flags, x, y, wheel } => self.pointer(flags, x, y, wheel),
             Event::Taken { chain, epoch } => {
@@ -236,7 +283,14 @@ impl Engine {
                 if let Some(c) = self.chains.get_mut(&chain) {
                     c.count(appeared);
                     if c.epoch == epoch {
-                        if let Some(b) = before { c.release(b, previous, limit); }
+                        match before {
+                            Some(Pic::Game(b)) => c.release(b, previous, limit),
+                            Some(Pic::Ours(n)) => {
+                                c.ours.retain(|&o| o != n);
+                                if let Some(p) = &self.post { p.work(Work::Back { buffer: n, fence: previous }); }
+                            }
+                            None => {}
+                        }
                     }
                 }
             }
@@ -264,6 +318,8 @@ impl Engine {
             c.waiting = false;
             c.placed = None;
             c.last = None;
+            if let Some(p) = &self.post { c.drop_pictures(p); }
+            // Frames still being worked on come back on their own.
             for b in std::mem::take(&mut c.held) { c.back.push_back((Instant::now(), b, None)); }
             for f in std::mem::take(&mut c.pending) { c.back.push_back((Instant::now(), f.buffer, f.ready)); }
         }
@@ -314,7 +370,11 @@ impl Engine {
         let Some(i) = self.connections.iter().position(|c| c.fd.as_raw_fd() == fd) else { return };
         let c = self.connections.remove(i);
         if self.input == Some(c.id) { self.input = None; }
-        if let Some(chain) = self.chains.remove(&c.id) {
+        if let Some(mut chain) = self.chains.remove(&c.id) {
+            if let Some(p) = &self.post {
+                chain.drop_pictures(p);
+                p.work(Work::Forget(chain.buffers.iter().map(|b| b.raw() as usize).collect()));
+            }
             log(&format!("game window {:#x} closed after {} frames", chain.window, chain.frames));
         }
         let gone: Vec<i32> = self.owner.iter().filter(|(_, &o)| o == c.id).map(|(&w, _)| w).collect();
@@ -343,8 +403,8 @@ impl Engine {
                         let now = Instant::now();
                         self.chains.insert(id, Chain {
                             window: v[3], api: v[4], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
-                            pending: VecDeque::new(), waiting: false, last: None, held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
+                            pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), working: 0, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
+                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
                         if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
                     }
@@ -495,36 +555,103 @@ impl Engine {
         let Some(layer) = c.layer.as_ref().filter(|_| c.last.is_some()) else { return };
         let mut t = Change::new();
         t.visible(layer, place.is_some());
-        if let Some((a, z)) = place { put(&mut t, layer, c.size, a, z); }
-        c.placed = place;
+        if let Some((a, z)) = place { put(&mut t, layer, c.source, a, z); }
+        let source = c.source;
+        c.placed = place.map(|(a, z)| (a, z, source));
         t.apply();
+    }
+
+    fn pump_all(&mut self) {
+        let ids: Vec<u64> = self.chains.keys().copied().collect();
+        for id in ids { self.pump(id); }
+    }
+
+    /// Frame generation fills the display up, so the game draws only its share.
+    fn set_limit(&mut self) {
+        let share = if self.looking && self.look.made != 0 { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
+        let f = match (self.asked > 0.0, share > 0.0) { (true, true) => self.asked.min(share), (_, true) => share, _ => self.asked };
+        self.limit = (f > 0.0).then(|| Duration::from_secs_f32(1.0 / f));
+    }
+
+    fn finished(&mut self, m: Made) {
+        if m.failed { self.failures += 1; } else { self.failures = 0; }
+        if self.failures == 5 {
+            log("effects and frame generation are switched off: they do not work here");
+            self.looking = false;
+            self.set_limit();
+        }
+        let (limit, epoch) = (self.limit, self.epoch);
+        match self.chains.get_mut(&m.chain) {
+            Some(c) => {
+                c.working = c.working.saturating_sub(1);
+                // After a change of the surface everything held has been given back already.
+                if c.held.contains(&m.index) && c.epoch == epoch { c.release(m.index, m.done, limit); }
+                c.out.extend(m.pictures);
+            }
+            None => if let Some(p) = &self.post {
+                for x in m.pictures { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
+            },
+        }
+        self.pump(m.chain);
     }
 
     fn pump(&mut self, id: u64) {
         let Some(c) = self.chains.get(&id) else { return };
         let place = self.place_of(c);
+        // Only the newest game picture is worked on; a launcher behind it stays as it is.
+        let looking = self.looking && self.post.is_some() && self.chains.iter().all(|(&k, c)| k <= id || !c.live);
         let (epoch, hz) = (self.epoch, self.hz);
         let Some(c) = self.chains.get_mut(&id) else { return };
         let Some(place) = place else {
             // Nothing to show it on: keep the game running at an easy pace.
             for f in std::mem::take(&mut c.pending) { c.back.push_back((Instant::now() + Duration::from_millis(16), f.buffer, f.ready)); }
+            if let Some(p) = &self.post { for x in std::mem::take(&mut c.out) { p.work(Work::Back { buffer: x.number, fence: x.ready }); } }
             return;
         };
-        if c.waiting || c.pending.is_empty() { return; }
+        let period = (1e9 / hz.max(1.0)) as u64;
+        // One frame ahead of the display, so that the next picture is ready when it is wanted.
+        if let Some(post) = self.post.as_ref().filter(|_| looking && c.working == 0 && c.out.len() <= (self.look.made != 0) as usize) {
+            if let Some(f) = c.pending.pop_front() {
+                c.held.push(f.buffer);
+                c.working += 1;
+                post.work(Work::Frame(Job {
+                    chain: id, index: f.buffer, buffer: c.buffers[f.buffer].clone(), ready: f.ready, shown: (place.0.w, place.0.h),
+                    last_vsync: c.last_vsync, period,
+                }));
+            }
+        }
+        if c.waiting { return; }
+        // Pictures that are overdue make room for newer ones.
+        while c.out.len() > 1 && c.out[1].when > 0 && c.out[1].when + period / 2 < post::now() {
+            if let (Some(p), Some(x)) = (&self.post, c.out.pop_front()) { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
+        }
+        if c.out.is_empty() && (looking || c.working > 0 || c.pending.is_empty()) { return; }
         if c.layer.is_none() {
             c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
             c.epoch = epoch;
         }
         let Some(layer) = &c.layer else { log("no display layer"); return };
-        let Some(f) = c.pending.pop_front() else { return };
         let mut t = Change::new();
-        t.buffer(layer, &c.buffers[f.buffer], f.ready);
-        if c.placed != Some(place) {
+        let (pic, source) = match c.out.pop_front() {
+            Some(x) => {
+                t.buffer(layer, &x.buffer, x.ready);
+                if x.when > 0 { t.when(x.when - period / 2); }
+                c.ours.push(x.number);
+                (Pic::Ours(x.number), x.size)
+            }
+            None => {
+                let Some(f) = c.pending.pop_front() else { return };
+                t.buffer(layer, &c.buffers[f.buffer], f.ready);
+                c.held.push(f.buffer);
+                (Pic::Game(f.buffer), c.size)
+            }
+        };
+        if c.placed != Some((place.0, place.1, source)) {
             t.opaque(layer, true);
             t.visible(layer, true);
             t.rate(layer, hz);
-            put(&mut t, layer, c.size, place.0, place.1);
-            c.placed = Some(place);
+            put(&mut t, layer, source, place.0, place.1);
+            c.placed = Some((place.0, place.1, source));
         }
         let (me, before) = (self.me.clone(), c.last);
         t.report(layer, move |r| me.post(match r {
@@ -532,8 +659,7 @@ impl Engine {
             Report::Shown { appeared, previous } => Event::Shown { chain: id, epoch, before, appeared, previous },
         }));
         t.apply();
-        c.held.push(f.buffer);
-        c.last = Some(f.buffer);
+        (c.last, c.source) = (Some(pic), source);
         c.waiting = true;
         if !c.live {
             c.live = true;
@@ -679,6 +805,12 @@ impl Chain {
         self.back.push_back((due, buffer, fence));
     }
 
+    /// Hands all pictures of ours back.
+    fn drop_pictures(&mut self, post: &Post) {
+        for n in std::mem::take(&mut self.ours) { post.work(Work::Back { buffer: n, fence: None }); }
+        for p in std::mem::take(&mut self.out) { post.work(Work::Back { buffer: p.number, fence: p.ready }); }
+    }
+
     fn drawn(&mut self, now: Instant) {
         self.made.push_back(1 + now.duration_since(self.began).as_nanos() as u64);
         if self.made.len() > 10_000 { self.made.pop_front(); }
@@ -694,7 +826,7 @@ impl Chain {
     fn read_times(&mut self) {
         while let Some(f) = self.unread.front() {
             match ndk::fence_time(f) {
-                Some(t) => self.times.push_back(t),
+                Some(t) => { self.times.push_back(t); self.last_vsync = t; }
                 None if self.unread.len() < 16 => break,
                 None => {}
             }

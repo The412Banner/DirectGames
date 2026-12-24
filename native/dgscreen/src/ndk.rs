@@ -28,11 +28,13 @@ extern "C" {
     fn ASurfaceTransaction_setBuffer(t: *mut c_void, sc: *mut c_void, buffer: *mut c_void, fence: i32);
     fn ASurfaceTransaction_setBufferTransparency(t: *mut c_void, sc: *mut c_void, mode: i8);
     fn ASurfaceTransaction_setGeometry(t: *mut c_void, sc: *mut c_void, from: *const Rect, to: *const Rect, transform: i32);
+    fn ASurfaceTransaction_setDesiredPresentTime(t: *mut c_void, when: i64);
     fn ASurfaceTransaction_setOnComplete(t: *mut c_void, context: *mut c_void, f: OnTransaction);
     fn ASurfaceTransactionStats_getPresentFenceFd(stats: *mut c_void) -> i32;
     fn ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats: *mut c_void, sc: *mut c_void) -> i32;
     fn AHardwareBuffer_allocate(desc: *const BufferDesc, out: *mut *mut c_void) -> i32;
     fn AHardwareBuffer_describe(b: *mut c_void, out: *mut BufferDesc);
+    fn AHardwareBuffer_acquire(b: *mut c_void);
     fn AHardwareBuffer_release(b: *mut c_void);
     fn AHardwareBuffer_lock(b: *mut c_void, usage: u64, fence: i32, rect: *const c_void, out: *mut *mut c_void) -> i32;
     fn AHardwareBuffer_unlock(b: *mut c_void, fence: *mut i32) -> i32;
@@ -41,6 +43,7 @@ extern "C" {
 }
 
 pub fn log(text: &str) {
+    if std::env::var_os("DG_TRACE").is_some() { println!("{text}"); }
     if let Ok(c) = std::ffi::CString::new(text) {
         // SAFETY: NUL-terminated strings.
         unsafe { __android_log_write(4, c"dgscreen".as_ptr(), c.as_ptr()) };
@@ -112,6 +115,27 @@ impl Buffer {
         (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
     }
 
+    /// A buffer the graphics chip draws and the display shows.
+    pub fn rendered(width: u32, height: u32) -> Option<Self> {
+        const GPU: u64 = 1 << 8 | 1 << 9;
+        const DISPLAY: u64 = 1 << 11;
+        let tests = if std::env::var_os("DG_SHOTS").is_some() { 3 } else { 0 };
+        let d = BufferDesc { width, height, layers: 1, format: 1, usage: GPU | DISPLAY | tests, ..Default::default() };
+        let mut b = std::ptr::null_mut();
+        // SAFETY: valid description and place for the result.
+        (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
+    }
+
+    pub fn raw(&self) -> *mut c_void { self.0 }
+
+    /// Width, height and Android's format.
+    pub fn kind(&self) -> (u32, u32, u32) {
+        let mut d = BufferDesc::default();
+        // SAFETY: valid buffer.
+        unsafe { AHardwareBuffer_describe(self.0, &mut d) };
+        (d.width, d.height, d.format)
+    }
+
     /// Reads the buffer another process sends right after a BUFFER message.
     pub fn receive(socket: i32) -> Option<Self> {
         let mut b = std::ptr::null_mut();
@@ -154,6 +178,14 @@ impl Buffer {
             draw(std::slice::from_raw_parts_mut(p as *mut u32, (d.stride * d.height) as usize), d.stride as usize);
             AHardwareBuffer_unlock(self.0, std::ptr::null_mut()) == 0
         }
+    }
+}
+
+impl Clone for Buffer {
+    fn clone(&self) -> Self {
+        // SAFETY: valid while self lives.
+        unsafe { AHardwareBuffer_acquire(self.0) };
+        Buffer(self.0)
     }
 }
 
@@ -234,6 +266,8 @@ impl Change {
     pub fn buffer(&mut self, l: &Layer, b: &Buffer, ready: Option<OwnedFd>) {
         unsafe { ASurfaceTransaction_setBuffer(self.0, l.0, b.0, ready.map_or(-1, IntoRawFd::into_raw_fd)) }
     }
+    /// Not before this time of the monotonic clock, in nanoseconds.
+    pub fn when(&mut self, ns: u64) { unsafe { ASurfaceTransaction_setDesiredPresentTime(self.0, ns as i64) } }
     pub fn rate(&mut self, l: &Layer, hz: f32) {
         if let Some(f) = newer_functions().frame_rate { unsafe { f(self.0, l.0, hz, 0) } }
     }

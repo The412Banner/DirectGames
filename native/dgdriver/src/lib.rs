@@ -28,6 +28,9 @@ impl std::fmt::Display for OpenError {
     }
 }
 
+/// Opens a driver file where Android does not let a process do so itself: inside an app.
+pub static OPENER: std::sync::OnceLock<unsafe extern "C" fn(*const c_char) -> *mut c_void> = std::sync::OnceLock::new();
+
 pub struct Driver {
     pub gipa: vk::PFN_vkGetInstanceProcAddr,
     pub how: String,
@@ -108,7 +111,12 @@ pub fn open(source: &Source) -> Result<Driver, OpenError> {
 }
 
 fn open_module(path: &Path) -> Result<Driver, OpenError> {
-    let handle = load(path)?;
+    let handle = match (OPENER.get(), CString::new(path.as_os_str().as_encoded_bytes())) {
+        // SAFETY: `c` is a NUL-terminated path.
+        (Some(open), Ok(c)) => unsafe { open(c.as_ptr()) },
+        _ => std::ptr::null_mut(),
+    };
+    let handle = if handle.is_null() { load(path)? } else { handle };
     let module = symbol(handle, c"HMI") as *const HwModule;
     if module.is_null() {
         return Err(OpenError::NotADriver("no Android driver module inside".into()));

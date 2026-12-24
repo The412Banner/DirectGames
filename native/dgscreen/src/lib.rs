@@ -2,7 +2,8 @@
 
 mod desktop;
 pub mod engine;
-mod ndk;
+pub mod ndk;
+pub mod post;
 
 use dglink::{kind, Message};
 use engine::{Event, Handle};
