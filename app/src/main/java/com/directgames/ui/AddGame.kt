@@ -2,7 +2,6 @@ package com.directgames.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -95,7 +94,7 @@ private fun AndroidPicker(onClose: () -> Unit, onAdd: (List<AndroidGames.App>) -
         when {
             list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             list.isEmpty() -> Text(if (tab == 0) "No games found" else "No apps found", Modifier.padding(12.dp), color = androidx.compose.ui.graphics.Color.White)
-            else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            else -> SheetList {
                 items(list, key = { it.id }) { a -> Line(a.name, chosen = a in chosen, icon = { AppIcon(a.id) }) { chosen = if (a in chosen) chosen - a else chosen + a } }
             }
         }

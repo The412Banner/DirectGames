@@ -2,17 +2,18 @@ package com.directgames.play
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.util.Base64
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -108,10 +109,12 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
         fingers.controls = layout.controls(width / dp, height / dp, Settings.touchSize / 100f).filter { !editing || it.kind != Kind.MENU }
         alpha = if (editing) 1f else Settings.touchOpacity / 100f
         for (c in fingers.controls) {
-            faces[c.id] = Face(context, c, dp, c.picture?.let { layout.pictures[it] }).also { it.frame = editing; it.chosen = c.id == "$chosen"; put(it, c, c.wide) }
-            if (c.kind == Kind.STICK) caps[c.id] = Cap(context, c, dp).also { put(it, c, 0f) }
+            faces[c.id] = Face(context, c, dp, drawn(c.drawing.picture), layout.accent ?: c.colour).also { it.frame = editing; it.chosen = c.id == "$chosen"; put(it, c, c.wide) }
+            if (c.kind == Kind.STICK) caps[c.id] = Cap(context, c, dp, drawn(c.drawing.knob), layout.accent ?: c.colour).also { put(it, c, 0f) }
         }
     }
+
+    private fun drawn(id: Int) = if (id == 0) null else Pictures.of(context, layout, id)
 
     private fun put(v: View, c: Control, wide: Float) {
         // Room for the shadow around it.
@@ -198,6 +201,14 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
         fun fade(top: Float, bottom: Float, a: Int, b: Int) { fill.color = Color.BLACK; fill.shader = LinearGradient(0f, top, 0f, bottom, a, b, Shader.TileMode.CLAMP) }
         fun glow(x: Float, y: Float, radius: Float, vararg colours: Int) { fill.color = Color.BLACK; fill.shader = RadialGradient(x, y, radius, colours, null, Shader.TileMode.CLAMP) }
 
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        fun picture(c: Canvas, b: Bitmap, cx: Float, cy: Float, size: Float, colours: PorterDuffColorFilter?) {
+            val (halfW, halfH) = control.fit(b.width, b.height)
+            box.set(cx - halfW * dp * size, cy - halfH * dp * size, cx + halfW * dp * size, cy + halfH * dp * size)
+            ink.colorFilter = colours
+            c.drawBitmap(b, null, box, ink)
+        }
+
         /** The soft shadow a raised part throws on the case. */
         fun shadow(c: Canvas, cx: Float, cy: Float, halfW: Float, halfH: Float) {
             fill.shader = null
@@ -206,8 +217,10 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
     }
 
     /** A button, trigger, cross, menu key, or the dish of a stick. */
-    private class Face(context: Context, control: Control, dp: Float, picture: String?) : Piece(context, control, dp) {
-        private val picture = picture?.let { runCatching { Base64.decode(it, Base64.DEFAULT).let { b -> BitmapFactory.decodeByteArray(b, 0, b.size) } }.getOrNull() }
+    private class Face(context: Context, control: Control, dp: Float, private val picture: Bitmap?, tint: Int) : Piece(context, control, dp) {
+        private val rest = if (control.drawing.tinted) PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN) else null
+        /** Alone it has no button around it to light up. */
+        private val lit = if (control.drawing.tinted) PorterDuffColorFilter(0xFF22D3EE.toInt(), PorterDuff.Mode.SRC_IN) else PorterDuffColorFilter(0x6022D3EE, PorterDuff.Mode.SRC_ATOP)
         private var on = false
         private var cross = 0
         var frame = false; set(v) { field = v; invalidate() }
@@ -216,13 +229,13 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
         fun press(now: Boolean, directions: Int) { if (now != on || directions != cross) { on = now; cross = directions; invalidate() } }
 
         private val act = control.acts.singleOrNull() ?: 0
-        private val colour = when (act) { Act.PAD -> 0xFF6BD36B; Act.PAD + 1 -> 0xFFFF6464; Act.PAD + 2 -> 0xFF5AA9FF; Act.PAD + 3 -> 0xFFFFD04D; else -> 0xFFE6ECF5 }.toInt()
+        private val colour = control.colour
         private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) }
 
         override fun onDraw(c: Canvas) {
             val cx = width / 2f; val cy = height / 2f
             when (control.kind) {
-                Kind.STICK -> dish(c, cx, cy)
+                Kind.STICK -> if (picture != null) picture(c, picture, cx, cy, 1f, rest) else dish(c, cx, cy)
                 Kind.CROSS -> cross(c, cx, cy)
                 else -> key(c, cx, cy, control.wide * dp)
             }
@@ -231,13 +244,7 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
 
         private fun key(c: Canvas, cx: Float, cy: Float, wide: Float) {
             val halfW = r + wide
-            if (picture != null) {
-                // Someone's own picture stands for the whole button.
-                val k = minOf(halfW * 2 / picture.width, r * 2 / picture.height) * if (on) 0.92f else 1f
-                box.set(cx - picture.width * k / 2, cy - picture.height * k / 2, cx + picture.width * k / 2, cy + picture.height * k / 2)
-                c.drawBitmap(picture, null, box, line)
-                return
-            }
+            if (picture != null && control.drawing.alone) { picture(c, picture, cx, cy, if (on) 0.9f else 1f, if (on) lit else rest); return }
             // The hole in the case.
             fade(cy - r, cy + r, 0xFF05070B.toInt(), 0xFF2B3240.toInt()); round(c, cx, cy, halfW, r, fill)
             val sink = if (on) r * 0.05f else 0f
@@ -248,7 +255,7 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
             fade(cy - r, cy + r, if (on) 0xFF1C222E.toInt() else 0xFF3A4251.toInt(), if (on) 0xFF2A3140.toInt() else 0xFF1B202B.toInt()); round(c, cx, cy + sink, halfW - r * (1 - edge + 0.07f), r * (edge - 0.07f), fill)
             if (!on) { fade(cy - r * 0.8f, cy - r * 0.05f, 0x3DFFFFFF, 0x00FFFFFF); round(c, cx, cy - r * 0.3f, halfW - r * 0.32f, r * 0.42f, fill) }
             else { line.color = colour; line.alpha = 200; line.strokeWidth = r * 0.06f; round(c, cx, cy + sink, halfW - r * 0.17f, r * 0.83f, line) }
-            mark(c, cx, cy + sink)
+            if (picture != null) picture(c, picture, cx, cy + sink, 1f, rest) else mark(c, cx, cy + sink)
         }
 
         private fun mark(c: Canvas, cx: Float, cy: Float) {
@@ -316,9 +323,12 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
     }
 
     /** The part of a stick the thumb lies on. */
-    private class Cap(context: Context, control: Control, dp: Float) : Piece(context, control, dp) {
+    private class Cap(context: Context, control: Control, dp: Float, private val picture: Bitmap?, tint: Int) : Piece(context, control, dp) {
+        private val colours = if (control.drawing.tint) PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN) else null
+
         override fun onDraw(c: Canvas) {
-            val cx = width / 2f; val cy = height / 2f; val a = r * 0.62f
+            val cx = width / 2f; val cy = height / 2f; val a = r * Control.CAP
+            if (picture != null) { picture(c, picture, cx, cy, Control.CAP, colours); return }
             glow(cx, cy + r * 0.12f, a * 1.3f, 0xB0000000.toInt(), 0x70000000, 0x00000000); c.drawCircle(cx, cy + r * 0.12f, a * 1.3f, fill)
             fade(cy - a, cy + a, 0xFF5A6476.toInt(), 0xFF12161F.toInt()); c.drawCircle(cx, cy, a, fill)
             // Grooves for grip around the rim.

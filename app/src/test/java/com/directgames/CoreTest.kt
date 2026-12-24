@@ -1,7 +1,11 @@
 package com.directgames
 
 import com.directgames.core.*
+import com.directgames.play.Control
+import com.directgames.play.Drawing
 import com.directgames.play.Keys
+import com.directgames.play.Kind
+import com.directgames.play.Layout
 import com.github.luben.zstd.ZstdOutputStream
 import org.junit.Assert.*
 import org.junit.Rule
@@ -626,6 +630,66 @@ class CoreTest {
         assertTrue(!f.down(3, 416f, 200f))
     }
 
+    @Test fun `a layout with pictures is read and written as Bannerlator does`() {
+        val b64 = java.util.Base64.getEncoder()
+        fun png(t: String) = b64.encodeToString(t.toByteArray())
+        fun button(icon: Int, more: String = "") = """{"type":"BUTTON","shape":"SQUARE","bindings":["KEY_E"],"scale":1,"x":0.2,"y":0.2,"toggleSwitch":false,"text":"","iconId":$icon$more}"""
+        val text = """{"id":7,"name":"Pictures","format":"bannerlator.icpx","formatVersion":1,"minReaderVersion":1,"customAccentEnabled":true,"customAccentColor":-1638656,
+            "customIcons":[{"id":101,"png":"${png("one")}"},{"id":200,"png":"${png("two")}"},{"id":102,"png":"${png("nobody's")}"},{"id":300,"png":"${png("too high")}"},{"id":103,"png":"%%"},{"id":104,"file":"../../../x"}],
+            "elements":[${button(101, ""","customIconTintEnabled":false,"customIconAsButton":true""")},${button(-56)},${button(9)},${button(102 + 3)},${button(300)},${button(0)},
+            {"type":"DYNAMIC_STICK","shape":"CIRCLE","bindings":["KEY_W","KEY_D","KEY_S","KEY_A"],"scale":1,"x":0.5,"y":0.5,"toggleSwitch":false,"text":"","iconId":101}]}"""
+        val l = Layout.read(org.json.JSONObject(text), "x")
+        // 200 was -56 while the number was one byte; what is missing, unused or out of range is left out.
+        assertEquals(listOf(101, 200, 9, 0, 0, 0), l.items.dropLast(1).map { it.drawing.picture })
+        assertEquals(setOf(101, 200), l.pictures.keys)
+        assertEquals("two", String(l.pictures.getValue(200).bytes))
+        assertEquals(0xFFE6FF00.toInt(), l.accent)
+        // Bannerlator's way unless the file says otherwise: tinted, inside the button.
+        assertEquals(Drawing(101, tint = false, bare = true), l.items[0].drawing)
+        assertEquals(Drawing(200, tint = true, bare = false), l.items[1].drawing)
+        assertTrue(l.items[0].drawing.alone && !l.items[1].drawing.alone && !l.items[2].drawing.alone && l.items[2].drawing.tinted)
+        // Bannerlator draws no pictures on sticks, so its number there means nothing.
+        assertEquals(0, l.items.last().drawing.picture)
+
+        // Ours has them, under names of their own, and the number of every picture is one Bannerlator can find.
+        val mine = l.with(l.items.dropLast(1) + l.items.last().copy(drawing = Drawing(200, 101)))
+        val o = mine.toJson()
+        val all = (0 until o.getJSONArray("elements").length()).map { o.getJSONArray("elements").getJSONObject(it) }
+        assertEquals("bannerlator.icpx", o.getString("format"))
+        assertEquals(setOf(101, 200), o.getJSONArray("customIcons").let { a -> (0 until a.length()).map { a.getJSONObject(it).getInt("id") } }.toSet())
+        assertEquals(listOf(101, 200, 9, 0, 0, 0, 0), all.map { it.getInt("iconId") })
+        val again = Layout.read(org.json.JSONObject(o.toString()), "x")
+        assertEquals(mine.items.map { it.copy(area = null, radius = null) }, again.items.map { it.copy(area = null, radius = null) })
+        assertEquals(mine.pictures, again.pictures)
+        assertEquals(l.accent, again.accent)
+        // A picture that got lost is not named, or Bannerlator would refuse the file.
+        assertEquals(listOf(0, 200), Layout("x", "x", l.items.take(2), l.pictures - 101).toJson().getJSONArray("elements").let { a -> (0..1).map { a.getJSONObject(it).getInt("iconId") } })
+        // Without pictures it stays a plain .icp.
+        assertFalse(l.with(l.items.drop(2)).toJson().has("format"))
+        // In our own folder the pictures are files beside it.
+        val kept = mine.toJson(kept = true)
+        assertFalse(kept.toString().contains(png("one")))
+        assertEquals(mine.pictures, Layout.read(org.json.JSONObject(kept.toString()), "x").pictures)
+    }
+
+    @Test fun `a picture keeps its shape and its room on a button`() {
+        fun c(kind: Kind, wide: Float, corner: Float, d: Drawing) = Control("x", kind, emptyList(), 0f, 0f, 30f, wide, corner = corner, drawing = d).fit(200, 100)
+        fun near(w: Float, h: Float, now: Pair<Float, Float>) { assertEquals(w, now.first, 0.1f); assertEquals(h, now.second, 0.1f) }
+        near(25f, 12.5f, c(Kind.BUTTON, 0f, 1f, Drawing(100)))
+        near(20f, 10f, c(Kind.BUTTON, 0f, 1f, Drawing(100, bare = false)))
+        near(20f, 10f, c(Kind.BUTTON, 0f, 1f, Drawing(9)))
+        near(45f, 22.5f, c(Kind.BUTTON, 30f, 0.35f, Drawing(100)))
+        near(22.5f, 11.25f, c(Kind.BUTTON, 30f, 0.35f, Drawing(9)))
+        near(30f, 15f, c(Kind.STICK, 0f, 1f, Drawing(100, 101)))
+        // A picture that does nothing lies over the cross, and a finger goes through it.
+        val cross = com.directgames.play.Item(Kind.CROSS, com.directgames.play.Act.ARROWS, 0.2f, 0.7f)
+        val all = Layout("x", "x", listOf(com.directgames.play.Item(Kind.BUTTON, emptyList(), 0.2f, 0.6f, drawing = Drawing(100)), cross)).controls(832f, 468f, 1f)
+        assertEquals(listOf(Kind.CROSS, Kind.BUTTON, Kind.MENU), all.map { it.kind })
+        var keys = emptySet<Int>()
+        assertTrue(com.directgames.play.Fingers(all, { keys = it.keys }).down(1, 0.2f * 832, 0.6f * 468))
+        assertEquals(setOf(com.directgames.play.Act.ARROWS[0]), keys)
+    }
+
     @Test fun `a layout from Winlator is read, played and written again`() {
         val text = """{"id":8,"name":"Test","cursorSpeed":1,"groups":[{"name":"off","visible":false}],"customIcons":[{"id":"100","png":"aGk="}],"elements":[
             {"type":"D_PAD","shape":"CIRCLE","bindings":["KEY_W","KEY_D","KEY_S","KEY_A"],"scale":1,"x":0.1,"y":0.7,"toggleSwitch":false,"text":"","iconId":0},
@@ -639,7 +703,8 @@ class CoreTest {
         assertTrue(l.pad)
         val b = l.items[1]
         assertEquals(listOf(0x1d, 0x148), b.acts)
-        assertEquals("100", b.picture)
+        // Our own older files have the number as text; their pictures were always shown alone.
+        assertEquals(com.directgames.play.Drawing(100, bare = true), b.drawing)
         assertEquals(listOf(2, 3, 4, 5), l.items.drop(3).map { it.acts.single() })
         val again = com.directgames.play.Layout.read(l.toJson(), "x")
         assertEquals(l.items.map { it.copy(area = null, radius = null) }, again.items.map { it.copy(area = null, radius = null) })

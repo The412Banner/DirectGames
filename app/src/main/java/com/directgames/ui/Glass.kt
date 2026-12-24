@@ -18,6 +18,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -70,7 +74,32 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
         primary = Cyan, onPrimary = Color(0xFF00252C), secondary = Indigo, onSecondary = Color.White, background = Night, onBackground = Color.White,
         surface = Color(0xFF131A2A), onSurface = Color.White, onSurfaceVariant = Color(0xFFB6C2D9), outline = Color(0x40FFFFFF), error = Color(0xFFFF8A8A),
     ),
-) { SameSize(content) }
+) {
+    val stays = remember { Stays() }
+    CompositionLocalProvider(LocalStays provides stays) { SameSize(content); Forget(stays) }
+}
+
+/** What a [Sheet] remembers while another one takes its place: where its list stands and the line that was used last. */
+class Stay {
+    val place = ListPlace()
+    val list = LazyListState()
+    val lines = LineMemory()
+}
+
+/** Remembered until no sheet is open any more. */
+class Stays {
+    private val all = HashMap<Any, Stay>()
+    var open by mutableIntStateOf(0)
+    fun of(key: Any) = all.getOrPut(key) { Stay() }
+    fun clear() = all.clear()
+}
+
+val LocalStays = staticCompositionLocalOf { Stays() }
+val LocalStay = staticCompositionLocalOf<Stay?> { null }
+
+/** One sheet goes and the next one comes in the same step, so this sees none open only when that is so. */
+@Composable
+private fun Forget(stays: Stays) { if (stays.open == 0) SideEffect { if (stays.open == 0) stays.clear() } }
 
 /** Points to an inch of real screen, and the size of letters against Android's usual one, for everybody. */
 private const val POINTS = 162f
@@ -170,11 +199,11 @@ fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = fals
 
 /** One line of a list: a title, and its value or a mark on the right. [open]: it drops something down. */
 @Composable
-fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, open: Boolean? = null, onClick: () -> Unit) {
+fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, open: Boolean? = null, /** Tells lines with the same title apart. */ id: String = title, onClick: () -> Unit) {
     val lines = LocalLines.current
     Row(
-        Modifier.fillMaxWidth().then(if (lines != null && lines.last == title) Modifier.focusRequester(lines.focus) else Modifier)
-            .choice(RoundedCornerShape(14.dp), 1.015f, focus, onFocus = { lines?.used(title) }, onLong = onLong) { lines?.used(title); onClick() }
+        Modifier.fillMaxWidth().then(if (lines != null && lines.last == id) Modifier.focusRequester(lines.focus) else Modifier)
+            .choice(RoundedCornerShape(14.dp), 1.015f, focus, onFocus = { lines?.used(id) }, onLong = onLong) { lines?.used(id); onClick() }
             .background(if (chosen) Cyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -194,6 +223,8 @@ fun FocusFirst(on: FocusRequester, key: Any?, better: FocusRequester? = null) {
         // After a touch Android hides the focus until a button is pressed; with a controller
         // attached it is wanted at once. Lists that are still loading get a few more tries.
         if (InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) }) input.requestInputMode(InputMode.Keyboard)
+        // A list that has just been put back shows its lines with the next frame.
+        withFrameNanos { }
         repeat(20) {
             if (better != null && runCatching { better.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             if (runCatching { on.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
@@ -249,17 +280,25 @@ fun shoulder(e: KeyEvent): Int = when (e.key) {
     else -> 0
 }
 
+/** A long list in a [Sheet]. */
+@Composable
+fun SheetList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) = LazyColumn(modifier, LocalStay.current?.list ?: rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    // The place in the code tells sheets with the same title apart.
+    val stays = LocalStays.current
+    val key = listOf(currentCompositeKeyHashCode, title, tab, part)
+    val stay = remember(key) { stays.of(key) }
+    DisposableEffect(stays) { stays.open++; onDispose { stays.open-- } }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { SameSize {
         // A panel is a window of its own; without this it brings Android's bars back.
         val view = LocalView.current
         SideEffect { (view.parent as? DialogWindowProvider)?.window?.whole() }
         val start = remember { FocusRequester() }
         val picks = remember(tab) { Picks() }
-        val place = remember(tab, title) { ListPlace() }
-        FocusFirst(start, Triple(title, tab, part))
+        FocusFirst(start, Triple(title, tab, part), stay.lines.focus)
         Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = if (tabs.isEmpty()) Alignment.Center else Alignment.TopCenter) {
             Column(
                 // Taps on the panel itself must not close it.
@@ -277,9 +316,9 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
                 if (tabs.isNotEmpty()) TabRow(tabs, tab, keys = 1, onPick = onTab)
-                CompositionLocalProvider(LocalPicks provides picks) { 
+                CompositionLocalProvider(LocalPicks provides picks, LocalStay provides stay, LocalLines provides stay.lines, LocalPlace provides null) {
                     val list = Modifier.weight(1f, fill = false).focusRequester(start).focusGroup()
-                    if (scroll) Lines(place, list, content) else Column(list, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                    if (scroll) Lines(stay.place, list, content) else Column(list, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
                 }
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }

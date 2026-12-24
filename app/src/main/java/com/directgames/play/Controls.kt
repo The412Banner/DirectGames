@@ -40,11 +40,30 @@ object Act {
  */
 data class Control(
     val id: String, val kind: Kind, val acts: List<Int>, val x: Float, val y: Float, val r: Float, val wide: Float = 0f,
-    val label: String = id, val corner: Float = 1f, /** One tap presses, the next lets go. */ val stays: Boolean = false, /** How far around a stick it can be caught. */ val around: Float = 2.1f, val picture: String? = null,
+    val label: String = id, val corner: Float = 1f, /** One tap presses, the next lets go. */ val stays: Boolean = false, /** How far around a stick it can be caught. */ val around: Float = 2.1f, val drawing: Drawing = Drawing(),
 ) {
     /** How far a finger is from the middle: 1 = at the edge. */
     fun away(px: Float, py: Float) = hypot(max(abs(px - x) - wide, 0f), py - y) / r
     val face get() = kind == Kind.BUTTON && acts.size == 1 && acts[0] in Act.PAD..Act.PAD + 3
+    /** Only a picture: shared layouts lay such ones over their cross. */
+    val idle get() = kind == Kind.BUTTON && acts.isEmpty()
+    /** Of its letters and signs, as printed on a real pad. */
+    val colour get() = when (acts.singleOrNull()) { Act.PAD -> 0xFF6BD36B; Act.PAD + 1 -> 0xFFFF6464; Act.PAD + 2 -> 0xFF5AA9FF; Act.PAD + 3 -> 0xFFFFD04D; else -> 0xFFE6ECF5 }.toInt()
+
+    /** Half the width and height of a [w] x [h] picture on it: instead of the button, or inside its shape. The room for it is Bannerlator's. */
+    fun fit(w: Int, h: Int): Pair<Float, Float> {
+        val part = when { kind == Kind.STICK -> 1f; drawing.alone -> if (wide > 0) 0.75f else if (corner < 1) 0.8f else 0.833f; else -> if (wide > 0) 0.75f else if (corner < 1) 0.6f else 0.667f }
+        val k = min((r * part + if (drawing.alone) wide else 0f) / w, r * part / h)
+        return k * w to k * h
+    }
+    companion object { /** A stick's cap against its dish. */ const val CAP = 0.62f }
+}
+
+/** The pictures of a control by their numbers: 0 = none, up to 39 the built-in ones, from 100 on the layout's own. [picture] is a button's or a stick's dish, [knob] its cap. */
+data class Drawing(val picture: Int = 0, val knob: Int = 0, /** In the control's colour instead of its own ones. */ val tint: Boolean = false, /** Without the button's shape around it. */ val bare: Boolean = true) {
+    val alone get() = picture >= 100 && bare
+    val tinted get() = tint || picture in 1..BUILT
+    companion object { const val BUILT = 39 }
 }
 
 /** The places of a real pad: stick and buttons where the thumbs rest, the others below them, shoulders on top. */
@@ -122,7 +141,7 @@ class Fingers(controls: List<Control>, private val changed: (PadState) -> Unit, 
     fun cross(id: String) = crosses.values.filter { it.first.id == id }.fold(0) { a, c -> a or c.second }
 
     private fun under(x: Float, y: Float): List<Control> {
-        val near = controls.filter { it.kind != Kind.STICK && it.away(x, y) <= REACH }.sortedBy { it.away(x, y) }
+        val near = controls.filter { it.kind != Kind.STICK && !it.idle && it.away(x, y) <= REACH }.sortedBy { it.away(x, y) }
         // Between two of A, B, X and Y a thumb presses both, as on a real pad.
         return if (near.size > 1 && near[0].face && near[1].face) near.take(2) else near.take(1)
     }
