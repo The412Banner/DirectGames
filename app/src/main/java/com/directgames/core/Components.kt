@@ -174,7 +174,8 @@ object Components {
             Wipe.folder(target)
             target.parentFile?.mkdirs()
             if (!root.renameTo(target)) throw IOException("Not enough space")
-            if (type == PartType.WINE) makeRunnable(target)
+            // Bannerlator's layers bring a ready Windows folder; ours is made here.
+            if (type == PartType.WINE) { makeRunnable(target); target.listFiles().orEmpty().filter { it.isFile && it.name.startsWith("prefixPack") }.forEach { it.delete() } }
             writeInfo(target, name, ours = false, mali = false)
             return Part(type, name, target, ours = false, forMali = false)
         } finally {
