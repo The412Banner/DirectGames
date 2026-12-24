@@ -49,12 +49,23 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
         if (installed) return
         val file = File(Paths.files, "$id.part")
         var done = 0L
-        fun get(url: String, sum: String) {
+        fun once(url: String, sum: String) {
             Components.open(url).use { from -> file.outputStream().use { to ->
                 val b = ByteArray(1 shl 16)
                 while (true) { val n = from.read(b); if (n < 0) break; to.write(b, 0, n); done += n; progress((done.toFloat() / bytes).coerceAtMost(1f)) }
             } }
             if (Components.sha256(file) != sum) throw IOException("The download is damaged")
+        }
+        /** A connection may break; the next try begins the file anew. */
+        fun get(url: String, sum: String, tries: Int = 3) {
+            val before = done
+            try { once(url, sum) } catch (e: IOException) {
+                android.util.Log.w("DirectGames", "$title: ${e.javaClass.simpleName} ${e.message}")
+                if (tries == 1) throw e
+                done = before
+                Thread.sleep(1500)
+                get(url, sum, tries - 1)
+            }
         }
         try {
             if (installers.isEmpty()) {
@@ -92,9 +103,8 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
             // "mfc140u.dll_amd64" in new ones, "F_CENTRAL_mfc120u_x64" in older ones.
             val wanted = Regex("(?:F_CENTRAL_)?($name(?:u|enu)?)(?:\\.dll)?_(?:amd64|x64|x86)")
             var found = 0
-            for (at in Cabinet.find(installer)) for (inner in Cabinet.read(installer, at).values) {
-                if (inner.size < 36 || String(inner, 0, 4, Charsets.ISO_8859_1) != "MSCF") continue
-                for ((n, data) in Cabinet.read(inner)) wanted.matchEntire(n)?.let { m -> to.mkdirs(); File(to, m.groupValues[1] + ".dll").writeBytes(data); found++ }
+            for (at in Cabinet.find(installer)) for (inner in Cabinet.read(installer, at) { _, head -> head.startsWith("MSCF") }.values) {
+                for ((n, data) in Cabinet.read(inner) { n, _ -> wanted.matches(n) }) wanted.matchEntire(n)?.let { m -> to.mkdirs(); File(to, m.groupValues[1] + ".dll").writeBytes(data); found++ }
             }
             if (found < 3) throw IOException("The installer holds something else")
         }

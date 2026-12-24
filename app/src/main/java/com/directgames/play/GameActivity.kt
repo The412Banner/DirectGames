@@ -143,10 +143,14 @@ class GameActivity : ComponentActivity() {
     var step by mutableStateOf(""); private set
     var progress by mutableStateOf(0f); private set
 
+    /** What could not be brought, said when the game then does not start. */
+    @Volatile private var lacks: String? = null
+
     /** Gets [parts] that are not there yet. Without a connection the game starts without them. */
     private fun fetch(parts: Set<WindowsPart>) {
+        lacks = null
         for (p in parts.filter { !it.installed }) {
-            runCatching { p.install { f -> ui.post { step = p.title; progress = f } } }.onFailure { android.util.Log.w("DirectGames", "component", it) }
+            runCatching { p.install { f -> ui.post { step = p.title; progress = f } } }.onFailure { android.util.Log.w("DirectGames", "component", it); lacks = "${p.title} could not be loaded: ${(it as? java.io.IOException)?.message ?: it.javaClass.simpleName}" }
         }
         ui.post { step = ""; progress = 0f }
     }
@@ -193,6 +197,8 @@ class GameActivity : ComponentActivity() {
         Unit
     }
 
+    private fun missing(r: Runner) = r.missing() != null
+
     private fun play(entry: GameEntry, extra: Set<WindowsPart> = emptySet()) {
         try {
             fetch(Runner.windowsParts(entry) + extra)
@@ -221,7 +227,7 @@ class GameActivity : ComponentActivity() {
             }
             val shown = frames > 0
             if (shown || ending) ui.post { closing() }
-            val why = refused ?: r.reason()
+            val why = refused ?: lacks?.takeIf { missing(r) } ?: r.reason()
             if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
                 ui.post { step = "Syncing saves with Xbox" }
                 runCatching { Shelf.store(StoreId.XBOX).ask("saves", Launch.args(entry).put("wine", r.toJson().get("wine")).put("env", r.toJson().get("env")), "saves") }.onFailure { android.util.Log.w("DirectGames", "saves", it) }

@@ -24,8 +24,8 @@ object Cabinet {
         return out
     }
 
-    /** The files in the cabinet at [at] by name. */
-    fun read(b: ByteArray, at: Int = 0): Map<String, ByteArray> {
+    /** The files in the cabinet at [at] by name, those [want] takes by name and first four letters. */
+    fun read(b: ByteArray, at: Int = 0, want: (String, String) -> Boolean = { _, _ -> true }): Map<String, ByteArray> {
         val r = Reader(b, at)
         val (folders, files, flags) = Triple(r.u16(26), r.u16(28), r.u16(30))
         var o = 36
@@ -43,7 +43,7 @@ object Cabinet {
             var end = at + o + 16
             while (b[end].toInt() != 0) end++
             val name = String(b, at + o + 16, end - at - o - 16, Charsets.ISO_8859_1)
-            out[name] = contents[folder].copyOfRange(from, from + size)
+            if (want(name, String(contents[folder], from, minOf(4, size), Charsets.ISO_8859_1))) out[name] = contents[folder].copyOfRange(from, from + size)
             o = end - at + 1
         }
         return out
