@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 1:35 PM EST — A game's window as big as the screen fills it (feat/stores 0f272cc7)
+- User: Horizon Zero Dawn starts now (Visual C++ came by itself on the third start), but in a window: outer 1280x720 with title bar, picture 1268x682, though the game calls itself "Borderless".
+- winedirect.drv (window.c, direct_WindowMessage): a top-level window with a title bar that covers the whole screen loses title bar and edges and is set to the screen's size, by its own thread; not maximized windows, not the desktop with a taskbar, at most 4 times per window. Runs 51642705252 (arm64ec), 51642711895 (x86-64).
+- Proven with a small D3D9 window on both Wines (64 and 32 bit): 1280x720 and 1292x758 fill the screen, 1000x600 and a maximized one stay as they are; AIO unchanged. Not yet seen with Horizon.
+- CI of 6e09bead failed only because the tests ran over 6 minutes; they run side by side now, limit 9.
+
 ## 2026-12-24 1:15 PM EST — Component downloads are tried again (feat/stores 6e09bead, installed)
 - User's 2nd start of Horizon Zero Dawn: same message, because only the 64-bit half of Visual C++ 2015-2022 had come (13:07:47); the 32-bit one failed within half a second, reason unknown (nothing in the system log). All six installers download and unpack fine on the device outside the app, twice.
 - Now: three tries for each file, less memory, and the reason is shown on the error screen. Installed 1:14 PM (sha fa959316, WipeCheck SAFE); user starts Horizon next.
