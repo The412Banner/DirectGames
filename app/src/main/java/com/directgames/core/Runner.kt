@@ -115,10 +115,10 @@ class Runner private constructor(private val process: Process, private val env: 
             return b.start()
         }
 
-        /** Starts [game], or [program] (an installer the user picked) in the game's Windows. */
-        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet()): Runner {
+        /** Starts [game], or [program] (an installer the user picked) in the game's Windows, or only its [desktop]. */
+        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false): Runner {
             val exe = program ?: File(game.exe)
-            if (!exe.isFile) throw IOException("The game's file is gone. Is the SD card in?")
+            if (!exe.isFile && !desktop) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
             val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
@@ -174,8 +174,10 @@ class Runner private constructor(private val process: Process, private val env: 
                 exe.extension.equals("bat", true) || exe.extension.equals("cmd", true) -> listOf("cmd", "/c", WindowsFolder.path(exe))
                 else -> listOf(WindowsFolder.path(exe)) + if (program == null) arguments else emptyList()
             }
-            val command = listOf(File(wine.dir, "bin/wine").path, "explorer", "/desktop=dg,$size") + what
-            val b = ProcessBuilder(command).directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            // By this name Wine knows the desktop that has a taskbar and a Start menu.
+            val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size") else listOf("/desktop=dg,$size") + what
+            if (desktop) WindowsFolder.gameDrive(prefix, game)
+            val b = ProcessBuilder(command).directory(exe.parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, log)
         }

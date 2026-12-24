@@ -36,9 +36,9 @@ import kotlin.math.abs
 /** One running game, full screen. */
 class GameActivity : ComponentActivity() {
     companion object {
-        /** Starts [game], or [program] in the game's Windows folder. */
-        fun open(context: Context, game: GameEntry, program: java.io.File? = null) =
-            context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id).putExtra("program", program?.path))
+        /** Starts [game], or [program] in the game's Windows folder, or only its [desktop]. */
+        fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false) =
+            context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
     }
 
     var game by mutableStateOf<GameEntry?>(null); private set
@@ -51,6 +51,9 @@ class GameActivity : ComponentActivity() {
     var problem by mutableStateOf<String?>(null); private set
     var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
+
+    /** Only the game's Windows desktop is open. */
+    val desktop get() = intent.getBooleanExtra("desktop", false)
 
     private lateinit var view: GameView
     private var hud: Hud? = null
@@ -135,9 +138,9 @@ class GameActivity : ComponentActivity() {
             val shaders = Runner.knowsShaders(entry)
             val fresh = Loading(java.io.File(Runner.caches(entry), "start.txt"), shaders)
             ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
-            Library.change(entry.id) { it.copy(lastPlayed = began) }
+            if (!desktop) Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program, extra)
+            val r = Runner.start(this, entry, program, extra, desktop)
             runner = r
             Screen.log(r.log.path)
             ui.post { pads = Pads(this).apply { connect() } }
@@ -156,14 +159,14 @@ class GameActivity : ComponentActivity() {
             val missing = r.missing()
             r.stop()
             // The log names a file we can bring: get it and try once more.
-            if (!shown && !ending && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
+            if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
                 runner = null
                 play(entry, extra + missing)
                 return
             }
-            if (Settings.autoBackup && program == null) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
+            if (Settings.autoBackup && program == null && !desktop) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
             ui.post {
-                if (ending || shown || program != null) finish() else { problem = why; loading = false }
+                if (ending || shown || program != null || desktop) finish() else { problem = why; loading = false }
             }
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)
@@ -185,8 +188,10 @@ class GameActivity : ComponentActivity() {
                 if (fullAt == 0L) {
                     progress = l.at(now - startedAt, there, s.built)
                     if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
-                } else if (now - fullAt >= 250) { loading = false; hud?.holder?.visibility = View.VISIBLE }
+                } else if (now - fullAt >= 250) { loading = false; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
             }
+            // On the desktop there is nothing to count until a game runs in it.
+            if (desktop && !loading) hud?.holder?.visibility = if (s.games > 0) View.VISIBLE else View.GONE
             engine?.let { e ->
                 val label = if (s.made) "$e + ${Look.MADE[game?.look?.made ?: 0]}" else e
                 if (label != shownEngine) { shownEngine = label; hud?.engine(label) }

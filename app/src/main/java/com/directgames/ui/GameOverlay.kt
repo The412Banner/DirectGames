@@ -101,7 +101,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     0 -> {
                                         Line("Resume") { a.menu = false }
                                         Line("Keyboard") { a.keyboard() }
-                                        Line("Quit game", warn = true) { a.quit() }
+                                        Line(if (a.desktop) "Close desktop" else "Quit game", warn = true) { a.quit() }
                                     }
                                     1 -> {
                                         LimitPick(a.limit, null, look, game?.hz ?: 0, a.rates) { a.choose(it ?: 0) }

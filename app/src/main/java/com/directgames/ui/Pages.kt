@@ -279,6 +279,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE, PartType.FEX)) part(t)
                     PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
                     Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
+                    Line("Open desktop") { onClose(); GameActivity.open(activity, game, desktop = true) }
                     Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                     Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
                 }
