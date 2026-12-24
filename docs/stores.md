@@ -11,6 +11,9 @@ Everything a store does is Rust, in `native/stores` (`libdgstores.so`, grown out
 - `prepare()` runs right before the start. It writes only below the prefix it is given and, where the store demands it, in the game's folder (keeping the original beside it). The game's folder is reachable in Windows as `Z:` + its Linux path.
 - `options` in `Start`/`Installed` are the user's choices as text ("on"/"off"/ids). Names used so far: Epic `eos` (on), `ovt` (off), `offline` (off); Steam `start` ("lite", "goldberg", "exe"), `goldberg` ("regular", "experimental", "coldclient"), `language`.
 
+### Epic
+`language` (one of the offer's ids) is a further option. `prepare()` leaves `note` in the options when the user should know something (a start without Epic, for example); it is absent otherwise. `Owned.data.needs` is "ubisoft" (wants Ubisoft Connect) or "ea" (cannot be installed from Epic). Extras are "tag:..." (parts of the game) and "dlc:...". `more("free", {country})` gives `[{title, text, cover, wide, url, until}]`, `until` as in "2026-12-30T16:00:00.000Z". Files grow as `<name>.dgnew`, early pieces wait in `.directgames.chunks`; both are gone when an installation is through. Installing the same version, language and extras once more checks every file.
+
 ## Rules
 - As small and simple as possible. No new crates unless there is no other way; no copied bulk. Take Bannerlator's knowledge (addresses, formats, workarounds, order of steps), not its size. Read its code with `git -C /root/src/Bannerlator show origin/main:PATH` (never change that repository or its working tree).
 - Credit in the file's head where a piece comes from another project (GPL-3.0 is fine here).

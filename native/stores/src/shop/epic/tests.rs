@@ -243,6 +243,22 @@ fn a_game_is_installed_stopped_updated_and_repaired() {
     assert_eq!(fs::read(dir.join("Data/same.pak")).unwrap(), same);
     assert_eq!(all(&dir).len(), 7);
 
+    // Two damaged files, and the repair is stopped at the first: the second is still found.
+    for f in ["Data/big.pak", "Data/same.pak"] {
+        let when = fs::metadata(dir.join(f)).unwrap().modified().unwrap() - Duration::from_secs(9);
+        let mut b = fs::read(dir.join(f)).unwrap();
+        b.iter_mut().take(6000).for_each(|b| *b ^= 1);
+        fs::write(dir.join(f), b).unwrap();
+        fs::File::options().write(true).open(dir.join(f)).unwrap().set_modified(when).unwrap();
+    }
+    let stopped = Arc::new(Quiet::default());
+    web.asked("");
+    *web.stop_at.lock().unwrap() = Some((1, stopped.clone()));
+    assert_eq!(epic.install(&game, &no_hat, &*stopped).unwrap_err(), Wrong::Stopped);
+    *web.stop_at.lock().unwrap() = None;
+    epic.install(&game, &no_hat, &Quiet::default()).unwrap();
+    assert_eq!((fs::read(dir.join("Data/big.pak")).unwrap(), fs::read(dir.join("Data/same.pak")).unwrap()), (pak2.clone(), same.clone()));
+
     // An update that is stopped, then overtaken by a third version: what only the second had goes too.
     studio.publish(&web, &at, "Bird", "3", &[("Bin/Bird.exe", &[], exe.clone()), ("Data/only3.pak", &[], bytes(10, 1500)), ("Data/big.pak", &[], bytes(11, 60_000))]);
     let stopped = Arc::new(Quiet::default());
@@ -257,6 +273,19 @@ fn a_game_is_installed_stopped_updated_and_repaired() {
     assert_eq!(epic.install(&game, &no_hat, &Quiet::default()).unwrap().version, "4");
     assert_eq!(web.asked(".chunk").len(), 0, "the old file was still there and right");
     assert_eq!(all(&dir), [".directgames.json", "Bin/Bird.exe", "Data/big.pak", "Data/old/mine.txt"]);
+}
+
+#[test]
+fn a_server_that_refuses_is_left_out() {
+    let (web, at) = Web::open();
+    let (epic, _) = shop(&at);
+    Studio::default().publish(&web, &at, "Bird", "1", &[("big", &[], bytes(1, 60_000))]);
+    // It has the list, but none of the chunks.
+    let list = web.pages.lock().unwrap()["GET /cdn/Builds/Bird/v.manifest"].1.clone();
+    web.page("GET /none/Builds/Bird/v.manifest", 200, list);
+    let dir = folder("epic-refused");
+    epic.install(&bird(), &Wish { folder: dir.clone(), ..Default::default() }, &Quiet::default()).unwrap();
+    assert_eq!(fs::read(dir.join("big")).unwrap(), bytes(1, 60_000));
 }
 
 #[test]
@@ -375,4 +404,13 @@ fn saves_go_to_epics_cloud_and_back() {
     a["seen"] = Value::Null;
     call(&epic, "cloud_down", &a, &Quiet::default()).unwrap();
     assert_eq!(fs::read(two.join("a.sav")).unwrap(), b"plain");
+}
+
+/// Asks the real shop window; `cargo test real_gifts -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_gifts() {
+    let g = Epic::new(Arc::new(Kept::default())).free("US").unwrap();
+    println!("{g:#}");
+    assert!(g.as_array().unwrap().iter().all(|g| g["title"].is_string() && g["cover"].is_string() && time(g["until"].as_str().unwrap()).is_some()));
 }

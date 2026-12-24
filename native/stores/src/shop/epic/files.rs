@@ -227,6 +227,8 @@ impl Epic {
         if !going_on { next.insert("left".into(), leftovers(&old["next"])); } else { next.insert("left".into(), old["next"]["left"].clone()); }
         let left = next["left"].clone();
         for (k, v) in [("store", json!("EPIC")), ("app", json!(game.app)), ("next", Value::Object(next))] { now_known.insert(k.into(), v); }
+        // A doubt outlives a stop: what is not looked at or loaded now will be the next time.
+        if doubt { now_known.insert("finished".into(), json!(0)); }
         write(root, &Value::Object(now_known))?;
 
         task.says(None);

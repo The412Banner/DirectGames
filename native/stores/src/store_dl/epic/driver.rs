@@ -244,7 +244,8 @@ pub fn run(m: &Manifest, hosts: &[String], targets: &[Target], aside: &Path, wor
     }
 
     let mut w = Writer { m, targets, outs, steps, wants, waiting: HashMap::new(), set_aside: HashSet::new(), aside, out: 0, step: 0, open: None, wrong: Vec::new(), fault: None, stop, written };
-    // What an earlier run set aside.
+    // What an earlier run set aside. It has to be a folder of ours, not a link to another.
+    if fs::symlink_metadata(aside).is_ok_and(|d| !d.is_dir()) { fs::remove_file(aside)?; }
     let names: HashMap<String, u32> = if aside.is_dir() { w.wants.keys().map(|c| (m.unique_chunks[*c as usize].guid_str(), *c)).collect() } else { HashMap::new() };
     for e in fs::read_dir(aside).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
