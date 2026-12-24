@@ -40,7 +40,8 @@ enum dg_kind
     DG_GONE = 13,    /* hwnd */
     DG_ORDER = 14,   /* total, first, up to 13 hwnds, topmost first */
     DG_CLIENT = 15,  /* hwnd, x, y, width, height, visible, top-level hwnd */
-    DG_CURSOR = 16,  /* width, height, hot x, hot y            + memory file, width 0 hides it */
+    DG_CURSOR = 16,  /* width, height, hot x, hot y            + memory file; width 0 hides it,
+                      * -1: this process' last one again */
     DG_WARP = 17,    /* x, y */
     DG_CLIP = 18,    /* on, x, y, width, height */
     DG_MODE = 19,    /* width, height of the desktop */

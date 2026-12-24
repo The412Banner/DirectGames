@@ -193,10 +193,12 @@ void direct_SetCursor( HWND hwnd, HCURSOR cursor )
 {
     static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
     static HCURSOR last = (HCURSOR)-1;
-    struct dg_message hide = { DG_CURSOR };
+    struct dg_message hide = { DG_CURSOR }, again = { DG_CURSOR, { -1 } };
 
     pthread_mutex_lock( &mutex );
-    if (cursor != last)
+    /* Another program may have had its own pointer on the screen since. */
+    if (cursor == last) link_send( &again, -1 );
+    else
     {
         last = cursor;
         if (!cursor || !send_cursor_image( cursor )) link_send( &hide, -1 );

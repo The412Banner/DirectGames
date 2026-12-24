@@ -208,6 +208,9 @@ struct Engine {
     chains: HashMap<u64, Chain>,
     windows: Overlay,
     cursor: Cursor,
+    /// The last pointer of each process, None = hidden, and whose is shown.
+    cursors: HashMap<u64, Option<(Buffer, (i32, i32))>>,
+    pointing: u64,
     clip: bool,
     /// The part of the desktop the pointer is kept in.
     fence: Area,
@@ -249,7 +252,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
-            clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -488,6 +491,7 @@ impl Engine {
         let c = self.connections.remove(i);
         if self.input == Some(c.id) { self.input = None; }
         if self.clipboard == Some(c.id) { self.clipboard = None; }
+        self.cursors.remove(&c.id);
         if let Some(mut chain) = self.chains.remove(&c.id) {
             if let Some(p) = &self.post {
                 chain.drop_pictures(p);
@@ -654,8 +658,10 @@ impl Engine {
                 }
             }
             (dglink::ROLE_WINDOWS, kind::CURSOR) => {
+                if v[0] < 0 && self.pointing == id { return true; }
+                self.pointing = id;
                 let image = extra.filter(|_| v[0] > 0).and_then(|f| Pixels::open(&f, v[0], v[1]));
-                self.cursor.image = image.and_then(|p| {
+                let new = image.and_then(|p| {
                     let b = Buffer::drawable(p.w as u32, p.h as u32)?;
                     b.paint(|out, stride| for y in 0..p.h {
                         let at = y as usize * stride;
@@ -665,9 +671,12 @@ impl Engine {
                             let m = |c: u32| (c & 0xff) * a / 255;
                             *d = a << 24 | m(s) << 16 | m(s >> 8) << 8 | m(s >> 16);
                         }
-                    }).then_some(b)
+                    }).then_some((b, (v[2], v[3])))
                 });
-                self.cursor.hot = (v[2], v[3]);
+                if v[0] >= 0 { self.cursors.insert(id, new); }
+                let now = self.cursors.get(&id).cloned().flatten();
+                self.cursor.hot = now.as_ref().map_or((0, 0), |c| c.1);
+                self.cursor.image = now.map(|c| c.0);
                 self.cursor.layer = None;
                 self.move_cursor();
             }
