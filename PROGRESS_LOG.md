@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-24 8:09 AM EST - a598ce44 installed (sha bd66d613): windows and touch as in Bannerlator
+## 2026-12-24 8:07 AM EST - a598ce44 installed (sha bd66d613): windows and touch as in Bannerlator
 - Owner's points: windowed games had no title bar and no edges (ClipClientSurfaces said the 3D picture is all there is; the frame is kept now, as in our Wayland driver); they open on the desktop; "minimize" is ignored where there is no taskbar; double tap on the title maximizes (proven on the display in AIO). AIO's second bar is painted by AIO itself.
 - Desktop icons and Start menu entries never showed: a length in our shortcuts was 2 too high. Fixed, rewritten once in every game.
 - Resizing: steps of 40 ms and a window is shown when it is painted. The arrow of the program under the pointer comes back.
