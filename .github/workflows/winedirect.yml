@@ -112,11 +112,11 @@ jobs:
       - name: Link with the finished Wine
         working-directory: wine
         run: |
-          # Exactly the files this part will run beside.
+          # Exactly the files this part will run beside. Relocations stay unpacked: Box64 does not know Android's packed kind.
           N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
           O=$GITHUB_WORKSPACE/out; mkdir -p $O/$CPU-windows $O/i386-windows $O/$CPU-unix
           U=layer/lib/wine/$CPU-unix; D=dlls/winedirect.drv
-          $N/$CPU-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -s \
+          $N/$CPU-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -Wl,--pack-dyn-relocs=none -s \
             -o $O/$CPU-unix/winedirect.so $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so -lm
           $N/llvm-readelf -d $O/$CPU-unix/winedirect.so | grep NEEDED
           for f in $(cat targets); do case $f in *i386*) cp $f $O/i386-windows/;; *) cp $f $O/$CPU-windows/;; esac; done

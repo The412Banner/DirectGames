@@ -1,0 +1,43 @@
+diff --git a/src/dynarec/dynarec.c b/src/dynarec/dynarec.c
+index 7c56747..d022d8b 100644
+--- a/src/dynarec/dynarec.c
++++ b/src/dynarec/dynarec.c
+@@ -242,7 +242,8 @@ void EmuRun(x64emu_t* emu, int use_dynarec, int no_alt)
+             #endif
+             emu->flags.jmpbuf_ready = 1;
+             #ifdef ANDROID
+-            if ((skip = SigSetJmp(*(JUMPBUFF*)emu->jmpbuf, 1)))
++            // bionic's longjmp puts the saved mask back, over the one the signal handler has just set
++            if ((skip = SigSetJmp(*(JUMPBUFF*)emu->jmpbuf, 0)))
+             #else
+             if ((skip = SigSetJmp(emu->jmpbuf, 1)))
+             #endif
+diff --git a/src/wrapped/generated/functions_list.txt b/src/wrapped/generated/functions_list.txt
+index 526dfcd..39f5d1f 100644
+--- a/src/wrapped/generated/functions_list.txt
++++ b/src/wrapped/generated/functions_list.txt
+@@ -4346,6 +4346,7 @@
+ #() iFEpuvvppp -> iFEpuppp
+ wrappedalure:
+ wrappedalut:
++wrappedandroidshmem:
+ wrappedanl:
+ wrappedatk:
+ - vFp:
+diff --git a/src/wrapped/wrappedlibc.c b/src/wrapped/wrappedlibc.c
+index af0729b..5ba1864 100644
+--- a/src/wrapped/wrappedlibc.c
++++ b/src/wrapped/wrappedlibc.c
+@@ -2433,9 +2433,10 @@ typedef int (*__compar_d_fn_t)(const void*, const void*, void*);
+ static size_t qsort_r_partition(void* base, size_t size, __compar_d_fn_t compar, void* arg, size_t lo, size_t hi)
+ {
+     void* tmp = alloca(size);
+-    void* pivot = ((char*)base) + lo * size;
++    // The pivot has to stay where it is until the end: its place is the last one.
++    void* pivot = ((char*)base) + hi * size;
+     size_t i = lo;
+-    for (size_t j = lo; j <= hi; j++)
++    for (size_t j = lo; j < hi; j++)
+     {
+         void* base_i = ((char*)base) + i * size;
+         void* base_j = ((char*)base) + j * size;
