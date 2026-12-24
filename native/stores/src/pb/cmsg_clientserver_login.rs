@@ -45,38 +45,6 @@ impl CMsgClientLogOff {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CMsgClientLoggedOff {
-    pub eresult: i32,
-}
-
-impl Default for CMsgClientLoggedOff {
-    fn default() -> Self {
-        Self { eresult: 2 }
-    }
-}
-
-impl CMsgClientLoggedOff {
-    pub fn deserialize(body: &[u8]) -> Option<Self> {
-        let mut reader = Reader::new(body);
-        let mut msg = Self::default();
-        while !reader.eof() {
-            let Some(tag) = reader.next_tag() else {
-                return reader.ok().then_some(msg);
-            };
-            match tag.field_number {
-                1 => msg.eresult = reader.i32()?,
-                _ => {
-                    if !reader.skip(tag.wire_type) {
-                        return None;
-                    }
-                }
-            }
-        }
-        Some(msg)
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CMsgClientLogon {
     pub protocol_version: u32,

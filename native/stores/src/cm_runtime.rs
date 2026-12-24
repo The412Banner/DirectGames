@@ -1,4 +1,3 @@
-use crate::cm_bridge;
 use crate::cm_client::{decode_multi_records, CMClientCore, ClientState, InboundAction};
 use crate::cmsg_protobuf_header::{CMsgProtoBufHeader, INVALID_JOB_ID};
 use crate::emsg::{has_proto_flag, strip_proto_flag, EMsg};
@@ -195,64 +194,20 @@ impl CMClientRuntime {
                 self.core
                     .enqueue_service_call(self.core.build_request_friend_persona_states(job_id));
                 self.flush_outbound();
-                cm_bridge::global_bridge()
-                    .observers()
-                    .dispatch_logon_state(true);
-                cm_bridge::global_bridge()
-                    .observers()
-                    .dispatch_server_realtime(self.core.server_realtime());
                 self.notify_state(ClientState::LoggedOn);
                 self.notify_client_message(emsg, header, body);
             }
             InboundAction::LoggedOff => {
                 self.heartbeat.lock().expect("heartbeat poisoned").stop();
-                cm_bridge::global_bridge()
-                    .observers()
-                    .dispatch_logon_state(false);
                 self.notify_state(self.core.state());
                 self.notify_client_message(emsg, header, body);
             }
             InboundAction::Ignored | InboundAction::ParseFailed(_) => {}
             InboundAction::PicsProductInfo => self.handle_pics_product_info(header, body),
-            InboundAction::LobbyPush => {
-                cm_bridge::global_bridge().dispatch_lobby_push(emsg, body);
-            }
-            InboundAction::LicenseList(_) => {
-                let licenses = self
-                    .core
-                    .license_list()
-                    .iter()
-                    .map(cm_bridge::BlCmLicenseEntry::from)
-                    .collect::<Vec<_>>();
-                cm_bridge::global_bridge()
-                    .observers()
-                    .dispatch_license_list(&licenses);
-                self.notify_client_message(emsg, header, body);
-            }
-            InboundAction::FriendsList(_) => {
-                let friends = self.core.friends_list();
-                cm_bridge::global_bridge()
-                    .observers()
-                    .dispatch_friends_list(&friends);
-                self.notify_client_message(emsg, header, body);
-            }
-            InboundAction::PersonaState(_) => {
-                let bridge = cm_bridge::global_bridge();
-                if let Some(self_persona) = self.core.self_persona() {
-                    bridge.dispatch_persona_friend(&self_persona);
-                }
-                for snapshot in self.core.friend_personas() {
-                    bridge.dispatch_persona_snapshot(&snapshot);
-                }
-                self.notify_client_message(emsg, header, body);
-            }
-            InboundAction::AccountInfo(snapshot) => {
-                cm_bridge::global_bridge().dispatch_account_info_snapshot(snapshot);
-                self.notify_client_message(emsg, header, body);
-            }
-            InboundAction::ClientMessage | InboundAction::PlayingSessionState(_) => {
-                self.notify_client_message(emsg, header, body);
-            }
+            InboundAction::LicenseList(_)
+            | InboundAction::FriendsList(_)
+            | InboundAction::PersonaState(_)
+            | InboundAction::ClientMessage => self.notify_client_message(emsg, header, body),
         }
         action
     }
