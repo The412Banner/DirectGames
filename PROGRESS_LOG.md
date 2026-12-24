@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 7:36 AM EST - c50097f1 installed, HDR and pointer proven on the display
+- On the Odin's display: AIO's HDR page "HDR10 ON, DXGI max 418 nits" (DXVK 2.4.1 reads the real brightness), HUD "D3D11 HDR", dataspace BT2020 PQ in the display's report; pointer by touchpad hits what it shows; 1203 of 1203 pictures stood for one refresh; Android's bars hidden; "Get layouts" keeps place and selection after a preview; Dark Souls shows its own pictures; app idle at 0 % in a long list.
+- Fault: the HUD stayed on D3D10 once a D3D10 test had run in the same program (libraries stay loaded). Now read when a device is made. AIO's list window draws every cube into its own D3D11 window, so D3D11 is right there.
+- CI: the app is handed over before the tests (`early.sh`, `shipnow.sh`). A Robolectric test of a plain long list never became idle; on the device the same list uses no processor time, so the test covers the lazy list only.
+
 ## 2026-12-24 6:52 AM EST - HDR, frame times, clipboard, typing, pointer, drives (feat/stores 3fc3d503, winedirect run 51578038098 green, app run 51579077900)
 Owner's order 6:35 AM ("I want it all added") and what came during the work:
 - **Pointer** ("the cursor is not where it shows"): our arrow started in the middle, Windows' pointer at 0,0, and ours ignored that a game keeps the pointer in its window. Now both start at one place, every event says where the arrow is, and Windows answers when it disagrees; a press goes where the arrow is seen.

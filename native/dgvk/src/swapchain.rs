@@ -2,7 +2,7 @@
 //! goes to the display without being copied: we send "show buffer N" with a fence, and get the
 //! buffer back with a fence once the display has moved on.
 
-use crate::{api, instance::{self, Device}, log, surface, timing::{self, Times}};
+use crate::{instance::{self, Device}, log, surface, timing::{self, Times}};
 use ash::vk::{self, Handle};
 use dglink::{kind, Message, RecvError};
 use std::collections::VecDeque;
@@ -210,7 +210,7 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
     }
     let s = chain.link.as_raw_fd();
     let hdr = info.image_color_space == vk::ColorSpaceKHR::HDR10_ST2084_EXT;
-    let api = api::exact(chain.device.instance.api);
+    let api = chain.device.api;
     let mut sent = dglink::send(s, &Message::new(kind::HELLO, &[dglink::VERSION, dglink::ROLE_FRAMES, libc::getpid(), window as i32, api]), None)
         .and_then(|_| dglink::send(s, &Message::new(kind::SWAPCHAIN, &[info.image_extent.width as i32, info.image_extent.height as i32, count as i32, hdr as i32]), None));
     for (n, i) in chain.images.iter().enumerate() {

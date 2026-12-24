@@ -147,7 +147,7 @@ fun LayoutPicture(l: Layout) {
     val context = LocalContext.current
     val measure = rememberTextMeasurer()
     val pictures = remember(l) { l.shown.mapNotNull { id -> Pictures.of(context, l, id)?.let { id to it.asImageBitmap() } }.toMap() }
-    Canvas(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF1B2436), RoundedCornerShape(14.dp))) {
+    Canvas(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF3B4A63), RoundedCornerShape(14.dp))) {
         val w = 832f; val k = size.width / w
         for (c in l.controls(w, w * 9 / 16, 1f)) {
             val r = c.r * k; val half = r + c.wide * k; val at = Offset(c.x * k, c.y * k)

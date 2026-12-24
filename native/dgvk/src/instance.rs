@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct Instance {
     pub raw: ash::Instance,
-    /// What draws through it, see api.rs.
+    /// What draws through it, as far as it says so itself, see api.rs.
     pub api: i32,
 }
 
@@ -30,6 +30,8 @@ pub struct Device {
     pub cache_id: [u8; 16],
     /// A family of queues the game uses.
     pub family: u32,
+    /// What draws with it, see api.rs.
+    pub api: i32,
 }
 
 /// The app has a display that can show HDR, and the user wants it.
@@ -214,6 +216,8 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         placed: None,
         textures: unpack,
         family: (*info).p_queue_create_infos.as_ref().map_or(0, |q| q.queue_family_index),
+        // Now, because libraries stay loaded: a program that has tried DirectX 10 once is not one for ever.
+        api: api::exact(instance.api),
         cache_id: instance.raw.get_physical_device_properties(gpu).pipeline_cache_uuid,
         instance,
         raw,

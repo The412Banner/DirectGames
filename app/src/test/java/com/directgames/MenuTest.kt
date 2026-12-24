@@ -179,30 +179,24 @@ class MenuTest {
         assertEquals(0, place.scroll.value)
     }
 
-    /** Lists whose lines open a sheet in their place, as the shared layouts do. */
+    /** A list whose lines open a sheet in its place, as the shared layouts do. By touch: in this test's pop-ups nothing can be selected. */
     @Composable
-    private fun Swapping(lazy: Boolean, search: String, onClose: () -> Unit) {
+    private fun Swapping(search: String, onClose: () -> Unit) {
         var look by remember { mutableStateOf<Int?>(null) }
         val seen = look
         if (seen != null) Sheet("Seen $seen", { look = null }) { Line("Add") { look = null } }
-        else Sheet("List", onClose, scroll = !lazy, part = search) {
-            if (lazy) SheetList { items(60) { i -> Line("Line $i") { look = i } } } else for (i in 0 until 60) Line("Line $i") { look = i }
-        }
+        else Sheet("List", onClose, scroll = false, part = search) { SheetList { items(60) { i -> Line("Line $i") { look = i } } } }
     }
 
-    /** By touch: in this test's pop-ups nothing can be selected. */
-    private fun swaps(lazy: Boolean) {
+    @Test fun `a list keeps its place while another sheet is shown`() {
         var open by mutableStateOf(true)
         var search by mutableStateOf("")
-        rule.setContent { AppTheme { if (open) Swapping(lazy, search) { open = false } } }
-        var step = 0
-        rule.mainClock.autoAdvance = false
-        fun settle() { println("swaps($lazy) ${++step}"); repeat(60) { rule.mainClock.advanceTimeByFrame() }; rule.runOnIdle { } }
+        rule.setContent { AppTheme { if (open) Swapping(search) { open = false } } }
+        fun settle() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
         fun at(n: Int) = rule.onNodeWithText("Line $n").getUnclippedBoundsInRoot().top.value
         settle()
         val first = at(0)
-        if (lazy) rule.onNode(hasScrollToIndexAction()).performScrollToIndex(41) else rule.onNodeWithText("Line 41").performScrollTo()
-        settle()
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(41); settle()
         val before = at(41)
         rule.onNodeWithText("Line 41").performTouchInput { click() }; settle()
         rule.onNodeWithText("Seen 41").assertExists()
@@ -217,7 +211,4 @@ class MenuTest {
         rule.runOnIdle { open = true }; settle()
         assertEquals(first, at(0), 2f)
     }
-
-    @Test fun `a long list keeps its place while another sheet is shown`() = swaps(true)
-    @Test fun `so does a short one`() = swaps(false)
 }

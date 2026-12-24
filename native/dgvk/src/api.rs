@@ -106,7 +106,7 @@ impl<F: Fn(u64, &mut [u8]) -> bool> Image<F> {
 }
 
 /// Wine keeps Windows libraries in memory that has no name, so each piece is looked at. Takes a few
-/// milliseconds; done once for each new set of screen buffers.
+/// milliseconds; done once for each device.
 fn loaded() -> Loaded {
     let mut l = Loaded::default();
     let (Ok(maps), Ok(memory)) = (std::fs::File::open("/proc/self/maps"), std::fs::File::open("/proc/self/mem")) else { return l };
