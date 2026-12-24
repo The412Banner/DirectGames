@@ -27,12 +27,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Which drop-down list of a menu is open (never more than one), and which groups are unfolded. */
@@ -147,17 +155,23 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
             if (!moves && scroll.value != scroll.maxValue && rest != scroll.value) scroll.animateScrollTo(rest)
         }
     }
-    val follow = remember(row) {
-        object : BringIntoViewSpec {
-            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = when {
-                offset < 0 -> offset
-                offset + size + row / 2 > containerSize -> offset + size + row / 2 - containerSize
-                else -> 0f
-            }
+    // The selected row and half of the next one stay in sight. Compose's own way would pass on to the
+    // menu around what this list cannot scroll itself.
+    LaunchedEffect(here) {
+        val top = ceil(scroll.value / row - 0.05f).toInt()
+        val to = ((if (here < top) here else if (here > top + 2) here - 2 else return@LaunchedEffect) * row).roundToInt().coerceIn(0, scroll.maxValue)
+        if (to != scroll.value) try { scroll.animateScrollTo(to) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() }
+    }
+    val still = remember { object : BringIntoViewSpec { override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f } }
+    // A finger that reaches the end of the list does not go on to move the menu.
+    val alone = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = if (scroll.maxValue > 0) available else Offset.Zero
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = if (scroll.maxValue > 0) available else Velocity.Zero
         }
     }
     val shape = RoundedCornerShape(14.dp)
-    CompositionLocalProvider(LocalBringIntoViewSpec provides follow) {
+    CompositionLocalProvider(LocalBringIntoViewSpec provides still) {
         Column(
             Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().height(if (options.size <= 3) ROW * options.size else ROW * 3.5f)
                 .clip(shape).background(Color.Black.copy(alpha = 0.28f))
@@ -173,7 +187,7 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                     if (e.type == KeyEventType.KeyDown && here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
                     true
                 }
-                .focusGroup().verticalScroll(scroll),
+                .focusGroup().nestedScroll(alone).verticalScroll(scroll),
         ) {
             options.forEachIndexed { i, o ->
                 val on = marked(i)
