@@ -6,6 +6,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 ## 2026-12-24 1:42 PM EST — The Crew 2: D3DGear off (feat/stores)
 - User: The Crew 2 starts and closes, twice. Log: D3DGear64.dll loads, one frame, end by itself = the crash known from Bannerlator (12-08). Its library is switched off for TheCrew2.exe / TheCrew2_BE.exe only, as the user wanted it there.
+- Installed 1:41 PM (0d1435b9). USER-PROVEN 1:52 PM: The Crew 2 runs (screenshot, Ubisoft logo over the ocean, 30 fps).
 - A game's own WINEDLLOVERRIDES (Environment variables) now comes on top of ours; before it replaced them all.
 - Horizon Zero Dawn: 1280x720 full screen now, 120 fps (log 1:3x PM). Titanfall 2 ran 59 s, closed by the user. CI of 0f272cc7 green.
 
