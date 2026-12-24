@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 12:50 PM EST — Floxif virus gone from the Odin; build cce274c0 installed
+- By the user's order the other 41 files repaired too (same tool, all accepted by their checks or without one), backups beside the others. Carriers removed from DirectGames (Streets of Rage Remake), Bannerlator (xuser-1), the SD card's root and Download. Rescan: 0 infected of 1,035 Windows files on SD + internal storage and 5,266 in both apps. The five 3D tests are byte-identical to the release.
+- Installed 12:46 PM: cce274c0 (sha 920757f6, CI 51635613881 green): version/winmm/dinput(8)/dsound/xinput1_3/msacm32/dbghelp/winhttp beside a game are used without a switch. Not seen with a real mod loader yet.
+- Idea, not asked for: DirectGames could check a game for this virus when it is added.
+
 ## 2026-12-24 12:46 PM EST — GTA 4 freed of the Floxif virus on the Odin, game ran fine after (user, 101 s, ~118 fps, no virus trace, 0 new infections)
 - User's order: back up, repair, see whether the game still works. 5 files repaired, backups + list in /storage/7B7F-E3AA/Virus-backup-20261224 (.vir), symsrv.dll(.000) and pagefile.pif removed. Other 41 files NOT repaired yet (list /root/scratch/virus/infected.txt, tool clean.py).
 - Run before: ARM Wine, 120 fps. Build cce274c0 (mod loaders beside a game) staged, not installed until the test is over.
