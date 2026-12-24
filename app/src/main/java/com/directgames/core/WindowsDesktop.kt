@@ -10,7 +10,8 @@ import java.nio.ByteOrder
  * wallpaper, a Start menu and icons, the way Bannerlator sets its containers up.
  */
 object WindowsDesktop {
-    private const val VERSION = "1"
+    /** 2: the shortcuts of 1 could not be read. */
+    private const val VERSION = "2"
     private const val SYSTEM = "C:\\windows\\system32\\"
 
     /** Colours by Windows' names (Bannerlator's dark theme). */
@@ -52,6 +53,14 @@ object WindowsDesktop {
 
         val done = File(prefix, "desktop.txt")
         if (done.takeIf { it.isFile }?.readText() == VERSION) return
+        if (!done.isFile) settings(prefix, windows)
+        val start = File(prefix, "drive_c/ProgramData/Microsoft/Windows/Start Menu")
+        for ((folder, items) in menu) for ((title, target) in items) File(start, "$folder/$title.lnk").apply { parentFile!!.mkdirs() }.writeBytes(link(target))
+        File(desktop, "Computer.lnk").writeBytes(link(COMPUTER))
+        done.writeText(VERSION)
+    }
+
+    private fun settings(prefix: File, windows: File) {
         Registry(File(prefix, "system.reg")).set("Software\\Classes\\.exe", null, "exefile").set("Software\\Classes\\.txt", null, "txtfile").save()
         File(windows, "directgames.bmp").writeBytes(twoColours(0x01579b, 0x0277bd))
         Registry(File(prefix, "user.reg")).apply {
@@ -59,10 +68,6 @@ object WindowsDesktop {
             // Wine draws its own wallpaper in place of one in exactly these two blues.
             set("Control Panel\\Desktop", "Wallpaper", "C:\\windows\\directgames.bmp")
         }.save()
-        val start = File(prefix, "drive_c/ProgramData/Microsoft/Windows/Start Menu")
-        for ((folder, items) in menu) for ((title, target) in items) File(start, "$folder/$title.lnk").apply { parentFile!!.mkdirs() }.writeBytes(link(target))
-        File(desktop, "Computer.lnk").writeBytes(link(COMPUTER))
-        done.writeText(VERSION)
     }
 
     /** A name Windows takes for a file. */
@@ -103,7 +108,8 @@ object WindowsDesktop {
         // It has a list of folders, an icon, text in UTF-16 and maybe a folder to start in.
         val flags = 0x01 or 0x40 or 0x80 or 0x100 or (if (folder.isEmpty()) 0 else 0x10) or (if (arguments.isEmpty()) 0 else 0x20)
         out.write(ByteBuffer.allocate(76).order(ByteOrder.LITTLE_ENDIAN).putInt(76).put(id("00021401-0000-0000-c000-000000000046")).putInt(flags).putInt(0x20).put(ByteArray(24)).putInt(0).putInt(number).putInt(1).array())
-        out.write(item(list, ByteArray(2)))
+        // Unlike its items the list does not count the two bytes of its own length.
+        out.write(list.size + 2 and 255); out.write(list.size + 2 shr 8); out.write(list + ByteArray(2))
         for (t in listOf(folder, arguments, icon)) if (t.isNotEmpty()) { out.write(t.length and 255); out.write(t.length shr 8); out.write(t.toByteArray(Charsets.UTF_16LE)) }
         return out.toByteArray()
     }

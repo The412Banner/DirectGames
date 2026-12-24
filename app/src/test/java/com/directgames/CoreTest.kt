@@ -373,6 +373,9 @@ class CoreTest {
         assertTrue("\"Window\"=\"48 48 48\"" in user.readText())
         val icon = File(prefix, "drive_c/users/Public/Desktop/Baldur's Gate.lnk").readBytes()
         assertEquals(76, icon[0].toInt())
+        // The texts begin right after the list of folders, whose length does not count itself.
+        val from = 78 + icon[76] + (icon[77].toInt() shl 8)
+        assertEquals("D:\\bin", String(icon, from + 2, icon[from] * 2, Charsets.UTF_16LE))
         assertTrue("D:\\bin\\game.exe" in String(icon, Charsets.UTF_16LE) || "D:\\bin\\game.exe" in String(icon.drop(1).toByteArray(), Charsets.UTF_16LE))
         assertEquals(62L + 160 * 720, File(prefix, "drive_c/windows/directgames.bmp").length())
         user.writeText("mine")
