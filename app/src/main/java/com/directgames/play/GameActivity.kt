@@ -168,7 +168,9 @@ class GameActivity : ComponentActivity() {
             override fun at(done: Long, total: Long) { ui.post { fetching = true; progress = if (total > 0) done.toFloat() / total else 0f } }
             override fun says(what: String?) { ui.post { step = what ?: "" } }
         })
-        try { return Launch.prepare(entry).also { s -> s.note?.let { n -> ui.post { notes += Note(n, "", null) } } } } finally {
+        try { return Launch.prepare(entry).also { s ->
+            if (ending) throw java.io.IOException("Stopped")
+            s.note?.let { n -> ui.post { notes += Note(n, "", null) } } } } finally {
             Engine.watch("start", null)
             ui.post { step = ""; fetching = false; startedAt = System.currentTimeMillis() }
         }
@@ -240,7 +242,8 @@ class GameActivity : ComponentActivity() {
             }
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)
-            ui.post { problem = e.message ?: "The game did not start"; loading = false }
+            if (entry.origin?.store == StoreId.STEAM || entry.origin?.store == StoreId.XBOX) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
+            ui.post { if (ending) finish() else { problem = e.message ?: "The game did not start"; loading = false } }
         }
     }
 
@@ -485,7 +488,7 @@ class GameActivity : ComponentActivity() {
 
     // ---- input
 
-    private val inGame get() = !menu && problem == null && editor == null
+    private val inGame get() = !menu && problem == null && editor == null && !loading
 
     /** Something in the menu is selected; [lost] goes up when a button finds nothing selected. */
     var selected = false
@@ -520,6 +523,10 @@ class GameActivity : ComponentActivity() {
             return true
         }
         if (!inGame) {
+            if (loading && problem == null && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)) {
+                if (!down && !leaving) { if (question != null) answer(CloudSaves.Side.NEITHER) else quit() }
+                return true
+            }
             editor?.let { ed -> if (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B) { if (e.action == KeyEvent.ACTION_UP) ed.done(); return true } }
             if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
                 if (picks.open != null) picks.open = null else { menu = false; view.requestFocus() }

@@ -98,6 +98,13 @@ fun SteamLines(app: String?, place: SteamPlace) {
     }
 }
 
+/** The friends on their own, outside a game. */
+@Composable
+fun FriendsSheet(onClose: () -> Unit) {
+    val place = remember { SteamPlace().apply { at = "friends" } }
+    Sheet("Steam", onClose) { LaunchedEffect(place.at) { if (place.at.isEmpty()) onClose() }; SteamLines(null, place) }
+}
+
 @Composable
 private fun Friends(news: Int, onOpen: (String, String) -> Unit) {
     val scope = rememberCoroutineScope()

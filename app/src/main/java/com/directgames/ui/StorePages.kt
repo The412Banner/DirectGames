@@ -87,7 +87,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
             }
         }
     }
-    if (friends) { val place = remember { SteamPlace().apply { at = "friends" } }; Sheet("Steam", { friends = false }) { LaunchedEffect(place.at) { if (place.at.isEmpty()) friends = false }; SteamLines(null, place) } }
+    if (friends) FriendsSheet { friends = false }
     signing?.let { s -> SignInSheet(activity, s, { signing = null }) { signing = null; scope.launch(Dispatchers.IO) { Shelf.signedIn(s) } } }
     open?.let { s ->
         Sheet(s.title, { open = null }) {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -38,6 +39,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.directgames.MainActivity
 import com.directgames.core.*
 import com.directgames.play.GameActivity
@@ -96,6 +99,9 @@ fun Home(activity: MainActivity) {
     val front = list.firstOrNull { it.id == shown } ?: list.firstOrNull()
     var installing by remember { mutableStateOf<Owned?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var friends by remember { mutableStateOf(false) }
+    // The connection to Steam stands while the app is open.
+    LaunchedEffect(visits, Shelf.accounts[StoreId.STEAM]) { activity.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { withContext(Dispatchers.IO) { Shelf.connect() }; delay(if (Shelf.steam == "online") 10_000 else 30_000) } } }
     var starting by remember { mutableStateOf<GameEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<GameEntry?>(null) }
@@ -121,7 +127,10 @@ fun Home(activity: MainActivity) {
                 Row(Modifier.fillMaxWidth().padding(start = if (wide) 16.dp else 20.dp, end = 16.dp, top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     if (wide) TabRow(pages, page, fill = false) { page = it }
                     else Text("DirectGames", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
-                    DownloadPill { loading = true }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DownloadPill { loading = true }
+                        Shelf.steam?.let { SteamSign(it, wide || Downloads.items.isEmpty()) { friends = true } }
+                    }
                 }
                 if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { if (search.isEmpty()) searching = true else search = "" })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -147,8 +156,21 @@ fun Home(activity: MainActivity) {
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) }
     installing?.let { o -> InstallSheet(o) { installing = null } }
     if (loading) DownloadsSheet { loading = false }
+    if (friends) FriendsSheet { friends = false }
     if (searching) TextSheet("Search", search, { searching = false }) { search = it; shown = null; searching = false }
     starting?.let { g -> StartSheet(g, { starting = null }) { how -> starting = null; reload(); GameActivity.open(activity, g, how = how) } }
+}
+
+/** Whether Steam is connected. */
+@Composable
+private fun SteamSign(state: String, word: Boolean, onClick: () -> Unit) = Row(
+    Modifier.choice(RoundedCornerShape(20.dp), onClick = onClick).glass(RoundedCornerShape(20.dp)).padding(horizontal = 12.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Box {
+        Image(painterResource(com.directgames.R.drawable.store_steam), "Steam", Modifier.size(22.dp))
+        Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(11.dp).background(Night, CircleShape).padding(2.dp).background(when (state) { "online" -> Color(0xFF34D399); "game" -> Color(0xFF90BA3C); "connecting" -> Color(0xFFFFD04D); else -> Color(0xFF8A94A6) }, CircleShape))
+    }
+    if (word) Text(when (state) { "online" -> "Online"; "game" -> "In a game"; "connecting" -> "Connecting"; else -> "Offline" }, color = Color.White, style = MaterialTheme.typography.labelLarge)
 }
 
 /** The stores and kinds of games to choose from, and the search. */

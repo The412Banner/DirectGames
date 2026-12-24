@@ -83,6 +83,11 @@ impl Shop for Steam {
             "friends" => self.social.friends(s, &self.lib),
             "chat" => self.social.chat(s, social::friend(&args["id"])?),
             "say" => self.social.say(s, social::friend(&args["id"])?, &text(args, "text")),
+            // Whether the connection stands; "connect" makes it first.
+            "connect" | "status" => {
+                if what == "connect" && s.signed_in() && !s.is_aside() { s.line()?; }
+                Ok(json!(if s.is_aside() { "game" } else if s.online() { "online" } else { "offline" }))
+            }
             "social" => { let on = args["on"].as_bool().unwrap_or(false); if s.is_aside() { s.keep(json!({ "social": on })); self.tell_running(on); return Ok(Value::Null); } self.social.switch(s, on) }
             "file" => { let to = text(args, "to"); if to.is_empty() { return Err(says("The folder cannot be written")); } install::file(s, &self.lib, app(args)?, &text(args, "name"), to.as_ref(), task).map(|_| Value::Null) }
             "guides" => guides::list(app(args)?),

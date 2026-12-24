@@ -40,6 +40,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
     Box(Modifier.fillMaxSize()) {
         val game = a.game
         if (a.loading || a.problem != null) {
+            DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
             Backdrop(game?.art?.takeIf { it.isFile } ?: game?.picture())
             Column(Modifier.align(Alignment.Center).padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(game?.name ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.White)
@@ -49,7 +50,6 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                     Text("Which saves?", color = Color.White)
                     val first = remember { FocusRequester() }
                     FocusFirst(first, a.lost)
-                    DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
                     Column(Modifier.widthIn(max = 420.dp).onFocusChanged { a.selected = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val newer = question.here > question.there
                         Line("This device", day(question.here), chosen = newer, focus = if (newer) first else null) { a.answer(CloudSaves.Side.HERE) }
@@ -64,11 +64,15 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                         LinearProgressIndicator({ full }, Modifier.width(240.dp).height(6.dp), gapSize = 0.dp, drawStopIndicator = {})
                     }
                     if (a.step.isNotEmpty()) Text(a.step, color = Color.White)
+                    if (!a.leaving) {
+                        val first = remember { FocusRequester() }
+                        FocusFirst(first, a.lost)
+                        PillButton("Cancel", Modifier.onFocusChanged { a.selected = it.hasFocus }, focus = first) { a.quit() }
+                    }
                 } else {
                     Text(problem, textAlign = TextAlign.Center, color = Color.White)
                     val first = remember { FocusRequester() }
                     FocusFirst(first, a.lost)
-                    DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
                     Row(Modifier.onFocusChanged { a.selected = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Read, and then out of the way by itself.
                         var left by remember(problem) { mutableIntStateOf(6) }

@@ -85,6 +85,25 @@ object Shelf {
 
     fun find(game: GameEntry): Owned? = game.origin?.let { g -> owned[g.store]?.firstOrNull { it.app == g.app } }
 
+    // ---- Steam's connection
+
+    /** "online", "offline", "connecting" or "game" (Steam's own client has the account); null: not signed in. */
+    var steam by mutableStateOf<String?>(null); private set
+
+    private var fixed = false
+    internal fun pretend(state: String) { steam = state; fixed = true }
+
+    /** Off the main thread. */
+    fun connect() {
+        if (fixed) return
+        if (StoreId.STEAM !in accounts) { steam = null; return }
+        val s = store(StoreId.STEAM)
+        val now = runCatching { s.ask("status") as? String }.getOrNull()
+        if (now != "offline") { steam = now; return }
+        steam = "connecting"
+        steam = runCatching { s.ask("connect") as? String }.getOrNull() ?: "offline"
+    }
+
     // ---- pictures
 
     private val tried = ConcurrentHashMap.newKeySet<String>()
