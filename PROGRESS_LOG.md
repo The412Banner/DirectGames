@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 4:32 PM EST — Horizon plays with converted textures (feat/stores)
+- 5a2f5d97 installed 4:31 PM EST (47e313e1, 103.2 MB). Horizon Zero Dawn with DG_TEXTURES=small on the Odin: from the menu into the first scenes, 75 s, faces, fur, wood and snow look right (3 screenshots), 47-120 fps with the processor as the limit, no "Heap too small", no crash. Left paused in the background, as the app does it. The test variable is out again.
+- In the test place with the AIO: DXVK MaliBridge 3.2 (our build of its source) draws D3D9/10/11, DXML 0.4.0 D3D9/11, both with converted textures as well.
+- Nightlies: release dxvk-malibridge being built there (run 51670426097).
+- Not tried on a Mali phone; choosing the new downloads in the app itself not tried (the Odin does not show them).
+
 ## 2026-12-24 4:23 PM EST — Horizon with converted textures: right picture, then a crash; found (feat/stores)
 - 59bb8fb1 installed 4:20 PM EST. Horizon Zero Dawn with DG_TEXTURES=small on the Odin (variable set for the test only, taken out again): menu background looks right (user's screenshot), ~96 fps; then the game's own crash report.
 - Cause (its wine.log): "Heap too small for the texture": 2048x2048x36 BC1. BC1 became ASTC, twice its size, but DirectX 12 games lay out their heaps for the sizes they know. For vkd3d-proton BC1 now becomes ETC2 RGB8/RGB8A1, exactly as large (MaliBridge's quick variant, 38.7 dB, 19 ms for two 2048x2048 on the Odin); DirectX 8-11 keeps ASTC (61 dB, 7 ms). All other kinds have the PC's size already.
