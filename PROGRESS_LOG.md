@@ -1,5 +1,10 @@
 # Progress log
 
+## 2026-12-23 7:54 PM EST — v0.7.9 (branch feat/opengl, building): videos in older games
+- `wine/winegstreamer/parser.c`: our own reader behind DirectShow and the Windows Media reader ("wg_parser"), 850 lines on the FFmpeg we already ship (libavformat). Who asks for a picture decodes it; only the file's bytes come from Wine's reading thread. No GStreamer.
+- Proof without a display, 32-bit and 64-bit: .avi (Cinepak + PCM, DivX 3 + MP3), .mpg, .wmv (WMV1, WMV2 + WMA), .mp3 through both interfaces: number of pictures and length of sound right, plays in real time to the end, jumps to the middle, a decoded picture is the same as the original. NOT tried with a real old game.
+- Owner's next order: screen effects, upscaling, frame generation with LSFG (asks for Lossless.dll) and WFG.
+
 ## 2026-12-23 7:44 PM EST — v0.7.8 (c7e588ec, INSTALLED 7:46 PM EST): the HUD stays where it was put, for each game
 - Owner: the menu fix and the small graph work. The HUD did not come back where he had moved it: it was put there while still hidden, without a size, and so always landed in the corner.
 - Its place is now kept per game (a new game starts with the last one) and set once the HUD is on screen. It may hang over the edge as far as it was dragged, but always stays in reach.

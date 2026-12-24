@@ -24,8 +24,8 @@
 
 /* This is the Unix half of winegstreamer.dll. Wine's own one needs GStreamer, GLib and their plugins;
  * this one needs only FFmpeg, which Wine's file reader (winedmo) uses already. It has the "transforms":
- * decoders, and conversion of pictures and sound. Files are read by winedmo; the old DirectShow and
- * Windows Media readers ("wg_parser") and writing files ("wg_muxer") are answered with an error. */
+ * decoders, and conversion of pictures and sound. For newer games winedmo reads the files; the readers
+ * of older ones ("wg_parser") are in parser.c. Writing files ("wg_muxer") is answered with an error. */
 
 #include <pthread.h>
 #include <stdarg.h>
@@ -1022,17 +1022,18 @@ static NTSTATUS wg_init_gstreamer( void *args )
     return STATUS_SUCCESS;
 }
 
+#include "parser.c"
+
 static NTSTATUS missing( void *args ) { return STATUS_NOT_IMPLEMENTED; }
 static NTSTATUS nothing( void *args ) { return STATUS_SUCCESS; }
 
 #define COMMON \
     [unix_wg_init_gstreamer] = wg_init_gstreamer, \
-    [unix_wg_parser_create] = missing, [unix_wg_parser_destroy] = nothing, [unix_wg_parser_connect] = missing, [unix_wg_parser_disconnect] = nothing, \
-    [unix_wg_parser_get_next_read_offset] = missing, [unix_wg_parser_push_data] = missing, [unix_wg_parser_get_stream_count] = missing, \
-    [unix_wg_parser_get_stream] = missing, [unix_wg_parser_stream_get_current_format] = missing, [unix_wg_parser_stream_get_codec_format] = missing, \
-    [unix_wg_parser_stream_enable] = missing, [unix_wg_parser_stream_disable] = nothing, [unix_wg_parser_stream_get_buffer] = missing, \
-    [unix_wg_parser_stream_copy_buffer] = missing, [unix_wg_parser_stream_release_buffer] = nothing, [unix_wg_parser_stream_notify_qos] = nothing, \
-    [unix_wg_parser_stream_get_duration] = missing, [unix_wg_parser_stream_get_tag] = missing, [unix_wg_parser_stream_seek] = nothing, \
+    [unix_wg_parser_create] = wg_parser_create, [unix_wg_parser_destroy] = wg_parser_destroy, [unix_wg_parser_disconnect] = wg_parser_disconnect, \
+    [unix_wg_parser_get_next_read_offset] = wg_parser_get_next_read_offset, [unix_wg_parser_get_stream_count] = wg_parser_get_stream_count, \
+    [unix_wg_parser_get_stream] = wg_parser_get_stream, [unix_wg_parser_stream_disable] = wg_parser_stream_disable, \
+    [unix_wg_parser_stream_release_buffer] = wg_parser_stream_release_buffer, [unix_wg_parser_stream_notify_qos] = nothing, \
+    [unix_wg_parser_stream_get_duration] = wg_parser_stream_get_duration, [unix_wg_parser_stream_seek] = wg_parser_stream_seek, \
     [unix_wg_transform_destroy] = wg_transform_destroy, [unix_wg_transform_get_status] = wg_transform_get_status, [unix_wg_transform_drain] = wg_transform_drain, \
     [unix_wg_transform_flush] = wg_transform_flush, [unix_wg_transform_notify_qos] = wg_transform_notify_qos, \
     [unix_wg_transform_enable_edge_replication] = wg_transform_enable_edge_replication, \
@@ -1047,6 +1048,14 @@ const unixlib_entry_t __wine_unix_call_funcs[] =
     [unix_wg_transform_set_output_type] = wg_transform_set_output_type,
     [unix_wg_transform_push_data] = wg_transform_push_data,
     [unix_wg_transform_read_data] = wg_transform_read_data,
+    [unix_wg_parser_connect] = wg_parser_connect,
+    [unix_wg_parser_push_data] = wg_parser_push_data,
+    [unix_wg_parser_stream_get_current_format] = wg_parser_stream_get_current_format,
+    [unix_wg_parser_stream_get_codec_format] = wg_parser_stream_get_codec_format,
+    [unix_wg_parser_stream_enable] = wg_parser_stream_enable,
+    [unix_wg_parser_stream_get_buffer] = wg_parser_stream_get_buffer,
+    [unix_wg_parser_stream_copy_buffer] = wg_parser_stream_copy_buffer,
+    [unix_wg_parser_stream_get_tag] = wg_parser_stream_get_tag,
 };
 C_ASSERT( ARRAYSIZE(__wine_unix_call_funcs) == unix_wg_funcs_count );
 
@@ -1106,6 +1115,64 @@ static NTSTATUS read_data32( void *args )
     return status;
 }
 
+static NTSTATUS connect32( void *args )
+{
+    struct { wg_parser_t parser; PTR32 uri; UINT64 file_size; } *p = args;
+    struct wg_parser_connect_params params = { .parser = p->parser, .uri = ULongToPtr( p->uri ), .file_size = p->file_size };
+    return wg_parser_connect( &params );
+}
+
+static NTSTATUS parser_push32( void *args )
+{
+    struct { wg_parser_t parser; PTR32 data; UINT32 size; } *p = args;
+    struct wg_parser_push_data_params params = { .parser = p->parser, .data = ULongToPtr( p->data ), .size = p->size };
+    return wg_parser_push_data( &params );
+}
+
+struct format32 { wg_parser_stream_t stream; PTR32 format; };
+
+static NTSTATUS current_format32( void *args )
+{
+    struct format32 *p = args;
+    struct wg_parser_stream_get_current_format_params params = { .stream = p->stream, .format = ULongToPtr( p->format ) };
+    return wg_parser_stream_get_current_format( &params );
+}
+
+static NTSTATUS codec_format32( void *args )
+{
+    struct format32 *p = args;
+    struct wg_parser_stream_get_codec_format_params params = { .stream = p->stream, .format = ULongToPtr( p->format ) };
+    return wg_parser_stream_get_codec_format( &params );
+}
+
+static NTSTATUS enable32( void *args )
+{
+    struct format32 *p = args;
+    struct wg_parser_stream_enable_params params = { .stream = p->stream, .format = ULongToPtr( p->format ) };
+    return wg_parser_stream_enable( &params );
+}
+
+static NTSTATUS get_buffer32( void *args )
+{
+    struct { wg_parser_t parser; wg_parser_stream_t stream; PTR32 buffer; } *p = args;
+    struct wg_parser_stream_get_buffer_params params = { .parser = p->parser, .stream = p->stream, .buffer = ULongToPtr( p->buffer ) };
+    return wg_parser_stream_get_buffer( &params );
+}
+
+static NTSTATUS copy_buffer32( void *args )
+{
+    struct { wg_parser_stream_t stream; PTR32 data; UINT32 offset, size; } *p = args;
+    struct wg_parser_stream_copy_buffer_params params = { .stream = p->stream, .data = ULongToPtr( p->data ), .offset = p->offset, .size = p->size };
+    return wg_parser_stream_copy_buffer( &params );
+}
+
+static NTSTATUS get_tag32( void *args )
+{
+    struct { wg_parser_stream_t stream; wg_parser_tag tag; PTR32 buffer, size; } *p = args;
+    struct wg_parser_stream_get_tag_params params = { .stream = p->stream, .tag = p->tag, .buffer = ULongToPtr( p->buffer ), .size = ULongToPtr( p->size ) };
+    return wg_parser_stream_get_tag( &params );
+}
+
 const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
 {
     COMMON,
@@ -1114,5 +1181,13 @@ const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
     [unix_wg_transform_set_output_type] = set_output_type32,
     [unix_wg_transform_push_data] = push_data32,
     [unix_wg_transform_read_data] = read_data32,
+    [unix_wg_parser_connect] = connect32,
+    [unix_wg_parser_push_data] = parser_push32,
+    [unix_wg_parser_stream_get_current_format] = current_format32,
+    [unix_wg_parser_stream_get_codec_format] = codec_format32,
+    [unix_wg_parser_stream_enable] = enable32,
+    [unix_wg_parser_stream_get_buffer] = get_buffer32,
+    [unix_wg_parser_stream_copy_buffer] = copy_buffer32,
+    [unix_wg_parser_stream_get_tag] = get_tag32,
 };
 C_ASSERT( ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_wg_funcs_count );
