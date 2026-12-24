@@ -76,6 +76,8 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("HOME", home.path)
                 put("USER", "player")
                 put("TMPDIR", temp.path)
+                // Windows then speaks the phone's language, and games that ask it do, too.
+                put("LC_ALL", java.util.Locale.getDefault().let { "${it.language}_${it.country.ifEmpty { "US" }}.UTF-8" })
                 put("PATH", File(wine.dir, "bin").path + ":/system/bin")
                 put("LD_LIBRARY_PATH", listOf(names.path, helpers.path, "/system/lib64").joinToString(":"))
                 put("FONTCONFIG_PATH", helpers.path)

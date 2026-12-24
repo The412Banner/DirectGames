@@ -164,6 +164,8 @@ pub fn unpatch(folder: &Path) -> Res<()> {
         let (o, ours) = (own(&at), stamp(&at) == *mark);
         if o.is_file() { if ours || !at.exists() { fs::rename(&o, &at)?; } else { fs::remove_file(&o)?; } } else if ours { fs::remove_file(&at)?; }
     }
+    // The folders made for it go when nothing is left in them.
+    for name in v["files"].as_object().into_iter().flatten().map(|f| f.0) { if let Some(d) = folder.join(name).parent().filter(|d| d.ends_with("steam_settings")) { let _ = fs::remove_dir(d); } }
     fs::remove_file(note)?;
     Ok(())
 }
