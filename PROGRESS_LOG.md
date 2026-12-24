@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 6:38 PM EST — 0.2 cut (feat/galaxy, versionCode 25)
+- 30eace83 on the Odin, DOOM's Windows cleaned of Galaxy before: started from the app, signed in by itself, match list after 25 s, user joined a deathmatch with a Steam player ("worked"), 120 fps, 6.3-6.5 GB. App 104.5 MB (+1.3).
+- Added: no waiting without a connection (not tried without one), version 0.2, release text. User said yes to merge and release.
+- Resume: app run of this commit green -> install and check -> refs/backup main-before-gog-online -> main fast-forward -> `gh workflow run release.yml --ref main -f run=<run> -f tag=v0.2`.
+
 ## 2026-12-24 6:35 PM EST — GOG games go online without GOG Galaxy (feat/galaxy 30eace83, build 51686288196 running)
 - Galaxy itself worked in the end (needs Microsoft's own C++ files beside it, because an exception inside another one breaks Wine's) and DOOM played online with it, but it took about 2.8 GB of memory and 20 seconds. User: "find a way to launch the games with online gog galaxy without the huge client and memory use".
 - Tried by hand: comet 0.4.1 (imLinguin, Apache-2.0) with the store's sign-in answers on port 9977. DOOM: "Successfully signed in", cooperative match with three others at 120 fps, stats and achievements sent, 26 MB. User-proven.

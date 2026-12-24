@@ -15,6 +15,7 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early t
 
 **Games and stores**
 - One library for Steam, Epic Games, GOG, Amazon Games, Xbox and games you add yourself, with cover art and previews
+- GOG games go online with the store's sign-in: multiplayer, stats and achievements, without installing GOG Galaxy
 - Steam games start with SteamLite (a small Steam that runs beside the game) or offline; achievements, guides, friends and chat are in the game's menu
 - Cloud saves, automatic backups, and save backups brought over from Bannerlator
 - Installers, mod loaders beside a game, and a Windows desktop for when you need one
