@@ -1,0 +1,26 @@
+name: classpath (libraries for checking code without the build server)
+on: { workflow_dispatch: {} }
+jobs:
+  dump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14.3' }
+      - run: |
+          cat > /tmp/dump.gradle <<'G'
+          allprojects { afterEvaluate { p -> if (p.name == 'app') p.tasks.register('dumpClasspath') { doLast {
+            def at = Attribute.of('artifactType', String)
+            ['release': 'releaseCompileClasspath', 'test': 'releaseUnitTestCompileClasspath'].each { n, c ->
+              def out = new File('/tmp/cp/' + n); out.mkdirs(); int i = 0
+              p.configurations.getByName(c).incoming.artifactView { lenient(true); attributes { attribute(at, 'android-classes-jar') } }.files.each { f -> new File(out, String.format('%03d-', i++) + f.parentFile.parentFile.name + '-' + f.name).bytes = f.bytes }
+            } } } } }
+          G
+          gradle --no-configuration-cache -I /tmp/dump.gradle :app:dumpClasspath
+          cp $ANDROID_HOME/platforms/android-36/android.jar /tmp/cp/ || cp $(ls -d $ANDROID_HOME/platforms/android-36*/android.jar | head -1) /tmp/cp/android.jar
+          du -sh /tmp/cp; ls /tmp/cp/release | wc -l
+      - uses: actions/upload-artifact@v4
+        with: { name: classpath, path: /tmp/cp, retention-days: 3 }
