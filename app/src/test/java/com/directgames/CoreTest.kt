@@ -333,6 +333,27 @@ class CoreTest {
         assertFalse(big.exists())
     }
 
+    @Test fun `a game follows to another Wine and leaves nothing of the old one behind`() {
+        fun put(path: String, text: String) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        val (one, two) = listOf("one", "two").map { put("wine/$it/nls/c_1252.nls", "table") }
+        val gone = put("wine/one/lib/winex11.drv", "x11")
+        val dxvk = put("dxvk/d3d11.dll", "dxvk")
+        Sharing.link(put("template/two/system32/c_1252.nls", ""), two)
+        Sharing.link(put("template/two/system32/d3d11.dll", ""), put("wine/two/lib/d3d11.dll", "wine's"))
+        val game = File(temp.root, "game")
+        Sharing.link(put("game/system32/c_1252.nls", ""), one)
+        Sharing.link(put("game/system32/winex11.drv", ""), gone)
+        Sharing.link(put("game/system32/d3d11.dll", ""), dxvk)
+        Wipe.folder(File(temp.root, "wine/one"), temp.root)
+
+        val roots = arrayOf(File(temp.root, "template"), File(temp.root, "wine"))
+        Sharing.thin(game, File(temp.root, "template/two"), *roots)
+        Sharing.tidy(game, *roots)
+        assertEquals("table", File(game, "system32/c_1252.nls").readText())
+        assertEquals("dxvk", File(game, "system32/d3d11.dll").readText())
+        assertFalse(java.nio.file.Files.exists(File(game, "system32/winex11.drv").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+
     @Test fun `the HUD comes back where it was and stays in reach`() {
         assertEquals(498.7f, com.directgames.play.Hud.seen(498.7f, 1920, 1100), 0f)
         assertEquals(-9.6f, com.directgames.play.Hud.seen(-9.6f, 1080, 60), 0f)

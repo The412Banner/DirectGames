@@ -39,31 +39,34 @@ object Sharing {
 
     /**
      * Makes a [game] folder as small as it can be: what is the same as in the [pattern] becomes a
-     * link, links into another pattern (one of [patterns]) lead to this one. A file the game has in
-     * another version stays.
+     * link, links into another pattern or another Wine (below one of [roots]) lead to this one's. A
+     * file the game has in another version stays.
      */
-    fun thin(game: File, pattern: File, patterns: File) {
+    fun thin(game: File, pattern: File, vararg roots: File) {
         for (f in pattern.listFiles().orEmpty()) {
             val at = File(game, f.name)
             if (!Files.exists(at.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
             if (isLink(f)) {
-                // Wine's own file: linked there already, or a copy of it after an installer ran.
+                // Wine's own file: linked there already, linked to a Wine used before, or a copy of it after an installer ran.
                 val o = File(target(f))
-                if (!isLink(at) && o.isFile && same(at, o)) link(at, o)
+                if (isLink(at)) { if (target(at) != o.path && o.isFile && below(target(at), roots)) link(at, o) }
+                else if (o.isFile && same(at, o)) link(at, o)
             } else if (f.isDirectory) {
-                if (at.isDirectory && !isLink(at)) thin(at, f, patterns)
+                if (at.isDirectory && !isLink(at)) thin(at, f, *roots)
             } else if (fixed(f)) {
-                if (isLink(at)) { if (target(at) != f.path && target(at).startsWith(patterns.path + "/")) link(at, f) }
+                if (isLink(at)) { if (target(at) != f.path && below(target(at), roots)) link(at, f) }
                 else if (same(at, f)) link(at, f)
             }
         }
     }
 
-    /** Takes away links into [patterns] whose file is gone. */
-    fun tidy(game: File, patterns: File) {
+    private fun below(path: String, roots: Array<out File>) = roots.any { path.startsWith(it.path + "/") }
+
+    /** Takes away links to something below [roots] that is gone. */
+    fun tidy(game: File, vararg roots: File) {
         for (f in game.listFiles().orEmpty()) {
-            if (isLink(f)) { if (!f.exists() && target(f).startsWith(patterns.path + "/")) Files.delete(f.toPath()) }
-            else if (f.isDirectory) tidy(f, patterns)
+            if (isLink(f)) { if (!f.exists() && below(target(f), roots)) Files.delete(f.toPath()) }
+            else if (f.isDirectory) tidy(f, *roots)
         }
     }
 

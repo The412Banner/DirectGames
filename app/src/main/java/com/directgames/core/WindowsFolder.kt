@@ -68,7 +68,7 @@ object WindowsFolder {
         val pattern = template(wine)
         val usedWine = File(game.folder, "wine.txt")
         // The Wine's name comes first; the rest says which build of it, and that the folder is thin.
-        val now = wine.dir.name + "\n" + File(pattern, "ready").readText() + "\nshared1"
+        val now = wine.dir.name + "\n" + File(pattern, "ready").readText() + "\nshared2"
         if (!File(dir, "system.reg").isFile) {
             Wipe.folder(dir)
             Sharing.copy(pattern, dir)
@@ -77,8 +77,9 @@ object WindowsFolder {
             // Another Wine, an installer before this, or a folder from a version before 0.7.5: the
             // common files are linked in, the game's own files and saves stay.
             relink(dir, wine)
-            Sharing.thin(dir, pattern, Paths.template)
-            Sharing.tidy(File(dir, "drive_c"), Paths.template)
+            val wines = File(Paths.components, "wine")
+            Sharing.thin(dir, pattern, Paths.template, wines)
+            Sharing.tidy(File(dir, "drive_c"), Paths.template, wines)
         }
         usedWine.writeText(now)
         dropPatterns()

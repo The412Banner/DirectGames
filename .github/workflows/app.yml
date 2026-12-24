@@ -76,10 +76,14 @@ jobs:
           gradle-version: '8.14.3'
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
       - name: Android for the menu tests
-        uses: actions/cache@v4
+        id: android
+        uses: actions/cache/restore@v4
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - name: App and its tests
         run: gradle --configuration-cache testReleaseUnitTest assembleRelease ${{ inputs.small && '-Psmall' || '' }}
+      - uses: actions/cache/save@v4
+        if: always() && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
+        with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - name: Result
         run: |
           mkdir out && cp app/build/outputs/apk/release/app-release.apk out/DirectGames.apk
