@@ -1,3 +1,16 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f55905b..0c1fb3b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -899,6 +899,8 @@ endif()
+ if(ANDROID)
+     list(APPEND WRAPPEDS
+         "${BOX64_ROOT}/src/wrapped/wrappedandroidshmem.c"
++        "${BOX64_ROOT}/src/wrapped/wrappedaaudio.c"
++        "${BOX64_ROOT}/src/wrapped/wrappedandroidlog.c"
+     )
+ endif()
+ if(TERMUX)
 diff --git a/src/dynarec/dynarec.c b/src/dynarec/dynarec.c
 index 7c56747..d022d8b 100644
 --- a/src/dynarec/dynarec.c
@@ -12,18 +25,244 @@ index 7c56747..d022d8b 100644
              #else
              if ((skip = SigSetJmp(emu->jmpbuf, 1)))
              #endif
-diff --git a/src/wrapped/generated/functions_list.txt b/src/wrapped/generated/functions_list.txt
-index 526dfcd..39f5d1f 100644
---- a/src/wrapped/generated/functions_list.txt
-+++ b/src/wrapped/generated/functions_list.txt
-@@ -4346,6 +4346,7 @@
- #() iFEpuvvppp -> iFEpuppp
- wrappedalure:
- wrappedalut:
-+wrappedandroidshmem:
- wrappedanl:
- wrappedatk:
- - vFp:
+diff --git a/src/emu/x64printer.c b/src/emu/x64printer.c
+index 2107d54..1793edf 100644
+--- a/src/emu/x64printer.c
++++ b/src/emu/x64printer.c
+@@ -2316,6 +2316,8 @@ void x64Print(x64emu_t* emu, char* buff, size_t buffsz, const char* func, int ti
+         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIu64 ", %" PRIu64 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (uintptr_t)R_RDX, (uintptr_t)R_RCX);
+     } else if (w == iFpipi) {
+         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIp ", %" PRIi32 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (void*)R_RDX, (int32_t)R_RCX);
++    } else if (w == iFpipI) {
++        snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIp ", %" PRIi64 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (void*)R_RDX, (int64_t)R_RCX);
+     } else if (w == iFpipu) {
+         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIp ", %" PRIu32 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (void*)R_RDX, (uint32_t)R_RCX);
+     } else if (w == iFpipL) {
+@@ -3556,6 +3558,8 @@ void x64Print(x64emu_t* emu, char* buff, size_t buffsz, const char* func, int ti
+         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIi32 ", %" PRIp ", %" PRIp ", %" PRIu64 ")", tid, *(void**)(R_RSP), func, (int32_t)R_RDI, (void*)R_RSI, (void*)R_RDX, (uintptr_t)R_RCX);
+     } else if (w == iFEippp) {
+         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIi32 ", %" PRIp ", %" PRIp ", %" PRIp ")", tid, *(void**)(R_RSP), func, (int32_t)R_RDI, (void*)R_RSI, (void*)R_RDX, (void*)R_RCX);
++    } else if (w == iFEippV) {
++        snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIi32 ", %" PRIp ", %" PRIp ", %" PRIp ")", tid, *(void**)(R_RSP), func, (int32_t)R_RDI, (void*)R_RSI, (void*)R_RDX, (void*)(R_RSP + 8));
+     } else if (w == iFEpiii) {
+         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIi32 ", %" PRIi32 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (int32_t)R_RDX, (int32_t)R_RCX);
+     } else if (w == iFEpipi) {
+diff --git a/src/library_list.h b/src/library_list.h
+index d1a4dd4..1a73c85 100644
+--- a/src/library_list.h
++++ b/src/library_list.h
+@@ -424,6 +424,8 @@ GO("liblapack.so.3", liblapack)
+ GO("liblapack.so", liblapack)
+ #ifdef ANDROID
+ GO("libandroid-shmem.so", androidshmem)
++GO("libaaudio.so", aaudio)
++GO("liblog.so", androidlog)
+ #endif
+ 
+ GO("libc.so.6", libc)
+diff --git a/src/wrapped/wrappedaaudio.c b/src/wrapped/wrappedaaudio.c
+new file mode 100644
+index 0000000..d481f93
+--- /dev/null
++++ b/src/wrapped/wrappedaaudio.c
+@@ -0,0 +1,81 @@
++// SPDX-License-Identifier: MIT
++// Android's sound (AAudio) for Android x86-64 programs. For DirectGames.
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <dlfcn.h>
++
++#include "wrappedlibs.h"
++
++#include "debug.h"
++#include "wrapper.h"
++#include "bridge.h"
++#include "librarian/library_private.h"
++#include "x64emu.h"
++#include "emu/x64emu_private.h"
++#include "callback.h"
++#include "box64context.h"
++
++const char* aaudioName = "libaaudio.so";
++#define LIBNAME aaudio
++
++
++#include "generated/wrappedaaudiotypes.h"
++#include "wrappercallback.h"
++
++#define SUPER() \
++    GO(0) GO(1) GO(2) GO(3) GO(4) GO(5) GO(6) GO(7)
++
++// int32_t (*)(AAudioStream*, void* user, void* data, int32_t frames)
++#define GO(A) \
++static uintptr_t my_data_fct_##A = 0; \
++static int my_data_##A(void* s, void* u, void* d, int n) { return (int)RunFunctionFmt(my_data_fct_##A, "pppi", s, u, d, n); }
++SUPER()
++#undef GO
++static void* find_data_Fct(void* f)
++{
++    if(!f) return f;
++    if(GetNativeFnc((uintptr_t)f)) return GetNativeFnc((uintptr_t)f);
++    #define GO(A) if(my_data_fct_##A == (uintptr_t)f) return my_data_##A;
++    SUPER()
++    #undef GO
++    #define GO(A) if(my_data_fct_##A == 0) { my_data_fct_##A = (uintptr_t)f; return my_data_##A; }
++    SUPER()
++    #undef GO
++    printf_log(LOG_NONE, "Warning, no more slot for AAudio data callback\n");
++    return NULL;
++}
++
++// void (*)(AAudioStream*, void* user, aaudio_result_t)
++#define GO(A) \
++static uintptr_t my_error_fct_##A = 0; \
++static void my_error_##A(void* s, void* u, int e) { RunFunctionFmt(my_error_fct_##A, "ppi", s, u, e); }
++SUPER()
++#undef GO
++static void* find_error_Fct(void* f)
++{
++    if(!f) return f;
++    if(GetNativeFnc((uintptr_t)f)) return GetNativeFnc((uintptr_t)f);
++    #define GO(A) if(my_error_fct_##A == (uintptr_t)f) return my_error_##A;
++    SUPER()
++    #undef GO
++    #define GO(A) if(my_error_fct_##A == 0) { my_error_fct_##A = (uintptr_t)f; return my_error_##A; }
++    SUPER()
++    #undef GO
++    printf_log(LOG_NONE, "Warning, no more slot for AAudio error callback\n");
++    return NULL;
++}
++#undef SUPER
++
++EXPORT void my_AAudioStreamBuilder_setDataCallback(x64emu_t* emu, void* b, void* f, void* u)
++{
++    (void)emu;
++    my->AAudioStreamBuilder_setDataCallback(b, find_data_Fct(f), u);
++}
++EXPORT void my_AAudioStreamBuilder_setErrorCallback(x64emu_t* emu, void* b, void* f, void* u)
++{
++    (void)emu;
++    my->AAudioStreamBuilder_setErrorCallback(b, find_error_Fct(f), u);
++}
++
++#include "wrappedlib_init.h"
+diff --git a/src/wrapped/wrappedaaudio_private.h b/src/wrapped/wrappedaaudio_private.h
+new file mode 100644
+index 0000000..eda8e1d
+--- /dev/null
++++ b/src/wrapped/wrappedaaudio_private.h
+@@ -0,0 +1,56 @@
++// SPDX-License-Identifier: MIT
++#if !(defined(GO) && defined(GOM) && defined(GO2) && defined(DATA))
++#error Meh...
++#endif
++
++GO(AAudio_convertResultToText, pFi)
++GO(AAudio_convertStreamStateToText, pFi)
++GO(AAudio_createStreamBuilder, iFp)
++GO(AAudioStreamBuilder_delete, iFp)
++GO(AAudioStreamBuilder_openStream, iFpp)
++GO(AAudioStreamBuilder_setBufferCapacityInFrames, vFpi)
++GO(AAudioStreamBuilder_setChannelCount, vFpi)
++GO(AAudioStreamBuilder_setChannelMask, vFpu)
++GO(AAudioStreamBuilder_setContentType, vFpi)
++GOM(AAudioStreamBuilder_setDataCallback, vFEppp)
++GO(AAudioStreamBuilder_setDeviceId, vFpi)
++GO(AAudioStreamBuilder_setDirection, vFpi)
++GOM(AAudioStreamBuilder_setErrorCallback, vFEppp)
++GO(AAudioStreamBuilder_setFormat, vFpi)
++GO(AAudioStreamBuilder_setFramesPerDataCallback, vFpi)
++GO(AAudioStreamBuilder_setInputPreset, vFpi)
++GO(AAudioStreamBuilder_setPerformanceMode, vFpi)
++GO(AAudioStreamBuilder_setSampleRate, vFpi)
++GO(AAudioStreamBuilder_setSamplesPerFrame, vFpi)
++GO(AAudioStreamBuilder_setSessionId, vFpi)
++GO(AAudioStreamBuilder_setSharingMode, vFpi)
++GO(AAudioStreamBuilder_setUsage, vFpi)
++GO(AAudioStream_close, iFp)
++GO(AAudioStream_getBufferCapacityInFrames, iFp)
++GO(AAudioStream_getBufferSizeInFrames, iFp)
++GO(AAudioStream_getChannelCount, iFp)
++GO(AAudioStream_getDeviceId, iFp)
++GO(AAudioStream_getDirection, iFp)
++GO(AAudioStream_getFormat, iFp)
++GO(AAudioStream_getFramesPerBurst, iFp)
++GO(AAudioStream_getFramesPerDataCallback, iFp)
++GO(AAudioStream_getFramesRead, IFp)
++GO(AAudioStream_getFramesWritten, IFp)
++GO(AAudioStream_getPerformanceMode, iFp)
++GO(AAudioStream_getSampleRate, iFp)
++GO(AAudioStream_getSamplesPerFrame, iFp)
++GO(AAudioStream_getSessionId, iFp)
++GO(AAudioStream_getSharingMode, iFp)
++GO(AAudioStream_getState, iFp)
++GO(AAudioStream_getTimestamp, iFpipp)
++GO(AAudioStream_getUsage, iFp)
++GO(AAudioStream_getXRunCount, iFp)
++GO(AAudioStream_read, iFppiI)
++GO(AAudioStream_release, iFp)
++GO(AAudioStream_requestFlush, iFp)
++GO(AAudioStream_requestPause, iFp)
++GO(AAudioStream_requestStart, iFp)
++GO(AAudioStream_requestStop, iFp)
++GO(AAudioStream_setBufferSizeInFrames, iFpi)
++GO(AAudioStream_waitForStateChange, iFpipI)
++GO(AAudioStream_write, iFppiI)
+diff --git a/src/wrapped/wrappedandroidlog.c b/src/wrapped/wrappedandroidlog.c
+new file mode 100644
+index 0000000..ef20e97
+--- /dev/null
++++ b/src/wrapped/wrappedandroidlog.c
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: MIT
++// Android's log for Android x86-64 programs. For DirectGames.
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <dlfcn.h>
++
++#include "wrappedlibs.h"
++
++#include "debug.h"
++#include "wrapper.h"
++#include "bridge.h"
++#include "librarian/library_private.h"
++#include "x64emu.h"
++#include "emu/x64emu_private.h"
++#include "myalign.h"
++
++const char* androidlogName = "liblog.so";
++#define LIBNAME androidlog
++
++
++EXPORT int my___android_log_print(x64emu_t* emu, int prio, void* tag, void* fmt, void* b)
++{
++    char text[2048];
++    myStackAlign(emu, (const char*)fmt, b, emu->scratch, R_EAX, 3);
++    PREPARE_VALIST;
++    int n = vsnprintf(text, sizeof(text), fmt, VARARGS);
++    static int (*write)(int, const char*, const char*) = NULL;
++    if(!write) write = dlsym(dlopen("liblog.so", RTLD_NOW), "__android_log_write");
++    if(write) write(prio, tag, text);
++    return n;
++}
++
++#include "wrappedlib_init.h"
+diff --git a/src/wrapped/wrappedandroidlog_private.h b/src/wrapped/wrappedandroidlog_private.h
+new file mode 100644
+index 0000000..de790e6
+--- /dev/null
++++ b/src/wrapped/wrappedandroidlog_private.h
+@@ -0,0 +1,8 @@
++// SPDX-License-Identifier: MIT
++#if !(defined(GO) && defined(GOM) && defined(GO2) && defined(DATA))
++#error Meh...
++#endif
++
++GO(__android_log_is_loggable, iFipi)
++GOM(__android_log_print, iFEippV)
++GO(__android_log_write, iFipp)
 diff --git a/src/wrapped/wrappedlibc.c b/src/wrapped/wrappedlibc.c
 index af0729b..5ba1864 100644
 --- a/src/wrapped/wrappedlibc.c

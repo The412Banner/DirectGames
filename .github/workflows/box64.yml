@@ -1,0 +1,30 @@
+name: box64
+on:
+  push:
+    paths: ['native/box64/**', '.github/workflows/box64.yml']
+  workflow_dispatch:
+concurrency:
+  group: box64-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  COMMIT: 37a6acf7a
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Source with our repairs
+        run: |
+          git clone -q --filter=blob:none https://github.com/ptitSeb/box64 src && cd src && git checkout -q $COMMIT
+          git apply ../native/box64/android.patch
+      - name: Build
+        run: |
+          sudo apt-get install -yq --no-install-recommends ninja-build >/dev/null
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 \
+            -DANDROID=1 -DARM_DYNAREC=1 -DBAD_SIGNAL=1 -DTERMUX=0 -DHAVE_TRACE=0 -DNOGIT=1 -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
+          ninja -C build box64 > build.log 2>&1 || { grep -E "error" -A5 build.log | head -60; exit 1; }
+          mkdir out && $ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip -o out/box64 build/box64
+          cp src/LICENSE out/box64-LICENSE.txt; ls -l out; file out/box64
+      - uses: actions/upload-artifact@v4
+        with: { name: box64-android, path: out, retention-days: 90 }
