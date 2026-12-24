@@ -61,7 +61,7 @@ class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Un
         ready = false; dragging = false; scrolling = false; used = false
         restX = 0f; restY = 0f; restWheel = 0f
         pad = touchpad
-        val again = at - tapAt < 350
+        val again = at - tapAt < 300
         val mine = ++touch
         if (!pad) {
             // Two taps of a finger never hit the same point, but only that makes a double click.

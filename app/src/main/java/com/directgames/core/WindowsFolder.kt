@@ -114,9 +114,13 @@ object WindowsFolder {
         // Without these Wine offers games 60 Hz only. (The first name is misleading: "Y" switches it off.)
         val registry = File(dir, "user.reg")
         if ("EmulateModeset" !in registry.readText()) registry.appendText("\n[Software\\\\Wine\\\\X11 Driver]\n\"EmulateModelist\"=\"Y\"\n\"EmulateModeset\"=\"N\"\n")
+        // Windows takes two taps within half a second for a double click; with a finger that opens things by accident.
+        if ("\"DoubleClickSpeed\"=\"$DOUBLE_CLICK\"" !in registry.readText()) Registry(registry).set("Control Panel\\Mouse", "DoubleClickSpeed", DOUBLE_CLICK).save()
         videos(game, dir, wine)
         return dir
     }
+
+    private const val DOUBLE_CLICK = "300"
 
     /** Has Wine read video files itself (with FFmpeg), instead of with GStreamer, which is not here. */
     private const val READ_VIDEOS = "\n[Software\\\\Wine\\\\MediaFoundation]\n\"DisableGstByteStreamHandler\"=dword:00000001\n"
