@@ -2,14 +2,14 @@
 
 Everything a store does is Rust, in `native/stores` (`libdgstores.so`, grown out of Bannerlator's engine). The app draws, keeps sign-ins encrypted, runs the download list and passes text along.
 
-- `native/stores/src/shop/mod.rs`: the trait `Shop` every store implements, its data, `call` (text in, text out), `inside`/`find` for file names. `door.rs`: JNI, the only Android part. `http.rs`: small requests. `sync.rs`: saves between phone and cloud (a store only implements `Cloud`). One module per store: `steam`, `epic`, `gog`, `amazon`, `xbox` (a folder when it grows).
+- `native/stores/src/shop/mod.rs`: the trait `Shop` every store implements, its data, `call` (text in, text out), `inside`/`find` for file names. `door.rs`: JNI, the only Android part. `http.rs`: small requests. `sync.rs`: saves between phone and cloud (a store only implements `Cloud`). One module per store: `steam`, `epic`, `gog`, `amazon`, `xbox` (a folder when it grows). Xbox runs two programs of others and signs in through pages that talk back (`SignIn::Pages`): the head of `xbox/mod.rs` says how; `tools/xbox-package.sh` makes what it loads.
 - `native/stores/src/` rest: Bannerlator's engine: Steam's connection, sign-in, library, depots (`cm_client`, `auth_session`, `depot_*`, `library_store`, ...), `store_dl/` the fast downloads for Epic, GOG and Amazon, `fetch_core` underneath. Its own old JNI files (`jni.rs`, `store_dl/*/jni.rs`, C exports for Wine bridges) are not used here; whoever no longer needs one removes it, because the library has to stay small.
 - App side: `stores/Store.kt`, `Engine.kt`, `Vault.kt`.
 
 ## What the calls mean
 - `install()` does three things with the same code: a new installation, going on after a stop, an update/repair. It reports bytes through `Task::at`, calls `Task::check()` often and may be stopped or killed at any moment without harm (the next call goes on). It checks for enough free space first. It deletes only files that an earlier file list of the same store named, never follows links and never removes a whole tree it does not own. What it has to remember lies in one small file in the game's folder: `.directgames.json`.
 - `prepare()` runs right before the start. It writes only below the prefix it is given and, where the store demands it, in the game's folder (keeping the original beside it). The game's folder is reachable in Windows as `Z:` + its Linux path.
-- `options` in `Start`/`Installed` are the user's choices as text ("on"/"off"/ids). Names used so far: Epic `eos` (on), `ovt` (off), `offline` (off); Steam `start` ("lite", "goldberg", "exe"), `goldberg` ("regular", "experimental", "coldclient"), `language`.
+- `options` in `Start`/`Installed` are the user's choices as text ("on"/"off"/ids). Names used so far: Epic `eos` (on), `ovt` (off), `offline` (off); Steam `start` ("lite", "goldberg", "exe"), `goldberg` ("regular", "experimental", "coldclient"), `language`; Xbox `saves` (off), `runtime` (on).
 
 ## Rules
 - As small and simple as possible. No new crates unless there is no other way; no copied bulk. Take Bannerlator's knowledge (addresses, formats, workarounds, order of steps), not its size. Read its code with `git -C /root/src/Bannerlator show origin/main:PATH` (never change that repository or its working tree).

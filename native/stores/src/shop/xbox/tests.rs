@@ -13,6 +13,7 @@ const A: &str = "9AAAAAAAAAAA";
 const B: &str = "9BBBBBBBBBBB";
 const C: &str = "9CCCCCCCCCCC";
 const D: &str = "9DDDDDDDDDDD";
+const CLASS_TEXT: &str = "x Windows.Foundation.Collections.PropertySet";
 const CONTENT: &str = "11111111-1111-4111-8111-111111111111";
 
 /// Answers every request with the products it asks for.
@@ -260,7 +261,7 @@ fn installed(s: &Set) -> (Start, PathBuf, PathBuf) {
     write_note(&to, &json!({ "app": A, "market": "DE", "done": true })).unwrap();
     let s32 = prefix.join("drive_c/windows/system32");
     std::fs::write(s32.join("winhttp.dll"), "wine").unwrap();
-    std::fs::write(s32.join("wintypes.dll"), "x Windows.Foundation.Collections.PropertySet".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()).unwrap();
+    std::fs::write(s32.join("wintypes.dll"), CLASS_TEXT.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()).unwrap();
     std::fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n\n[Software\\\\Microsoft\\\\WindowsRuntime\\\\ActivatableClassId\\\\Has.It] 1\n\"DllPath\"=\"C:\\\\windows\\\\system32\\\\wintypes.dll\"\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\WindowsRuntime\\\\ActivatableClassId\\\\Has.It] 1\n\"DllPath\"=\"C:\\\\windows\\\\system32\\\\wintypes.dll\"\n\n[Software\\\\Wow6432Node\\\\Microsoft\\\\WindowsRuntime\\\\ActivatableClassId\\\\Has.Not] 1\n#time=1\n\"DllPath\"=\"C:\\\\windows\\\\system32\\\\wintypes.dll\"\n").unwrap();
     (Start { app: A.into(), folder: to.clone(), exe: to.join("bin/Game.exe"), prefix: prefix.clone(), ..Default::default() }, to, prefix)
 }
@@ -315,7 +316,12 @@ fn an_older_wine_keeps_its_winhttp() {
     signed_in(&s);
     let (mut st, _, prefix) = installed(&s);
     let s32 = prefix.join("drive_c/windows/system32");
-    std::fs::write(s32.join("wintypes.dll"), "old").unwrap();
+    std::fs::write(s32.join("wintypes.dll.dg-wine"), "old").unwrap();
+    std::fs::remove_file(s32.join("wintypes.dll")).unwrap();
+    // As a killed run leaves it.
+    let ours = s.dir.join("parts").join(PACKAGE.0).join("windows/wintypes.dll");
+    std::fs::write(&ours, CLASS_TEXT.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()).unwrap();
+    symlink(ours, s32.join("wintypes.dll")).unwrap();
     s.x.prepare(&mut st).unwrap();
     assert_eq!(st.overrides, ["xgameruntime=n", "windows.web=n", "twinapi.appcore=n", "wintypes=n"]);
     assert!(st.registry.iter().any(|r| r.1.ends_with("PropertySet")));
@@ -397,4 +403,15 @@ fn real_backend_reads_its_secrets_from_us() {
     let a = b.ask(&["account", "--json"], Duration::from_secs(20)).unwrap();
     assert_eq!(a["stored"], false);
     assert_eq!(b.ask(&["library", "--json", "--market", "US"], Duration::from_secs(20)), Err(Wrong::SignedOut));
+}
+
+/// Microsoft's public catalog as it is today; needs the net, no account.
+#[test]
+#[ignore]
+fn live_catalog_knows_these_games() {
+    let access = [("9NKX70BBCDRN", "gamepass"), ("9P9VNSQK1W3K", "owned"), ("9NBLGGH4PBBM", "owned")].map(|(i, a)| (i.to_string(), a)).into();
+    let all = catalog::games(catalog::CATALOG, &access, "US", "de-US").unwrap();
+    // A bundle, a game, and one whose PC version is no package of this kind.
+    assert_eq!(all.iter().map(|g| g.app.as_str()).collect::<Vec<_>>(), ["9P9VNSQK1W3K", "9NNX1VVR3KNQ"], "{all:?}");
+    assert!(all.iter().all(|g| g.cover.is_some() && g.wide.is_some() && g.data["content"].as_str().unwrap().len() == 36));
 }

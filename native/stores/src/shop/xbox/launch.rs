@@ -78,6 +78,8 @@ pub fn prepare(x: &Xbox, s: &mut Start) -> Res<Running> {
     r.exe = program.file_name().unwrap_or_default().to_string_lossy().into_owned();
 
     let system32 = r.system32();
+    // What a killed run left there would look like a newer Wine's.
+    restore(&system32, &r.package);
     let registered = classes(&s.prefix);
     let old = !holds(&system32.join("wintypes.dll"), CLASS);
     // An older Wine also needs its own WinHTTP: the newer one relies on parts it does not have.
@@ -119,7 +121,6 @@ fn holds(file: &Path, text: &str) -> bool {
 
 /// Links our DLLs into Windows' system folder; Wine's own are put aside.
 fn stage(system32: &Path, package: &Path, names: &[&str]) -> Res<()> {
-    restore(system32, package);
     if !system32.is_dir() { return Err(says("The game's Windows folder is not set up")); }
     for n in names {
         let (at, from) = (system32.join(format!("{n}.dll")), package.join(format!("windows/{n}.dll")));

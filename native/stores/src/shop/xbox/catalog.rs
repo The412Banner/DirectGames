@@ -60,7 +60,7 @@ pub fn products(base: &str, ids: &[String], market: &str, language: &str) -> Res
     let work = || -> Res<Vec<Value>> {
         let mut out = vec![];
         while let Some(b) = batches.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            let a = http::json(http::client().get(format!("{base}?bigIds={}&market={market}&languages={language},en-us,neutral", b.join(","))))?;
+            let a = http::json(http::client().get(format!("{base}?bigIds={}&market={market}&languages={language},{},en-us,neutral", b.join(","), language.split('-').next().unwrap_or("en"))))?;
             out.extend(list(&a["Products"]).iter().filter(|p| p["ProductId"].as_str().is_some_and(|i| b.contains(&i))).cloned());
         }
         Ok(out)

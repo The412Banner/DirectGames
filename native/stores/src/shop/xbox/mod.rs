@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The backend package (tools/xbox-package.sh makes it). A new one gets a new name.
-const PACKAGE: (&str, &str, &str, u64) = ("xbox-1", "https://github.com/The412Banner/Nightlies/releases/download/directgames-parts/xbox-1.tar.zst", "SHA", 0);
+const PACKAGE: (&str, &str, &str, u64) = ("xbox-1", "https://github.com/The412Banner/Nightlies/releases/download/directgames-parts/xbox-1.tar.zst", "2c6fe8aa5556ae9223f3ae61474529b8fc333edbc5c6f08eb956d2e4ea14a0db", 12_633_369);
 /// The backend's own description of a finished installation, and its mark of an update that is not.
 const COMPLETE: &str = ".xodus-streaming.msixvc";
 const HALF: &str = ".nexus-update-incomplete-v1";
