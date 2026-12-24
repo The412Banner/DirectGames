@@ -2,16 +2,16 @@
 //! (`runGen2` base loop, `doInstallDlc` loop, or one `assembleDependencyInstaller`).
 //!
 //! What this mirrors, and where (see `docs/RUST_GOG_PARITY.md`):
-//! - resume/skip: [`file_verified`] = `GogDownloadManager.fileVerified` (exists, non-empty, size
-//!   when known, MD5 when known) — a verified file is reported as "Verified…" progress with NO
-//!   bytes credited, exactly like the Java task;
+//! - resume/skip: [`look`] checks a file chunk by chunk (most files carry only the MD5 of their
+//!   chunks). Good chunks of a stopped download or of the file's old version are kept; only the
+//!   others are loaded;
 //! - per chunk: compressed size → compressed MD5 → inflate (stored fallback) → decompressed size →
 //!   decompressed MD5 (`fetchChunkVerified`); a mismatch is a retryable failure (Java: hard fail
 //!   ≤3 with backoff; the core: ≤5 attempts with backoff);
-//! - per file: write into `<file>.bhtmp` (positioned, so chunks may land out of order), then
+//! - per file: write into `<file>.dgpart` (positioned, so chunks may land out of order), then
 //!   whole-file size + MD5, delete any existing final, rename (`assembleDepotFile`);
-//! - failure of any file aborts the run (`anyFailed`), cancel aborts the run; in both cases every
-//!   unfinished `.bhtmp` is deleted (Java deletes its tmp on the failing/cancelled thread).
+//! - failure of any file aborts the run (`anyFailed`), cancel aborts the run; the unfinished
+//!   `.dgpart` stay for the next run.
 
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -24,18 +24,14 @@ use std::time::{Duration, Instant};
 
 use crate::fetch_core::{run_fetch, FetchItem, FetchOptions, FetchSink, SinkError};
 
-use super::plan::{
-    build_cdn_path, build_chunk_url, build_plan, host_key, parse_gen1_manifest, Gen1File,
-    PlannedFile,
-};
+use super::plan::{build_cdn_path, build_chunk_url, host_key, PlannedFile};
 use super::{inflate_zlib, md5_hex, md5_hex_file};
 
 /// Per-request timeout on chunk fetches (Java: `TIMEOUT = 30_000` connect + read).
 pub const CHUNK_TIMEOUT: Duration = Duration::from_secs(30);
 /// Java sends this on every content-system / CDN request (`fetchBytesEx`).
 pub const USER_AGENT: &str = "GOG Galaxy";
-/// Java staging suffix (`assembleDepotFile`).
-pub const TMP_SUFFIX: &str = ".bhtmp";
+pub use crate::store_dl::PART as TMP_SUFFIX;
 /// Floor for the per-host cap (the core's default); a single-host store gets the whole ceiling.
 pub const PER_HOST_CAP_FLOOR: usize = 6;
 
@@ -46,36 +42,11 @@ pub fn per_host_cap_for(max_workers: usize, distinct_hosts: usize) -> usize {
     PER_HOST_CAP_FLOOR.max(workers.div_ceil(hosts))
 }
 
-/// Which Java loop this run replaces.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PlanKind {
-    /// gen2: depot manifests → chunks → `assembleDepotFile` (base install, DLC, dependencies).
-    #[default]
-    Gen2Chunks,
-    /// gen1: build manifest → per-file HTTP Range GET streamed to disk (`runGen1`).
-    Gen1Ranges,
-}
-
-impl PlanKind {
-    /// JNI mapping (`BlGogDownload.KIND_*`): 0 = gen2 chunks, 1 = gen1 ranges, anything else → gen2.
-    pub fn from_i32(v: i32) -> Self {
-        if v == 1 {
-            PlanKind::Gen1Ranges
-        } else {
-            PlanKind::Gen2Chunks
-        }
-    }
-}
-
 /// Inputs — exactly what the Java manager has in hand after manifest + secure-link resolution.
 #[derive(Clone, Debug, Default)]
 pub struct GogRequest {
-    pub kind: PlanKind,
-    /// gen2: inflated depot-manifest JSON strings, in the order Java fetched them (already filtered
-    /// by base-product / DLC-product and language in Java). gen1: the inflated build manifest.
-    pub depot_manifests: Vec<String>,
-    /// gen2: resolved CDN base from `parseCdnUrl` (secure-link query string kept), or the
-    /// unauthenticated dependency store base. gen1: unused (file URLs live in the manifest).
+    pub files: Vec<PlannedFile>,
+    /// Where the chunks are: a secure link of the product (its query is kept), or the open store of the dependencies.
     pub cdn_base: String,
     pub install_dir: String,
     /// Files already completed by an earlier run of this same download (secure-link refresh
@@ -86,8 +57,6 @@ pub struct GogRequest {
     pub max_workers: usize,
     /// Inflate/hash/write threads; Java did that on the same pool threads, so pass the same count.
     pub process_workers: usize,
-    /// Base install: largest-first (LPT) ordering; DLC / dependency: manifest order.
-    pub sort_largest_first: bool,
     /// Log prefix, e.g. `gog base=1207658930`.
     pub label: String,
 }
@@ -134,25 +103,70 @@ pub struct GogRunResult {
     pub files_total: u32,
 }
 
-/// `GogDownloadManager.fileVerified`: true only if the file exists, is non-empty, matches the
-/// expected size when known and the expected MD5 when known.
-pub fn file_verified(path: &Path, expected_size: u64, expected_md5: &str) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
+/// What is on disk of a file already.
+#[derive(Debug, PartialEq)]
+pub enum Found {
+    Whole,
+    /// Which chunks are good in the `.dgpart`.
+    Chunks(Vec<bool>),
+    Nothing,
+}
+
+/// Checks a file by its chunks. When the finished file is not the wanted one, its good chunks move
+/// into the `.dgpart` beside it, together with those a stopped run left there.
+pub fn look(out: &Path, part: &Path, want: &PlannedFile, cancel: &AtomicBool) -> Found {
+    let regular = |p: &Path| fs::symlink_metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let (have, begun) = (regular(out), regular(part));
+    if have.is_none() && begun.is_none() {
+        return Found::Nothing;
+    }
+    let right_size = have == Some(want.total_size) && want.total_size > 0;
+    let known = want.chunks.iter().all(|c| !c.md5.is_empty() && c.size > 0 && c.size <= 256 << 20);
+    if !known {
+        let good = right_size && (want.md5.is_empty() || md5_hex_file(out).is_some_and(|m| m.eq_ignore_ascii_case(&want.md5)));
+        return if good { Found::Whole } else { Found::Nothing };
+    }
+    let old = have.and_then(|_| File::open(out).ok());
+    let read = |f: &File, at: u64, size: u64| {
+        let mut b = vec![0u8; size as usize];
+        f.read_exact_at(&mut b, at).ok().map(|_| b)
     };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
+    let good = |b: &Vec<u8>, i: usize| md5_hex(b).eq_ignore_ascii_case(&want.chunks[i].md5);
+    // First only the finished file: usually all of it is right.
+    let mut chunks = vec![false; want.chunks.len()];
+    if let Some(old) = &old {
+        for (i, c) in want.chunks.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Found::Nothing;
+            }
+            chunks[i] = c.offset + c.size <= have.unwrap_or(0) && read(old, c.offset, c.size).is_some_and(|b| good(&b, i));
+        }
+        if right_size && chunks.iter().all(|&g| g) {
+            return Found::Whole;
+        }
     }
-    if expected_size > 0 && meta.len() != expected_size {
-        return false;
+    if begun.is_none() && !chunks.contains(&true) {
+        return Found::Nothing;
     }
-    if !expected_md5.is_empty() {
-        return match md5_hex_file(path) {
-            Some(actual) => actual.eq_ignore_ascii_case(expected_md5),
-            None => false,
-        };
+    let Ok(new) = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(part) else {
+        return Found::Nothing;
+    };
+    for (i, c) in want.chunks.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if read(&new, c.offset, c.size).is_some_and(|b| good(&b, i)) {
+            chunks[i] = true;
+        } else if chunks[i] {
+            chunks[i] = old.as_ref().and_then(|f| read(f, c.offset, c.size)).is_some_and(|b| new.write_all_at(&b, c.offset).is_ok());
+        }
     }
-    true
+    let _ = new.set_len(want.total_size);
+    // The last step (check, rename) hangs on a chunk that arrives.
+    if chunks.iter().all(|&g| g) {
+        chunks[0] = false;
+    }
+    if chunks.contains(&true) { Found::Chunks(chunks) } else { Found::Nothing }
 }
 
 /// Finds an HTTP status in a fetch-core error string (`non-200 HTTP status (403)`, `status 403`,
@@ -185,6 +199,8 @@ pub fn is_link_expiry_status(code: u16) -> bool {
 struct FileState {
     handle: Option<Arc<File>>,
     chunks_done: usize,
+    /// The `.dgpart` holds good chunks already.
+    begun: bool,
     finalized: bool,
     failed: bool,
     tmp_path: PathBuf,
@@ -265,7 +281,7 @@ impl SpeedSampler {
     }
 }
 
-/// Positioned writer for ONE chunk's decompressed byte range inside the file's `.bhtmp`: hashes
+/// Positioned writer for ONE chunk's decompressed byte range inside the file's `.dgpart`: hashes
 /// everything it is given (the decompressed MD5) and counts it, but only writes bytes inside the
 /// chunk's expected range when the size is known — an inflate overshoot then fails the size
 /// check instead of clobbering the neighbouring chunk. An I/O error is remembered so the sink can
@@ -388,11 +404,13 @@ impl<'a> GogSink<'a> {
         if let Some(parent) = st.tmp_path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let _ = fs::remove_file(&st.tmp_path);
+        if !st.begun {
+            let _ = fs::remove_file(&st.tmp_path);
+        }
         let opened = OpenOptions::new()
             .create(true)
             .write(true)
-            .truncate(true)
+            .truncate(!st.begun)
             .open(&st.tmp_path);
         match opened {
             Ok(h) => {
@@ -490,24 +508,6 @@ impl<'a> GogSink<'a> {
         }
         st.finalized = true;
         Ok(())
-    }
-
-    /// Delete every unfinished `.bhtmp` (Java: `tmpFile.delete()` on the failing/cancelled task).
-    fn cleanup_partials(&self) {
-        for st in &self.states {
-            let Ok(mut st) = st.lock() else {
-                continue;
-            };
-            if st.finalized {
-                continue;
-            }
-            if let Some(handle) = st.handle.take() {
-                drop(handle);
-            }
-            if st.chunks_done > 0 || st.tmp_path.exists() {
-                let _ = fs::remove_file(&st.tmp_path);
-            }
-        }
     }
 
     fn unfinalized_pending(&self) -> usize {
@@ -744,14 +744,7 @@ impl<'a> FetchSink for GogSink<'a> {
 /// fatal file failure, or on cancel. Safe to call again with `skip_paths` extended by the files
 /// this run reported done (that is how the Java side re-runs after a secure-link refresh).
 pub fn run(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> GogRunResult {
-    match req.kind {
-        PlanKind::Gen2Chunks => run_gen2(req, cancel, events),
-        PlanKind::Gen1Ranges => run_gen1(req, cancel, events),
-    }
-}
-
-fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> GogRunResult {
-    let files = build_plan(&req.depot_manifests, req.sort_largest_first);
+    let files = &req.files;
     let files_total = files.len() as u32;
     let install_dir = PathBuf::from(&req.install_dir);
     let skip: HashSet<&str> = req.skip_paths.iter().map(String::as_str).collect();
@@ -763,7 +756,7 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
     let per_host_cap = per_host_cap_for(max_workers, 1);
 
     events.on_log(&format!(
-        "engine=rust kind=gen2 mode=stream label={} files={} chunks={} planned_bytes={} skip_paths={} workers={} per_host_cap={} process_workers={} sort_largest_first={} host={}",
+        "engine=rust kind=gen2 mode=stream label={} files={} chunks={} planned_bytes={} skip_paths={} workers={} per_host_cap={} process_workers={} host={}",
         req.label,
         files_total,
         chunk_count,
@@ -772,7 +765,6 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
         max_workers,
         per_host_cap,
         process_workers,
-        req.sort_largest_first,
         host
     ));
 
@@ -794,6 +786,7 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
     // Resume / repair pass — Java does this per task on the pool threads; here it runs up front
     // on `process_workers` threads so the fetch item list can exclude verified files.
     let pending: Vec<AtomicBool> = files.iter().map(|_| AtomicBool::new(false)).collect();
+    let begun: Vec<Mutex<Vec<bool>>> = files.iter().map(|_| Mutex::new(Vec::new())).collect();
     let next = AtomicUsize::new(0);
     let verify_threads = process_workers.min(files.len().max(1));
     std::thread::scope(|scope| {
@@ -811,7 +804,12 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
                     continue;
                 }
                 let out_path = install_dir.join(&file.relative_path);
-                if file_verified(&out_path, file.total_size, &file.md5) {
+                let part = PathBuf::from(format!("{}{}", out_path.display(), TMP_SUFFIX));
+                let found = look(&out_path, &part, file, cancel);
+                if let (Found::Chunks(good), Ok(mut b)) = (&found, begun[idx].lock()) {
+                    b.clone_from(good);
+                }
+                if found == Found::Whole {
                     files_verified.fetch_add(1, Ordering::Relaxed);
                     let done = files_done.fetch_add(1, Ordering::Relaxed) + 1;
                     events.on_file_done(
@@ -846,13 +844,16 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
     let mut states: Vec<Mutex<FileState>> = Vec::new();
     let mut pending_files = 0u32;
     let mut pending_bytes = 0u64;
+    let mut kept_bytes = 0u64;
     for (file_idx, file) in files.iter().enumerate() {
         let out_path = install_dir.join(&file.relative_path);
         let tmp_path = PathBuf::from(format!("{}{}", out_path.display(), TMP_SUFFIX));
         let is_pending = pending[file_idx].load(Ordering::Relaxed);
+        let good = begun[file_idx].lock().map(|g| g.clone()).unwrap_or_default();
         states.push(Mutex::new(FileState {
             handle: None,
-            chunks_done: 0,
+            chunks_done: good.iter().filter(|&&g| g).count(),
+            begun: !good.is_empty(),
             // Files not pending (verified or skip-listed) are already final for this run.
             finalized: !is_pending,
             failed: false,
@@ -865,6 +866,10 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
         pending_files += 1;
         pending_bytes = pending_bytes.saturating_add(file.total_size);
         for (chunk_idx, chunk) in file.chunks.iter().enumerate() {
+            if good.get(chunk_idx) == Some(&true) {
+                kept_bytes += chunk.size;
+                continue;
+            }
             let url = build_chunk_url(&req.cdn_base, &build_cdn_path(&chunk.hash));
             items.push(FetchItem {
                 id: table.len() as u64,
@@ -882,7 +887,7 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
         items.len(),
         pending_bytes
     ));
-    let base_done = planned_bytes.saturating_sub(pending_bytes);
+    let base_done = planned_bytes.saturating_sub(pending_bytes) + kept_bytes;
     events.on_bytes(base_done, planned_bytes, 0);
 
     if items.is_empty() {
@@ -899,7 +904,7 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
 
     let streams: Vec<Mutex<Option<ChunkStream>>> = (0..table.len()).map(|_| Mutex::new(None)).collect();
     let sink = GogSink {
-        files: &files,
+        files,
         table,
         states,
         streams,
@@ -945,9 +950,6 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
             sink.unfinalized_pending()
         );
     }
-    if !success {
-        sink.cleanup_partials();
-    }
     let link_expiry = !cancelled
         && !success
         && http_status_in(&error).map(is_link_expiry_status).unwrap_or(false);
@@ -985,294 +987,6 @@ fn run_gen2(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> Go
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// gen1: per-file HTTP Range GET streamed to disk (`runGen1` / `downloadRange`)
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-
-struct Gen1State {
-    handle: Option<File>,
-    out_path: PathBuf,
-    finalized: bool,
-}
-
-/// Stream-mode sink for gen1. Java's `downloadRange`: `outFile.delete()` before EVERY attempt,
-/// `new FileOutputStream(out)`, copy the Range body, no size/hash check; success → `doneG1++`,
-/// `totalBytesG1 += size`, `"Downloading: <name>  <speed>"`. Pieces arrive in order with their
-/// offset; `offset == 0` marks the (re)start of an attempt, exactly where Java deletes the file.
-struct Gen1Sink<'a> {
-    files: &'a [Gen1File],
-    states: Vec<Mutex<Gen1State>>,
-    files_total: u32,
-    bytes_total: u64,
-    files_done: &'a AtomicU32,
-    bytes_done: &'a AtomicU64,
-    events: &'a dyn GogEvents,
-    speed: Mutex<SpeedSampler>,
-}
-
-impl<'a> FetchSink for Gen1Sink<'a> {
-    fn process(&self, item: &FetchItem, _body: Vec<u8>) -> Result<u64, SinkError> {
-        Err(SinkError::Fatal(format!(
-            "gen1 sink is stream-only (item {})",
-            item.id
-        )))
-    }
-
-    fn on_chunk(&self, item: &FetchItem, offset: u64, data: &[u8]) -> Result<(), SinkError> {
-        let idx = item.id as usize;
-        let (Some(file), Some(state)) = (self.files.get(idx), self.states.get(idx)) else {
-            return Err(SinkError::Fatal(format!("unknown gen1 item {}", item.id)));
-        };
-        if let Ok(mut speed) = self.speed.lock() {
-            speed.record(data.len() as u64);
-        }
-        let mut st = state
-            .lock()
-            .map_err(|_| SinkError::Fatal("gen1 state poisoned".to_string()))?;
-        if offset == 0 {
-            // New attempt: Java `outFile.delete()` + `new FileOutputStream(out)`.
-            st.handle = None;
-            if let Some(parent) = st.out_path.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let _ = fs::remove_file(&st.out_path);
-            match OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&st.out_path)
-            {
-                Ok(h) => st.handle = Some(h),
-                Err(err) => {
-                    let msg = format!("gen1 open failed file={} err={err}", file.path);
-                    self.events.on_log(&msg);
-                    return Err(SinkError::Retry(msg));
-                }
-            }
-        }
-        let Some(handle) = st.handle.as_ref() else {
-            return Err(SinkError::Retry(format!(
-                "gen1 piece before start file={}",
-                file.path
-            )));
-        };
-        if let Err(err) = handle.write_all_at(data, offset) {
-            let msg = format!("gen1 write failed file={} err={err}", file.path);
-            self.events.on_log(&msg);
-            st.handle = None;
-            return Err(SinkError::Retry(msg));
-        }
-        Ok(())
-    }
-
-    fn on_finish(&self, item: &FetchItem, _total_len: u64) -> Result<u64, SinkError> {
-        let idx = item.id as usize;
-        let (Some(file), Some(state)) = (self.files.get(idx), self.states.get(idx)) else {
-            return Err(SinkError::Fatal(format!("unknown gen1 item {}", item.id)));
-        };
-        {
-            let mut st = state
-                .lock()
-                .map_err(|_| SinkError::Fatal("gen1 state poisoned".to_string()))?;
-            st.handle = None; // close
-            st.finalized = true;
-        }
-        let done = self.files_done.fetch_add(1, Ordering::Relaxed) + 1;
-        let bytes = self.bytes_done.fetch_add(file.size, Ordering::Relaxed) + file.size;
-        self.events.on_file_done(
-            &file.path,
-            file.size,
-            false,
-            done,
-            self.files_total,
-            bytes,
-            self.bytes_total,
-        );
-        Ok(0)
-    }
-}
-
-/// gen1 loop. Resume = `exists && length == size` ("Resuming…", no bytes). Items = one Range GET
-/// per pending file; retries/back-off by the core (Java: 3 attempts, 1 s / 2 s). Failed or
-/// cancelled attempts leave whatever was written, like Java (a wrong-size partial fails the
-/// size-match resume and is re-pulled next time; a base-install cancel deletes the whole dir).
-fn run_gen1(req: &GogRequest, cancel: &AtomicBool, events: &dyn GogEvents) -> GogRunResult {
-    let mut files: Vec<Gen1File> = Vec::new();
-    for manifest in &req.depot_manifests {
-        parse_gen1_manifest(manifest, &mut files);
-    }
-    let files_total = files.len() as u32;
-    let install_dir = PathBuf::from(&req.install_dir);
-    let skip: HashSet<&str> = req.skip_paths.iter().map(String::as_str).collect();
-    let planned_bytes: u64 = files.iter().map(|f| f.size).sum();
-    let max_workers = req.max_workers.max(1);
-    let process_workers = req.process_workers.max(1);
-    let host = files
-        .first()
-        .map(|f| host_key(&f.url))
-        .unwrap_or_else(|| "https://none".to_string());
-
-    let per_host_cap = per_host_cap_for(max_workers, 1);
-    events.on_log(&format!(
-        "engine=rust kind=gen1 mode=stream label={} files={} planned_bytes={} skip_paths={} workers={} per_host_cap={} process_workers={} host={}",
-        req.label,
-        files_total,
-        planned_bytes,
-        skip.len(),
-        max_workers,
-        per_host_cap,
-        process_workers,
-        host
-    ));
-
-    let files_done = AtomicU32::new(0);
-    let bytes_done = AtomicU64::new(0);
-    let mut files_verified = 0u32;
-
-    if files.is_empty() {
-        return GogRunResult {
-            success: false,
-            error: "no files in gen1 plan (manifest parse mismatch)".to_string(),
-            files_total,
-            ..Default::default()
-        };
-    }
-
-    let mut items: Vec<FetchItem> = Vec::new();
-    let mut states: Vec<Mutex<Gen1State>> = Vec::with_capacity(files.len());
-    let mut pending_bytes = 0u64;
-    for (idx, file) in files.iter().enumerate() {
-        if cancel.load(Ordering::Relaxed) {
-            return GogRunResult {
-                cancelled: true,
-                error: "cancelled".to_string(),
-                files_done: files_done.load(Ordering::Relaxed),
-                files_verified,
-                files_total,
-                ..Default::default()
-            };
-        }
-        let out_path = install_dir.join(&file.path);
-        let skipped = skip.contains(file.path.as_str());
-        let resumed = !skipped
-            && fs::metadata(&out_path)
-                .map(|m| m.len() == file.size)
-                .unwrap_or(false);
-        states.push(Mutex::new(Gen1State {
-            handle: None,
-            out_path,
-            finalized: skipped || resumed,
-        }));
-        if skipped {
-            continue;
-        }
-        if resumed {
-            files_verified += 1;
-            let done = files_done.fetch_add(1, Ordering::Relaxed) + 1;
-            events.on_file_done(
-                &file.path,
-                file.size,
-                true,
-                done,
-                files_total,
-                bytes_done.load(Ordering::Relaxed),
-                planned_bytes,
-            );
-            continue;
-        }
-        pending_bytes = pending_bytes.saturating_add(file.size);
-        items.push(FetchItem {
-            id: idx as u64,
-            urls: vec![file.url.clone()],
-            reserve: file.size,
-            range: Some((file.offset, file.offset.saturating_add(file.size).saturating_sub(1))),
-        });
-    }
-    events.on_log(&format!(
-        "plan resumed={} pending_files={} pending_bytes={}",
-        files_verified,
-        items.len(),
-        pending_bytes
-    ));
-    let base_done = planned_bytes.saturating_sub(pending_bytes);
-    events.on_bytes(base_done, planned_bytes, 0);
-    if items.is_empty() {
-        events.on_log("summary bytes=0 elapsed=0.000 avg_mbps=0.00 peak_mbps=0.00 (nothing to fetch)");
-        return GogRunResult {
-            success: true,
-            files_done: files_done.load(Ordering::Relaxed),
-            files_verified,
-            files_total,
-            ..Default::default()
-        };
-    }
-
-    let sink = Gen1Sink {
-        files: &files,
-        states,
-        files_total,
-        bytes_total: planned_bytes,
-        files_done: &files_done,
-        bytes_done: &bytes_done,
-        events,
-        speed: Mutex::new(SpeedSampler::new()),
-    };
-    let hosts = vec![host];
-    let opts = FetchOptions {
-        max_workers,
-        per_host_cap,
-        timeout: CHUNK_TIMEOUT,
-        headers: vec![("User-Agent".to_string(), USER_AGENT.to_string())],
-        ca_bundle_path: req.ca_bundle_path.clone(),
-        process_workers,
-        label: req.label.clone(),
-        stream: true,
-    };
-    let log = |line: &str| events.on_log(line);
-    let gate = BytesGate::new();
-    // gen1 bodies are the file bytes themselves; a retried attempt is counted again, hence the cap.
-    let progress = |fetched: u64, _items_ok: u64| {
-        if gate.due() {
-            let done = base_done.saturating_add(fetched.min(pending_bytes));
-            events.on_bytes(done, planned_bytes, fetched);
-        }
-    };
-    let outcome = run_fetch(items, &hosts, &opts, &sink, cancel, &progress, &log);
-
-    let cancelled = outcome.cancelled || cancel.load(Ordering::Relaxed);
-    let error = outcome.error.clone().unwrap_or_default();
-    let success = !cancelled && error.is_empty();
-    let (wire_bytes, elapsed, avg_mbps, peak_mbps) = sink
-        .speed
-        .lock()
-        .map(|mut s| s.finish())
-        .unwrap_or((0, 0.0, 0.0, 0.0));
-    events.on_log(&format!(
-        "summary bytes={} written={} elapsed={:.3} avg_mbps={:.2} peak_mbps={:.2} items_ok={} files_done={} resumed={} success={} cancelled={}{}",
-        wire_bytes,
-        bytes_done.load(Ordering::Relaxed),
-        elapsed,
-        avg_mbps,
-        peak_mbps,
-        outcome.items_ok,
-        files_done.load(Ordering::Relaxed),
-        files_verified,
-        success,
-        cancelled,
-        if error.is_empty() { String::new() } else { format!(" error={error}") }
-    ));
-    GogRunResult {
-        success,
-        cancelled,
-        link_expiry: false, // gen1 has no secure-link refresh in Java
-        error: if cancelled && error.is_empty() { "cancelled".to_string() } else { error },
-        bytes_written: bytes_done.load(Ordering::Relaxed),
-        files_done: files_done.load(Ordering::Relaxed),
-        files_verified,
-        files_total,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1303,6 +1017,12 @@ mod tests {
         }
     }
 
+    fn plan(manifest: &str) -> Vec<PlannedFile> {
+        let mut files = Vec::new();
+        super::super::plan::parse_depot_manifest(manifest, &mut files, &mut Vec::new());
+        files
+    }
+
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "bl_gog_engine_{tag}_{}_{}",
@@ -1317,19 +1037,21 @@ mod tests {
     }
 
     #[test]
-    fn file_verified_mirrors_java() {
-        let dir = temp_dir("verify");
-        let path = dir.join("f.bin");
-        assert!(!file_verified(&path, 3, ""), "missing → false");
-        File::create(&path).unwrap();
-        assert!(!file_verified(&path, 0, ""), "empty → false even when nothing is known");
-        fs::write(&path, b"abc").unwrap();
-        assert!(file_verified(&path, 0, ""), "exists+non-empty, nothing known → true");
-        assert!(file_verified(&path, 3, ""));
-        assert!(!file_verified(&path, 4, ""));
-        assert!(file_verified(&path, 3, "900150983CD24FB0D6963F7D28E17F72"), "case-insensitive md5");
-        assert!(!file_verified(&path, 3, "00000000000000000000000000000000"));
-        assert!(!file_verified(&dir, 0, ""), "a directory is never verified");
+    fn look_keeps_good_chunks_of_old_and_begun_files() {
+        let dir = temp_dir("look");
+        let (out, part) = (dir.join("f"), dir.join("f.dgpart"));
+        let go = AtomicBool::new(false);
+        let chunk = |b: &[u8], offset| super::super::plan::ChunkRef { hash: "x".into(), compressed_md5: String::new(), md5: md5_hex(b), compressed_size: 0, size: b.len() as u64, offset };
+        let want = PlannedFile { relative_path: "f".into(), md5: String::new(), total_size: 9, chunks: vec![chunk(b"aaa", 0), chunk(b"bbb", 3), chunk(b"ccc", 6)], support: false };
+        assert_eq!(look(&out, &part, &want, &go), Found::Nothing);
+        fs::write(&out, b"aaabbbccc").unwrap();
+        assert_eq!(look(&out, &part, &want, &go), Found::Whole);
+        // Right size, wrong inside; the good chunk is taken over, and so is the one of a stopped run.
+        fs::write(&out, b"aaaXXXXXX").unwrap();
+        fs::write(&part, b"XXXXXXccc").unwrap();
+        assert_eq!(look(&out, &part, &want, &go), Found::Chunks(vec![true, false, true]));
+        assert_eq!(&fs::read(&part).unwrap()[..3], b"aaa");
+        assert_eq!(fs::read(&out).unwrap(), b"aaaXXXXXX", "the old file stays until the new one is whole");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1396,7 +1118,7 @@ mod tests {
             md5_hex(&ca), md5_hex(&part_a), ca.len(), part_a.len(),
             md5_hex(&cb), md5_hex(&part_b), cb.len(), part_b.len(),
         );
-        let files = build_plan(&[manifest], true);
+        let files = plan(&manifest);
         assert_eq!(files.len(), 1);
         let out_path = dir.join("sub/out.bin");
         let tmp_path = PathBuf::from(format!("{}{}", out_path.display(), TMP_SUFFIX));
@@ -1409,6 +1131,7 @@ mod tests {
             states: vec![Mutex::new(FileState {
                 handle: None,
                 chunks_done: 0,
+                begun: false,
                 finalized: false,
                 failed: false,
                 tmp_path: tmp_path.clone(),
@@ -1458,7 +1181,7 @@ mod tests {
                 {{"compressedMd5":"{}","md5":"{}","compressedSize":{},"size":{}}}]}}]}}}}"#,
             md5_hex(&raw), md5_hex(&raw), raw.len(), raw.len(),
         );
-        let files = build_plan(&[manifest], false);
+        let files = plan(&manifest);
         let out_path = dir.join("f.bin");
         let tmp_path = PathBuf::from(format!("{}{}", out_path.display(), TMP_SUFFIX));
         let files_done = AtomicU32::new(0);
@@ -1470,6 +1193,7 @@ mod tests {
             states: vec![Mutex::new(FileState {
                 handle: None,
                 chunks_done: 0,
+                begun: false,
                 finalized: false,
                 failed: false,
                 tmp_path: tmp_path.clone(),
@@ -1507,13 +1231,12 @@ mod tests {
             md5_hex(&raw), md5_hex(&raw), raw.len(),
         );
         let req = GogRequest {
-            depot_manifests: vec![manifest],
+            files: plan(&manifest),
             cdn_base: "https://example.invalid/store?tok=1".to_string(),
             install_dir: dir.to_string_lossy().into_owned(),
             skip_paths: vec!["skipped.bin".to_string()],
             max_workers: 4,
             process_workers: 2,
-            sort_largest_first: true,
             label: "test".to_string(),
             ..Default::default()
         };
@@ -1563,7 +1286,7 @@ mod tests {
             md5_hex(&ca), md5_hex(&part_a), ca.len(), part_a.len(),
             md5_hex(&part_b), md5_hex(&part_b), part_b.len(), part_b.len(),
         );
-        let files = build_plan(&[manifest], true);
+        let files = plan(&manifest);
         let out_path = dir.join("out.bin");
         let tmp_path = PathBuf::from(format!("{}{}", out_path.display(), TMP_SUFFIX));
         let files_done = AtomicU32::new(0);
@@ -1575,6 +1298,7 @@ mod tests {
             states: vec![Mutex::new(FileState {
                 handle: None,
                 chunks_done: 0,
+                begun: false,
                 finalized: false,
                 failed: false,
                 tmp_path: tmp_path.clone(),
@@ -1636,83 +1360,11 @@ mod tests {
     }
 
     #[test]
-    fn gen1_sink_streams_pieces_and_restarts_on_offset_zero() {
-        let dir = temp_dir("gen1sink");
-        let files = vec![Gen1File {
-            path: "sub/blob.bin".into(),
-            url: "https://example.invalid/blob".into(),
-            offset: 100,
-            size: 8,
-        }];
-        let files_done = AtomicU32::new(0);
-        let bytes_done = AtomicU64::new(0);
-        let rec = Recorder { events: StdMutex::new(Vec::new()) };
-        let sink = Gen1Sink {
-            files: &files,
-            states: vec![Mutex::new(Gen1State {
-                handle: None,
-                out_path: dir.join("sub/blob.bin"),
-                finalized: false,
-            })],
-            files_total: 1,
-            bytes_total: 8,
-            files_done: &files_done,
-            bytes_done: &bytes_done,
-            events: &rec,
-            speed: Mutex::new(SpeedSampler::new()),
-        };
-        let item = FetchItem { id: 0, urls: vec!["x".into()], reserve: 8, range: Some((100, 107)) };
-        // Attempt 1 writes a partial, attempt 2 restarts from offset 0 and truncates it.
-        sink.on_chunk(&item, 0, b"ZZZZZZZZZZZZ").unwrap();
-        sink.on_chunk(&item, 0, b"abcd").unwrap();
-        sink.on_chunk(&item, 4, b"efgh").unwrap();
-        assert_eq!(sink.on_finish(&item, 8).unwrap(), 0);
-        assert_eq!(fs::read(dir.join("sub/blob.bin")).unwrap(), b"abcdefgh");
-        assert_eq!(files_done.load(Ordering::Relaxed), 1);
-        assert_eq!(bytes_done.load(Ordering::Relaxed), 8);
-        let events = rec.events.lock().unwrap();
-        assert!(events.iter().any(|e| e == "done sub/blob.bin bytes=8 verified=false 1/1 total=8"), "{events:?}");
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn run_gen1_resumes_on_size_match_only() {
-        let dir = temp_dir("gen1run");
-        fs::write(dir.join("ok.bin"), b"12345").unwrap();
-        fs::write(dir.join("short.bin"), b"12").unwrap();
-        let manifest = r#"{"depot":[{"files":[
-            {"path":"ok.bin","url":"https://example.invalid/b","offset":0,"size":5},
-            {"path":"short.bin","url":"https://example.invalid/b","offset":5,"size":5},
-            {"path":"skipped.bin","url":"https://example.invalid/b","offset":10,"size":5}]}]}"#;
-        let req = GogRequest {
-            kind: PlanKind::Gen1Ranges,
-            depot_manifests: vec![manifest.to_string()],
-            install_dir: dir.to_string_lossy().into_owned(),
-            skip_paths: vec!["skipped.bin".to_string()],
-            max_workers: 2,
-            process_workers: 1,
-            ..Default::default()
-        };
-        let rec = Recorder { events: StdMutex::new(Vec::new()) };
-        // Cancel before the fetch so no network is touched: the resume pass still runs.
-        let cancel = AtomicBool::new(false);
-        // Use a pre-set cancel via a second request: run the resume pass, then expect the fetch
-        // to be attempted for short.bin only. We can't reach the network here, so assert on the
-        // plan log line instead of the outcome.
-        cancel.store(true, Ordering::Relaxed);
-        let res = run(&req, &cancel, &rec);
-        assert!(res.cancelled, "{res:?}");
-        let events = rec.events.lock().unwrap();
-        assert!(events[0].starts_with("log engine=rust kind=gen1 mode=stream label= files=3"), "{:?}", events[0]);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn run_cancelled_before_fetch_reports_cancelled() {
         let dir = temp_dir("runcancel");
         let manifest = r#"{"depot":{"items":[{"path":"a.bin","chunks":[{"compressedMd5":"ab","size":4}]}]}}"#;
         let req = GogRequest {
-            depot_manifests: vec![manifest.to_string()],
+            files: plan(manifest),
             cdn_base: "https://example.invalid/store".to_string(),
             install_dir: dir.to_string_lossy().into_owned(),
             max_workers: 1,

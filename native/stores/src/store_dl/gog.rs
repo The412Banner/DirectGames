@@ -15,10 +15,8 @@
 //! - [`engine`] — resume/skip pass (mirrors `fileVerified`), `FetchItem` list, the `FetchSink`
 //!                (compressed size/MD5 → inflate → decompressed size/MD5 → positioned write →
 //!                whole-file size/MD5 → rename), summary logging.
-//! - [`jni`]    — `BlGogDownload` JNI exports (`nativeStart` / `nativeCancel` / `nativeRelease`).
 
 pub mod engine;
-pub mod jni;
 pub mod plan;
 
 use std::fs::File;
