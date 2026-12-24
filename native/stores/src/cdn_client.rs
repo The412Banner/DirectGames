@@ -87,10 +87,9 @@ impl CdnClient {
     ) -> Result<String, String> {
         let host = preferred_host(server).ok_or_else(|| "cdn server has no host".to_string())?;
         let mut url = format!(
-            "{}://{}:{}/depot/{}/manifest/{}/5",
+            "{}://{}/depot/{}/manifest/{}/5",
             if server.use_https() { "https" } else { "http" },
-            host,
-            server.port(),
+            with_port(host, server.port()),
             depot_id,
             manifest_id
         );
@@ -114,10 +113,9 @@ impl CdnClient {
         }
         let host = preferred_host(server).ok_or_else(|| "cdn server has no host".to_string())?;
         let mut url = format!(
-            "{}://{}:{}/depot/{}/chunk/{}",
+            "{}://{}/depot/{}/chunk/{}",
             if server.use_https() { "https" } else { "http" },
-            host,
-            server.port(),
+            with_port(host, server.port()),
             depot_id,
             hex_encode(chunk_sha)
         );
@@ -630,6 +628,11 @@ fn preferred_host(server: &CContentServerDirectoryServerInfo) -> Option<&str> {
     } else {
         None
     }
+}
+
+/// A server may name its own port (a cache in the house, a test).
+fn with_port(host: &str, port: u16) -> String {
+    if host.contains(':') { host.to_string() } else { format!("{host}:{port}") }
 }
 
 fn append_auth_query(url: &mut String, cdn_auth_token: &str) {
