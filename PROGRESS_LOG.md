@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 2:10 PM EST — Pause proven on the Odin, memory measured (feat/stores)
+- Main CI 51647739124 (c4f7e7c) green. 338c42a3 installed 2:04 PM EST (4122a36b).
+- Pause (AIO, DiRT Showdown): on leaving, all 11 processes stand still, 0 % processor, GPU busy 3 %; notification "Paused"; Resume goes on; Quit game while paused leaves nothing behind (1 s). Sound: the game's stream is a shared one in audioserver and only runs dry (Avail below 0); by that it should be silent, not heard by anyone yet.
+- Memory, 6 starts in a row in the same app process: after each 0 game processes, GPU memory back to 308-315 MB, free 9.6-10.0 GB, the app itself 163-174 MB without growing. DiRT Showdown took about 1.4 GB while it ran.
+- Not seen yet: the speed hints at work (both tests held their frame rate, then nothing is asked for; look for "DirectGames speed" in logcat during an uncapped game), display off while playing, a long pause, online games (they lose the connection while paused).
+
 ## 2026-12-24 2:04 PM EST — Pause in the background, full speed asked for (feat/stores)
 - User asked whether logs are scrubbed, memory is given back after a game, the app asks Android for speed, and whether games pause in the background. Found: logs yes; speed only the "game" category; no pause at all.
 - Built 338c42a3: leaving the app or switching the display off stops every process of the game (SIGSTOP); coming back shows "Paused" with Resume and Quit game. Also "Pause" in the menu. A game that is only starting goes on until it has started. The notification says "Paused".
