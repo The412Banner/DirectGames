@@ -2,7 +2,7 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
-## 2026-12-23 9:18 PM EST — v0.0.2 (ad2c9678, run 51490150907, building): a game's Windows desktop
+## 2026-12-23 9:18 PM EST — v0.0.2 (ad2c9678, run 51490150907 green, sha 7765c9f3, INSTALLED 9:21 PM EST): a game's Windows desktop
 - Owner: a desktop, but only in each game's options. System > Open desktop starts `explorer /desktop=shell` in that game's Windows: the layer's own Windows 10 style taskbar and Start menu, its background (our display part now passes the desktop window on, only for this desktop), the game's folder as drive D: until the next start.
 - Proof without a display: taskbar, Start menu by click, File Manager looked at in pictures (`desk.sh`; the headless example photographs ordinary windows now and clicks where DG_CLICKS says). DiRT still draws with the new display part. NOT yet seen in the app.
 
