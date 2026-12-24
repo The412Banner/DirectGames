@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 5:26 PM EST — GOG proven by the user: DOOM + DOOM II; its online play needs GOG's helper (feat/stores)
+- User: downloaded from GOG in the app, "ran fine" (Vulkan, 120 fps, controller), and asks why multiplayer cannot sign in.
+- The game's own kexGalaxy.log: "Failed to authorize with Galaxy client: Galaxy Service is not installed properly or fails to start"; kexPlayfab.log: "Login failed (Galaxy Auth token is invalid)". GOG games ask GOG Galaxy's background program on the PC for a ticket; there is none here.
+- Way: [comet](https://github.com/imLinguin/comet) (Apache-2.0, Rust, used by Heroic) stands in for that program, with a small stand-in Windows service; it needs the GOG sign-in the app has. It would bring achievements and leaderboards too. Whether DOOM's servers then let the game in is not known. Offered, not started.
+- bc1ccaaf installed 5:24 PM EST (version 0.1, new icon), starts.
+
 ## 2026-12-24 5:18 PM EST — Icon and logo; lists that never came to rest (feat/stores)
 - User asked for a logo, an icon and names; picked icon 1 (a direction pad whose right arm goes forward), name stays. icon_front/back/mono/small.xml, docs/logo (source icons.py), README header. Other sizes and a social preview picture in Download/DirectGames-logo.
 - The hanging home test is explained by its own record: `Lines` in ListPlace.kt kept moving the list to a whole line while something else moved it back, for ever: the options' Controls tab, sideways. On a phone that would redraw without end. Each way is gone only once now, until a finger moves the list.
