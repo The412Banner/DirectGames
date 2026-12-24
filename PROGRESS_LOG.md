@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 8:43 PM EST — v0.8.2 (9f9c803e, run 51484333786 green, WipeCheck SAFE, sha e7c53817): waits until the owner closes the game
+## 2026-12-23 8:43 PM EST — v0.8.2 (9f9c803e, run 51484333786 green, WipeCheck SAFE, sha e7c53817, INSTALLED 8:42 PM EST)
 - Evenness measured in the owner's DiRT run on v0.8.1 (WFG ×2, 60 -> 120): in steady driving all of about 1200 pictures in ten seconds stood for exactly one refresh (1203/1203, 1204/1204), none late. The display really runs at 120.4 Hz and the limiter follows it (16.61 ms). WFG costs 1.4-2.8 ms of graphics time per game frame.
 
 ## 2026-12-23 8:38 PM EST — v0.8.1 (f645c999, INSTALLED 8:38 PM EST): drop-down lists
