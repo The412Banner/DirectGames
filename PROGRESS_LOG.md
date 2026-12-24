@@ -4,6 +4,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 8:09 AM EST - feat/stores merged into main (owner: "put this all on main now")
+- main 1b634b22, its content equals the branch 3c5ceaaf (= tested build a598ce44 plus README and logs). Backup: refs/backup/20261224/main-before-stores = 69c8753c. No release, no tag.
+
 ## 2026-12-24 8:07 AM EST - a598ce44 installed (sha bd66d613): windows and touch as in Bannerlator
 - Owner's points: windowed games had no title bar and no edges (ClipClientSurfaces said the 3D picture is all there is; the frame is kept now, as in our Wayland driver); they open on the desktop; "minimize" is ignored where there is no taskbar; double tap on the title maximizes (proven on the display in AIO). AIO's second bar is painted by AIO itself.
 - Desktop icons and Start menu entries never showed: a length in our shortcuts was 2 too high. Fixed, rewritten once in every game.
