@@ -18,6 +18,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -224,6 +225,7 @@ class GameActivity : ComponentActivity() {
 
     fun keyboard() {
         menu = false
+        menuInFront(false)
         view.requestFocus()
         view.typing = true
         getSystemService(InputMethodManager::class.java).let { it.restartInput(view); it.showSoftInput(view, 0) }
@@ -275,6 +277,21 @@ class GameActivity : ComponentActivity() {
     // ---- input
 
     private val inGame get() = !menu && problem == null
+
+    /** Something in the menu is selected; [lost] goes up when a button finds nothing selected. */
+    var selected = false
+    var lost by mutableIntStateOf(0); private set
+
+    /**
+     * While the menu is open the game's view must not take the buttons: after a screenshot or a
+     * touch Android gives them to the first view that wants them.
+     */
+    fun menuInFront(open: Boolean) {
+        view.isFocusable = !open
+        view.isFocusableInTouchMode = !open
+        if (open) cover.requestFocus() else { selected = false; view.requestFocus() }
+    }
+
     private var select = false
     private var start = false
 
@@ -291,6 +308,11 @@ class GameActivity : ComponentActivity() {
         }
         if (!inGame) {
             if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) { menu = false; view.requestFocus(); return true }
+            // A touch or a screenshot takes the selection away; the next button brings it back to the same line.
+            if (!selected && Pads.isPad(e.device)) {
+                if (down && e.repeatCount == 0) { cover.requestFocus(); lost++ }
+                return true
+            }
             return super.dispatchKeyEvent(e)
         }
         when (e.keyCode) {

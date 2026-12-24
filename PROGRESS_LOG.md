@@ -1,5 +1,10 @@
 # Progress log
 
+## 2026-12-23 7:34 PM EST — v0.7.6 (branch feat/opengl, building): the in-game menu keeps its selection
+- Owner confirms on screen (v0.7.5): Balatro with its controller and right name, the menu with tabs, vsync off (about 570-600 FPS at the title), OpenGL's graph.
+- Bug he found: after a screenshot, or after changing Touch in Controls, nothing was selected and the controller could not get back in. Two causes: the lines were made anew after each change (also on the app's Settings and Components pages), and Android gave the buttons to the game's view behind the menu.
+- Now the lines stay, the game's view takes no buttons while the menu is open, and a button that finds nothing selected brings back the last line.
+
 ## 2026-12-23 7:21 PM EST — v0.7.5 (43a8c662, INSTALLED 7:26 PM EST): games share everything of Windows that never changes
 - Owner's wish: as GameHub does it, Wine unpacked once, each game only a small Windows folder of its own for saves and components. That was so already for Wine's libraries (1609 links in a game), but 56 MB of a game's 60 MB were still copies: side-by-side libraries, themes, sorting tables, drivers, explorer.
 - `core/Sharing.kt`: those are links to one pattern now. A game keeps its registry (3.9 MB), settings, users' files and what an installer brought in another version. Old games are made thin at their next start (byte compare). A new game is there at once.

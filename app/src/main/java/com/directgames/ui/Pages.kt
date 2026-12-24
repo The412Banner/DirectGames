@@ -47,7 +47,7 @@ fun ComponentsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     var addType by remember { mutableStateOf<PartType?>(null) }
     Page {
-        key(version) { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
+        version.let { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
         Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
     }
     open?.let { t ->
@@ -164,7 +164,7 @@ fun SettingsPage(activity: MainActivity) {
     Page {
         TabRow(names, tab) { tab = it }
         Column(Modifier.focusRequester(first).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            key(version) {
+            version.let {
                 when (tab) {
                     0 -> {
                         Line("Picture size", Settings.size ?: "$RECOMMENDED (${GameEntry.DEFAULT_SIZE})") { open = "size" }
@@ -319,7 +319,7 @@ fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit
     var version by remember { mutableIntStateOf(0) }
     Page {
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
-        key(version) { for (g in games) Line(g.name, Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None") { files { open = g } } }
+        version.let { for (g in games) Line(g.name, Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None") { files { open = g } } }
     }
     open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }
 }

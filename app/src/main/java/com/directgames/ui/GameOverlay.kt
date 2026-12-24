@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
@@ -48,8 +50,9 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 } else {
                     Text(problem, textAlign = TextAlign.Center, color = Color.White)
                     val first = remember { FocusRequester() }
-                    FocusFirst(first, Unit)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FocusFirst(first, a.lost)
+                    DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
+                    Row(Modifier.onFocusChanged { a.selected = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         PillButton("Back", main = true, focus = first) { a.finish() }
                         a.log?.let { log -> PillButton("Share log") { Logs.share(a, log) } }
                     }
@@ -59,11 +62,13 @@ fun GameOverlay(a: GameActivity) = AppTheme {
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
             var tab by rememberSaveable { mutableIntStateOf(0) }
-            // Settings are no Compose state; this redraws the lines after a change.
+            // Settings are no Compose state; reading this redraws the lines after a change. They stay the
+            // same lines, so the controller keeps its place.
             var version by remember { mutableIntStateOf(0) }
             val list = remember { FocusRequester() }
             val names = listOf("Game", "Picture", "HUD", "Controls")
-            FocusFirst(list, tab)
+            FocusFirst(list, tab to a.lost)
+            DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
             Column(
                 Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 380.dp).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
@@ -71,6 +76,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                         if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) tab = (tab + step + names.size) % names.size
                         step != 0
                     }
+                    .onFocusChanged { a.selected = it.hasFocus }
                     .background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -80,8 +86,8 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 }
                 TabRow(names, tab) { tab = it }
                 key(tab) {
-                    Column(Modifier.weight(1f, fill = false).focusRequester(list).focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        key(version) {
+                    Column(Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        version.let {
                             when (tab) {
                                 0 -> {
                                     Line("Resume") { a.menu = false }
