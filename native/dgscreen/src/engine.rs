@@ -102,6 +102,9 @@ struct Chain {
     source: (i32, i32),
     /// Frames being worked on, finished pictures waiting for the display, and ours it holds.
     working: usize,
+    /// When the frame being worked on was handed over, and whether newer ones were shown meanwhile.
+    sent: Instant,
+    passed: bool,
     out: VecDeque<Picture>,
     ours: Vec<usize>,
     /// Buffers the display may still read.
@@ -284,7 +287,7 @@ impl Engine {
                 self.set_limit();
                 let limit = self.limit;
                 for c in self.chains.values_mut() {
-                    (c.working, c.ours) = (0, Vec::new());
+                    (c.working, c.passed, c.ours) = (0, false, Vec::new());
                     c.out.clear();
                     let shown = c.last;
                     for b in c.held.clone() { if shown != Some(Pic::Game(b)) { c.release(b, None, limit); } }
@@ -421,7 +424,7 @@ impl Engine {
                         let now = Instant::now();
                         self.chains.insert(id, Chain {
                             window: v[3], api: v[4], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
-                            pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), working: 0, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
+                            pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), working: 0, sent: now, passed: false, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
                             placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
                         if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
@@ -605,7 +608,10 @@ impl Engine {
                 c.working = c.working.saturating_sub(1);
                 // After a change of the surface everything held has been given back already.
                 if c.held.contains(&m.index) && m.epoch == epoch { c.release(m.index, m.done, limit); }
-                c.out.extend(m.pictures);
+                // Something newer is on the display already: these would step back in time.
+                if std::mem::take(&mut c.passed) {
+                    if let Some(p) = &self.post { for x in m.pictures { p.work(Work::Back { buffer: x.number, fence: x.ready }); } }
+                } else { c.out.extend(m.pictures); }
             }
             None => if let Some(p) = &self.post {
                 for x in m.pictures { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
@@ -632,7 +638,7 @@ impl Engine {
         if let Some(post) = self.post.as_ref().filter(|_| looking && c.working == 0 && c.out.len() <= (self.look.made != 0) as usize) {
             if let Some(f) = c.pending.pop_front() {
                 c.held.push(f.buffer);
-                c.working += 1;
+                (c.working, c.sent) = (c.working + 1, Instant::now());
                 post.work(Work::Frame(Job {
                     chain: id, epoch, index: f.buffer, buffer: c.buffers[f.buffer].clone(), ready: f.ready, shown: (place.0.w, place.0.h),
                     last_vsync: c.last_vsync, period,
@@ -644,7 +650,9 @@ impl Engine {
         while c.out.len() > 1 && c.out[1].when > 0 && c.out[1].when + period / 2 < post::now() {
             if let (Some(p), Some(x)) = (&self.post, c.out.pop_front()) { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
         }
-        if c.out.is_empty() && (looking || c.working > 0 || c.pending.is_empty()) { return; }
+        // Getting ready the first time can take a second or two; until then the game is shown as it is.
+        let slow = c.working > 0 && c.sent.elapsed() > Duration::from_millis(80);
+        if c.out.is_empty() && (c.pending.is_empty() || (looking || c.working > 0) && !slow) { return; }
         if c.layer.is_none() {
             c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
             c.epoch = epoch;
@@ -662,6 +670,7 @@ impl Engine {
                 let Some(f) = c.pending.pop_front() else { return };
                 t.buffer(layer, &c.buffers[f.buffer], f.ready);
                 c.held.push(f.buffer);
+                c.passed = c.working > 0;
                 (Pic::Game(f.buffer), c.size)
             }
         };
