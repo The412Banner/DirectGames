@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewCompat
 import com.directgames.MainActivity
 import com.directgames.R
 import com.directgames.core.GameEntry
@@ -102,6 +103,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
 @Composable
 fun SignInSheet(activity: MainActivity, id: StoreId, onClose: () -> Unit, onDone: () -> Unit) {
     if (id == StoreId.STEAM) { SteamSignIn(onClose, onDone); return }
+    if (id == StoreId.XBOX) { XboxSignIn(onClose, onDone); return }
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -149,6 +151,56 @@ private fun StorePage(url: String, agent: String?, reads: Boolean, modifier: Mod
         requestFocus()
     }
 }, modifier, onRelease = { it.stopLoading(); it.destroy() })
+
+/** Xbox: Microsoft's pages, which talk with the engine while they are shown. */
+@Composable
+private fun XboxSignIn(onClose: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var page by remember { mutableStateOf<JSONObject?>(null) }
+    var view by remember { mutableStateOf<WebView?>(null) }
+    var part by remember { mutableFloatStateOf(0f) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var again by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val l = { s: StoreId, what: String, o: JSONObject -> if (s == StoreId.XBOX && what == "page") scope.launch { when { o.has("open") -> page = o; o.has("run") -> view?.evaluateJavascript(o.getString("run"), null); else -> page = null } }; Unit }
+        Engine.listeners += l
+        Engine.watch("xbox-sign-in", object : Engine.Watcher { override fun at(done: Long, total: Long) { part = if (total > 0) done.toFloat() / total else 0f }; override fun says(what: String?) { if (what == null) part = 0f } })
+        onDispose { Engine.listeners -= l; Engine.watch("xbox-sign-in", null); kotlin.concurrent.thread { Engine.halt("xbox-sign-in") } }
+    }
+    LaunchedEffect(again) {
+        problem = null; page = null
+        val r = withContext(Dispatchers.IO) { runCatching { Engine.bring("xbox-1.tar.zst"); Shelf.store(StoreId.XBOX).ask("sign_in", JSONObject(), "xbox-sign-in") } }
+        r.onSuccess { onDone() }.onFailure { if (it !is Stopped) problem = it.message }
+    }
+    Sheet("Xbox", onClose, scroll = false, bottom = if (problem != null) ({ PillButton("Again", main = true) { again++ } }) else null) {
+        val p = page
+        when {
+            problem != null -> Text(problem!!, Modifier.padding(12.dp), color = Color.White)
+            p == null -> if (part > 0f) LinearProgressIndicator({ part }, Modifier.fillMaxWidth().padding(16.dp)) else LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+            else -> key(p.optLong("session")) { TalkingPage(p, Modifier.fillMaxWidth().heightIn(min = 420.dp).fillMaxHeight(0.92f).clip(RoundedCornerShape(16.dp)), { view = it }) { text -> scope.launch(Dispatchers.IO) { runCatching { Shelf.store(StoreId.XBOX).ask("page", JSONObject().put("session", p.optLong("session")).put("text", text)) } } } }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
+@Composable
+private fun TalkingPage(p: JSONObject, modifier: Modifier, onView: (WebView?) -> Unit, onText: (String) -> Unit) = AndroidView({ context ->
+    WebView(context).apply {
+        CookieManager.getInstance().run { if (p.optLong("session") <= 1) removeAllCookies(null); setAcceptThirdPartyCookies(this@apply, true) }
+        settings.apply { javaScriptEnabled = true; domStorageEnabled = true; useWideViewPort = true; loadWithOverviewMode = true; p.optString("agent").takeIf { it.isNotEmpty() }?.let { userAgentString = it } }
+        setBackgroundColor(0xFF121828.toInt())
+        isFocusableInTouchMode = true
+        val hosts = p.getJSONArray("hosts").let { a -> (0 until a.length()).map { a.getString(it) } }
+        val from = hosts.map { "https://$it" }.toSet()
+        WebViewCompat.addWebMessageListener(this, "dg", from) { _, message, _, main, _ -> if (main) message.data?.let(onText) }
+        WebViewCompat.addDocumentStartJavaScript(this, p.getString("script"), from)
+        webViewClient = object : WebViewClient() { override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.isForMainFrame && (r.url.scheme != "https" || r.url.host !in hosts) }
+        val headers = p.optJSONObject("headers")
+        loadUrl(p.getString("open"), headers?.keys()?.asSequence()?.associateWith { headers.optString(it) }.orEmpty())
+        requestFocus()
+        onView(this)
+    }
+}, modifier, onRelease = { onView(null); it.stopLoading(); it.destroy() })
 
 /** Steam: a code for its phone app, or name and password. */
 @Composable

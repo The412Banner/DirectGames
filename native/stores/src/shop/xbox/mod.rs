@@ -75,6 +75,15 @@ impl Xbox {
         if !package.join("ready").is_file() { return Err(says("Xbox needs its download first")); }
         Ok(Backend { slots: self.slots.clone(), package, home: self.home.clone() })
     }
+    /// Gets the backend when it is not here yet.
+    fn load_package(&self, task: &dyn Task) -> Res<()> {
+        let dir = self.package();
+        if dir.join("ready").is_file() { return Ok(()); }
+        super::parts::fetch(PACKAGE.1, &super::parts::Sum::Sha256(PACKAGE.2.into()), "Xbox", &dir, task)?;
+        std::fs::write(dir.join("ready"), "1")?;
+        task.says(None);
+        Ok(())
+    }
     /// The backend, for someone who is signed in.
     fn account_backend(&self) -> Res<Backend> { if self.account().is_none() { return Err(Wrong::SignedOut); } self.backend() }
 
@@ -88,6 +97,7 @@ impl Xbox {
 
     /// Drives the backend through Microsoft's sign-in pages, which the app shows.
     fn log_in(&self, task: &dyn Task) -> Res<()> {
+        self.load_package(task)?;
         let backend = self.backend()?;
         let (send, texts) = channel();
         *self.page.lock().unwrap() = Some(send);

@@ -4,6 +4,7 @@
 use super::{http, inside, says, Res, Task};
 use crate::md5_small::{md5_hex, Md5};
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -34,30 +35,48 @@ fn load(lists: &str, name: &str, title: &str, parts: &Path, dir: &Path, have: &V
     let sum = list["file_checksum"].as_str().unwrap_or_default().to_lowercase();
     if sum.len() != 32 { return Err(says(format!("{title} cannot be loaded right now"))); }
     if have["sum"] == sum.as_str() { return Ok(sum); }
+    fetch(list["url"].as_str().unwrap_or_default(), &Sum::Md5(sum.clone()), title, dir, task)?;
+    Ok(sum)
+}
+
+pub enum Sum { Md5(String), Sha256(String) }
+
+/// Loads a .tar.zst, checks it and puts what is in it at `dir`, in one step.
+pub fn fetch(url: &str, sum: &Sum, title: &str, dir: &Path, task: &dyn Task) -> Res<()> {
+    let parts = dir.parent().ok_or_else(|| says("Wrong folder"))?;
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
     task.says(Some(title));
     let file = parts.join(format!("{name}.part"));
     let next = parts.join(format!("{name}.new"));
     let done = (|| {
         fs::create_dir_all(parts)?;
-        let mut from = http::send(http::client().get(list["url"].as_str().unwrap_or_default()).timeout(Duration::from_secs(1800)))?.map_err(|r| http::refusal(&r))?;
-        let total = from.content_length().unwrap_or(0);
-        let (mut to, mut md5, mut got, mut b) = (fs::File::create(&file)?, Md5::new(), 0u64, vec![0u8; 1 << 16]);
+        // The app may have brought it along.
+        let with = parts.join(format!("{name}.tar.zst"));
+        let (mut from, total): (Box<dyn Read>, u64) = if with.is_file() { (Box::new(fs::File::open(&with)?), with.metadata()?.len()) } else {
+            let r = http::send(http::client().get(url).timeout(Duration::from_secs(1800)))?.map_err(|r| http::refusal(&r))?;
+            let n = r.content_length().unwrap_or(0);
+            (Box::new(r), n)
+        };
+        let (mut to, mut md5, mut got, mut b) = (fs::File::create(&file)?, (Md5::new(), sha2::Sha256::new()), 0u64, vec![0u8; 1 << 16]);
         loop {
             task.check()?;
             let n = from.read(&mut b).map_err(|_| says("The connection broke off"))?;
             if n == 0 { break; }
             std::io::Write::write_all(&mut to, &b[..n])?;
-            md5.update(&b[..n]);
+            md5.0.update(&b[..n]);
+            md5.1.update(&b[..n]);
             got += n as u64;
-            task.at(got, total);
+            task.at(got, got.max(total));
         }
-        if md5_hex(&md5.finalize()).to_lowercase() != sum { return Err(says("The download is damaged. Try again")); }
+        let right = match sum { Sum::Md5(s) => md5_hex(&md5.0.finalize()).eq_ignore_ascii_case(s), Sum::Sha256(s) => md5.1.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>().eq_ignore_ascii_case(s) };
+        let _ = fs::remove_file(&with);
+        if !right { return Err(says("The download is damaged. Try again")); }
         let _ = fs::remove_dir_all(&next);
         let plain = ruzstd::StreamingDecoder::new(std::io::BufReader::new(fs::File::open(&file)?)).map_err(|_| says("The download is damaged. Try again"))?;
         untar(plain, &next)?;
         let _ = fs::remove_dir_all(dir);
         fs::rename(&next, dir)?;
-        Ok(sum.clone())
+        Ok(())
     })();
     let _ = fs::remove_file(&file);
     let _ = fs::remove_dir_all(&next);
