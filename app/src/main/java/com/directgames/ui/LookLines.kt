@@ -35,8 +35,9 @@ fun LosslessPicker(onClose: () -> Unit, onPick: (java.io.File) -> Unit) {
         val r = withContext(Dispatchers.IO) { runCatching { Shelf.store(StoreId.STEAM).ask("file", org.json.JSONObject().put("app", "993090").put("name", "Lossless.dll").put("to", to.path)); to } }
         r.onSuccess { onPick(it) }.onFailure { problem = it.message ?: "No connection" }
     }
-    Sheet("Lossless.dll from Steam", onClose, bottom = problem?.let { { PillButton("Choose a file", main = true) { choose = true } } }) {
-        problem?.let { Text(it, Modifier.padding(12.dp), color = Color.White) } ?: LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+    Sheet("Lossless.dll from Steam", onClose, bottom = if (problem != null) ({ PillButton("Choose a file", main = true) { choose = true } }) else null) {
+        val p = problem
+        if (p != null) Text(p, Modifier.padding(12.dp), color = Color.White) else LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
     }
 }
 
