@@ -3,6 +3,7 @@ package com.directgames.play
 import android.view.KeyEvent
 import com.directgames.core.Components
 import com.directgames.core.Paths
+import com.directgames.core.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -59,7 +60,8 @@ class Layout(val id: String, val name: String, val items: List<Item>, val pictur
         private fun file(id: String) = File(folder, "$id.icp")
 
         fun all(): List<Layout> = listOf(pad, keys) + folder.listFiles().orEmpty().filter { it.extension == "icp" }.mapNotNull { f -> runCatching { read(JSONObject(f.readText()), f.nameWithoutExtension) }.getOrNull() }.sortedBy { it.name.lowercase() }
-        fun of(id: String?): Layout = when (id) { null, PAD -> pad; KEYS -> keys; else -> runCatching { read(JSONObject(file(id).readText()), id) }.getOrDefault(pad) }
+        /** Null: the one for all games. */
+        fun of(id: String?): Layout = when (id ?: Settings.layout) { null, PAD -> pad; KEYS -> keys; else -> (id ?: Settings.layout!!).let { runCatching { read(JSONObject(file(it).readText()), it) }.getOrDefault(pad) } }
         fun remove(l: Layout) { if (l.own) file(l.id).delete() }
 
         private fun free(name: String): String { val have = all().map { it.name }.toSet(); return if (name !in have) name else (2..99).map { "$name $it" }.first { it !in have } }

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.directgames.core.Settings
 import com.directgames.play.*
 import com.directgames.play.Layout
 import kotlinx.coroutines.Dispatchers
@@ -30,16 +31,32 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Choosing a layout, changing it, getting others. */
+/** Everything about playing by touch and with a controller; in a [game] its layout may be its own. [version] redraws what is no state. */
 @Composable
-fun LayoutLines(id: String?, onEdit: () -> Unit, onPick: (String?) -> Unit) {
+fun ControlLines(layout: String?, game: Boolean, version: Int, changed: () -> Unit, redraw: () -> Unit, onEdit: () -> Unit, onPick: (String?) -> Unit) = version.let {
+    Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; changed() }
+    if (Settings.touchButtons != "off") {
+        LayoutLines(layout, game, onEdit) { onPick(it); changed() }
+        Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; redraw(); changed() }
+        Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; redraw(); changed() }
+    }
+    Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), Settings.touchpad) { Settings.touchpad = it; changed() }
+    Pick("Pointer speed", percents(60, 90, 120, 160, 200), Settings.pointerSpeed) { Settings.pointerSpeed = it; changed() }
+    Pick("Vibration", percents(0, 50, 75, 100, off = true), Settings.vibration) { Settings.vibration = it; changed() }
+    Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), Settings.deadZone) { Settings.deadZone = it; changed() }
+    Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; changed() }
+}
+
+/** Choosing a layout, changing it, getting others. [game]: it may also follow the app's. */
+@Composable
+fun LayoutLines(id: String?, game: Boolean, onEdit: () -> Unit, onPick: (String?) -> Unit) {
     val context = LocalContext.current
     var version by remember { mutableIntStateOf(0) }
     val all = remember(version, id) { Layout.all() }
-    val now = all.firstOrNull { it.id == id } ?: all[0]
+    val now = remember(version, id, Settings.layout) { Layout.of(id) }
     var get by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
-    Pick("Button layout", all.map { Option(it.name, it.id) }, now.id) { onPick(it.takeIf { l -> l != Layout.PAD }) }
+    Pick("Button layout", (if (game) listOf(Option<String?>("As in the app", null, Layout.of(null).name)) else emptyList()) + all.map { Option<String?>(it.name, it.id) }, if (game) id else now.id) { onPick(it) }
     Line(if (now.own) "Edit layout" else "Make my own") { onEdit() }
     Line("Get layouts") { get = true }
     if (now.own) {

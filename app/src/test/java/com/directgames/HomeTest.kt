@@ -109,6 +109,8 @@ class HomeTest(private val name: String, private val screen: String) {
         rule.waitForIdle()
         rule.onAllNodesWithText("Saves").onFirst().performClick(); rule.waitForIdle(); shot("saves")
         rule.onAllNodesWithText("Settings").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Controls").performClick(); rule.waitForIdle(); shot("controls")
+        rule.onNodeWithText("Make my own").assertExists()
         rule.onNodeWithText("Components").performClick(); rule.waitForIdle(); shot("components")
         rule.onNodeWithText("Paused").performClick(); rule.waitForIdle(); shot("downloads")
         assertEquals(2, Downloads.items.size)

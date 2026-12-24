@@ -83,6 +83,11 @@ object Settings {
         get() = data.optString("touchButtons").ifEmpty { "auto" }
         set(v) = set("touchButtons", v)
 
+    /** The on-screen buttons of games without a choice of their own (play/Layout.kt); null = a controller's. */
+    var layout: String?
+        get() = data.optString("layout").ifEmpty { null }
+        set(v) = set("layout", v)
+
     var touchSize: Int
         get() = data.optInt("touchSize", 100)
         set(v) = set("touchSize", v)

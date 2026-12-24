@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.directgames.core.Library
+import com.directgames.core.Settings
 import com.directgames.ui.AppTheme
 import com.directgames.ui.EditorPanel
 
@@ -39,11 +40,14 @@ class LayoutEditor(private val view: OnScreen, private val onDone: () -> Unit) {
 
 /** The editor on its own, for a game that is not running. */
 class EditorActivity : ComponentActivity() {
-    companion object { fun open(c: Context, game: String) = c.startActivity(Intent(c, EditorActivity::class.java).putExtra("game", game)) }
+    companion object {
+        /** For [game], or without one for all that have no layout of their own. */
+        fun open(c: Context, game: String?) = c.startActivity(Intent(c, EditorActivity::class.java).putExtra("game", game))
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val game = Library.load().firstOrNull { it.id == intent.getStringExtra("game") } ?: return finish()
+        val game = intent.getStringExtra("game")?.let { id -> Library.load().firstOrNull { it.id == id } ?: return finish() }
         window.setDecorFitsSystemWindows(false)
         val view = OnScreen(this, {}, Touch({ _, _, _, _ -> }, { _, _ -> }), { false }) {}
         val panel = ComposeView(this)
@@ -51,8 +55,8 @@ class EditorActivity : ComponentActivity() {
         // The screen's size has to be known to make a copy of a built-in layout.
         view.post {
             val (w, h) = view.sizeDp
-            var l = Layout.of(game.layout)
-            if (!l.own) { l = Layout.copy(l, w, h); Library.change(game.id) { it.copy(layout = l.id) } }
+            var l = Layout.of(game?.layout)
+            if (!l.own) { l = Layout.copy(l, w, h); if (game != null) Library.change(game.id) { it.copy(layout = l.id) } else Settings.layout = l.id }
             view.layout = l
             val editor = LayoutEditor(view) { finish() }
             panel.setContent { AppTheme { EditorPanel(editor) } }

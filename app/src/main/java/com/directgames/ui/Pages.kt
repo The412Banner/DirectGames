@@ -166,7 +166,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("Screen", "Games", "Components", "Art", "About")
+    val names = listOf("Screen", "Games", "Controls", "Components", "Art", "About")
     val turn by activity.turn
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
@@ -187,8 +187,13 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                         Pick("Sync", listOf(recommended(Sync.ESYNC.title)) + syncs, Settings.sync) { Settings.sync = it; version++ }
                         Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
                     }
-                    2 -> ComponentLines(activity, files)
-                    3 -> {
+                    2 -> {
+                        // The editor may have been at work meanwhile.
+                        val visits by activity.visits
+                        ControlLines(Settings.layout, false, version + visits, { version++ }, {}, { files { com.directgames.play.EditorActivity.open(activity, null) } }) { Settings.layout = it }
+                    }
+                    3 -> ComponentLines(activity, files)
+                    4 -> {
                         Pick("Game art", arts, Settings.art) { Settings.art = it; version++ }
                         Line("Previews", onOff(Settings.previews)) { Settings.previews = !Settings.previews; version++ }
                         if (Settings.previews) {
@@ -273,7 +278,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Saves") { open = "saves" }
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
-                    LayoutLines(game.layout, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
+                    LayoutLines(game.layout, true, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
                     Line("Run installer") { open = "installer" }
                     Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
                     Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }

@@ -150,17 +150,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                         if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
                                     }
                                     4 -> {
-                                        Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; version++ }
-                                        if (Settings.touchButtons != "off") {
-                                            LayoutLines(a.layout, { a.editLayout() }) { a.layout(it) }
-                                            Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; a.redrawButtons(); version++ }
-                                            Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; a.redrawButtons(); version++ }
-                                        }
-                                        Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), Settings.touchpad) { Settings.touchpad = it; version++ }
-                                        Pick("Pointer speed", percents(60, 90, 120, 160, 200), Settings.pointerSpeed) { Settings.pointerSpeed = it; version++ }
-                                        Pick("Vibration", percents(0, 50, 75, 100, off = true), Settings.vibration) { Settings.vibration = it; version++ }
-                                        Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), Settings.deadZone) { Settings.deadZone = it; version++ }
-                                        Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; version++ }
+                                        ControlLines(a.layout, true, version, { version++ }, { a.redrawButtons() }, { a.editLayout() }) { a.layout(it) }
                                     }
                                     else -> SteamLines(game?.origin?.app, a.steam)
                                 }
