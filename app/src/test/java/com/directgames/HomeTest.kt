@@ -51,8 +51,7 @@ class HomeTest(private val name: String, private val screen: String) {
         Paths.init(app)
         Settings.art = "flat"
         Settings.filter = "All"
-        Paths.components.mkdirs()
-        File(Paths.components, "base.json").writeText(app.assets.open("base/base.json").use { it.reader().readText() })
+        Components.pretend = true
         val here = listOf(GameEntry("g1", "DiRT Showdown", "/storage/AAAA-BBBB/Games/dirt/showdown.exe", lastPlayed = 3, origin = Origin(StoreId.STEAM, "201700"), artDate = Long.MAX_VALUE),
             GameEntry("g2", "Streets of Rage Remake", "/storage/emulated/0/sorr/SorR.exe", lastPlayed = 2, artDate = Long.MAX_VALUE), GameEntry("a1", "Some Android game", "", app = "x.y", lastPlayed = 1, artDate = Long.MAX_VALUE))
         for (g in here) Library.put(g)

@@ -12,6 +12,8 @@ import java.util.concurrent.TimeUnit
 /** Starts a game and cleans up after it. */
 class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File) {
     fun isAlive() = process.isAlive
+    /** For another program in the same Windows. */
+    fun toJson() = org.json.JSONObject().put("wine", File(wine.dir, "bin/wine").path).put("env", org.json.JSONObject(env))
 
     /** Whether a program that is not one of Wine's own helpers is running. */
     fun gameRuns(): Boolean = processes(env.getValue("WINEPREFIX")).any { pid ->

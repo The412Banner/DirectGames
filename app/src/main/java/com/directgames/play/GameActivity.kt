@@ -211,6 +211,11 @@ class GameActivity : ComponentActivity() {
             }
             val shown = Screen.stats().frames > 0
             val why = r.reason()
+            if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
+                ui.post { step = "Cloud saves" }
+                runCatching { Shelf.store(StoreId.XBOX).ask("saves", Launch.args(entry).put("wine", r.toJson().get("wine")).put("env", r.toJson().get("env")), "saves") }.onFailure { android.util.Log.w("DirectGames", "saves", it) }
+                ui.post { step = "" }
+            }
             val missing = r.missing()
             r.stop()
             // The log names a file we can bring: get it and try once more.

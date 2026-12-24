@@ -31,8 +31,11 @@ object Components {
     private val installed get() = File(Paths.components, "base.json")
     private fun bundled(context: Context) = context.assets.open("base/base.json").use { it.reader().readText() }
 
+    /** For the page tests, which have no parts. */
+    internal var pretend = false
+
     /** Whether the parts that came with this version of the app are in place. */
-    fun ready(context: Context): Boolean = runCatching { installed.readText() == bundled(context) }.getOrDefault(false)
+    fun ready(context: Context): Boolean = pretend || runCatching { installed.readText() == bundled(context) }.getOrDefault(false)
     fun isUpdate() = installed.isFile || File(Paths.components, "ready").exists()
 
     fun list(): List<Part> = PartType.entries.flatMap { list(it) }

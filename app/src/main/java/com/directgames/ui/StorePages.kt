@@ -390,7 +390,9 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
         }
         else -> {}
     }
-    if (o.store != StoreId.AMAZON) Line("Cloud saves", onOff(on("cloud", true))) { flip("cloud", true) }
+    // Xbox games bring their saves to the cloud themselves.
+    if (o.store == StoreId.XBOX) Line("Cloud saves", onOff(on("saves", false))) { flip("saves", false) }
+    else if (o.store != StoreId.AMAZON) Line("Cloud saves", onOff(on("cloud", true))) { flip("cloud", true) }
     val owned = Shelf.find(game)
     fun load() {
         if (owned == null) { Toast.makeText(activity, "Sign in to ${o.store.title} first", Toast.LENGTH_LONG).show(); return }
