@@ -13,8 +13,8 @@ android {
         minSdk = 30
         // Android lets an app run programs from its own folder only up to this level.
         targetSdk = 28
-        versionCode = 11
-        versionName = "0.7.3"
+        versionCode = 12
+        versionName = "0.7.4"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {

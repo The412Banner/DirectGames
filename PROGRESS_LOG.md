@@ -1,5 +1,9 @@
 # Progress log
 
+## 2026-12-23 7:16 PM EST — v0.7.4 (branch feat/opengl, building): what comes with the app is marked
+- Owner had the built-in Proton and the same one from the catalog side by side and asked what the difference is (none that matters; the added copy is 96 MB larger). Parts now carry "Built in" or "Added", and the download list marks the Proton that is already there.
+- Owner's new rule: DirectGames versions are installed without asking (after the checks, with no game running).
+
 ## 2026-12-23 6:43 PM EST — v0.7.3 (e8a422c1, run 51466573609 green, WipeCheck SAFE, staged sha e114060c, NOT installed): DiRT Showdown quit at its start
 - Owner on v0.7.2: DiRT goes straight back to the library. Reproduced without a display as soon as a controller is there.
 - Cause: a Wine bug, not ours and not new in 0.7. For 32-bit games `wow64_NtUserGetRawInputDeviceList` writes as many entries as the game says it has room for, not as many as there are; DiRT gives bytes there, so its stack is overwritten and it jumps to address 0. It asks only when DirectInput shows a controller, which ours do since v0.4.0. The benchmark's start option skips that part of the game, so the comparison ran.

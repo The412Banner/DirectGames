@@ -286,4 +286,9 @@ class CoreTest {
         assertEquals(0.4f, next.at(5000, true, 0), 0.01f)
         assertEquals(0.7f, next.at(6000, true, 1500), 0.01f)
     }
+
+    @Test fun `one Proton under two names`() {
+        assertTrue(Components.sameWine("DroidDeck-Proton 11-19.1", "11.0-19.1-arm64ec"))
+        for (n in listOf("11.0-14.1-arm64ec", "GE-Proton11-19.1", "11.0-3-arm64ec", "Wine 10")) assertFalse(n, Components.sameWine("DroidDeck-Proton 11-19.1", n))
+    }
 }

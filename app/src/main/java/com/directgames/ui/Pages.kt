@@ -94,7 +94,7 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
             val offers by produceState<List<Offer>?>(null, from) {
                 value = runCatching { withContext(Dispatchers.IO) { from.offers(t) } }.onFailure { android.util.Log.w("DirectGames", "repo", it); problem = true }.getOrNull()
             }
-            val have = remember { Components.list(t).map { it.name }.toSet() }
+            val have = remember { Components.list(t) }
             Sheet(from.title, { repo = null }, scroll = false) {
                 val list = offers
                 when {
@@ -102,7 +102,7 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
                     list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
                     list.isEmpty() -> Text("Nothing for this phone yet", Modifier.padding(12.dp), color = Color.White)
                     else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(list, key = { it.url }) { o -> Line(o.name, if (o.name in have) "Installed" else null) { install(o.name) { Components.download(o) { progress = it } } } }
+                        items(list, key = { it.url }) { o -> Line(o.name, have.firstOrNull { it.name == o.name || t == PartType.WINE && Components.sameWine(it.name, o.name) }?.let { if (it.ours) "Built in" else "Added" }) { install(o.name) { Components.download(o) { progress = it } } } }
                     }
                 }
             }
@@ -129,7 +129,7 @@ fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> U
     Sheet(type.title, onClose, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd() } }) else null) {
         Line(none, chosen = current == null) { onChoose(null) }
         if (type == PartType.DRIVER) Line(Components.PHONE_DRIVER, chosen = current == Components.PHONE_DRIVER) { onChoose(Components.PHONE_DRIVER) }
-        for (p in parts) Line(p.name, chosen = current == p.name) { onChoose(p.name) }
+        for (p in parts) Line(p.name, if (p.ours) "Built in" else "Added", chosen = current == p.name) { onChoose(p.name) }
         if (removable && parts.any { !it.ours }) {
             Heading("Remove")
             for (p in parts.filter { !it.ours }) Line(p.name, warn = true) { remove = p }
