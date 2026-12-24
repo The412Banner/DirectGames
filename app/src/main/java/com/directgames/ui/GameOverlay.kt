@@ -70,7 +70,10 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                     FocusFirst(first, a.lost)
                     DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
                     Row(Modifier.onFocusChanged { a.selected = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("Back", main = true, focus = first) { a.finish() }
+                        // Read, and then out of the way by itself.
+                        var left by remember(problem) { mutableIntStateOf(6) }
+                        LaunchedEffect(problem) { while (left > 0) { kotlinx.coroutines.delay(1000); left-- }; a.finish() }
+                        PillButton("Back ($left)", main = true, focus = first) { a.finish() }
                         a.log?.let { log -> PillButton("Share log") { Logs.share(a, log) } }
                     }
                 }

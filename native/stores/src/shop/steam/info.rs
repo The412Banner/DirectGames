@@ -117,6 +117,9 @@ pub fn depots(app: u32, info: &KVNode) -> Vec<Depot> {
 /// Which of Steam's shared Windows parts the game asks for.
 pub fn redists(info: &KVNode) -> Vec<u32> { children(info, "depots").iter().filter(|d| number(d, "depotfromapp") as u32 == REDIST).filter_map(|d| d.name.parse().ok()).collect() }
 
+/// The parts [`redists`] asked for as Steam keeps them now: number, manifest and size.
+pub fn shared(info: &KVNode, ids: &[u32]) -> Vec<(u32, u64, u64)> { children(info, "depots").iter().filter_map(|d| { let id: u32 = d.name.parse().ok().filter(|i| ids.contains(i))?; let c = content(d)?; Some((id, c.0, c.1)) }).collect() }
+
 /// All languages of the game, English first.
 pub fn languages(info: &KVNode) -> Vec<String> {
     let mut out: Vec<String> = children(info, "common/supported_languages").iter().filter(|l| at(l, "supported").is_none() || yes(l, "supported")).map(|l| l.name.to_lowercase()).collect();

@@ -20,7 +20,7 @@ pub struct Account { pub name: String, pub id: u64, pub token: String }
 
 /// What is known of the game. `folder` is Valve's name for its folder, `depots` "depot:manifest:size,...".
 #[derive(Default)]
-pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)> }
+pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)>, /** Steam's shared Windows parts: their build and depot, manifest, size. */ pub parts: Option<(String, Vec<(u32, u64, u64)>)> }
 
 const STEAM: &str = "C:\\Program Files (x86)\\Steam";
 
@@ -62,6 +62,12 @@ pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Op
             line("LastOwner", &me.id.to_string()), block("InstalledDepots", String::new()), block("UserConfig", words.clone()), block("MountedConfig", words), "}\n".into()].concat()
     };
     write(&steam.join(format!("steamapps/appmanifest_{}.acf", game.app)), &manifest(game.app, &game.title))?;
+    if let Some((build, parts)) = &game.parts {
+        fs::create_dir_all(common.join("Steamworks Shared"))?;
+        let list: String = parts.iter().map(|(d, m, s)| format!("\t\t\"{d}\"\n\t\t{{\n\t\t\t\"manifest\"\t\t\"{m}\"\n\t\t\t\"size\"\t\t\"{s}\"\n\t\t}}\n")).collect();
+        let text = manifest(228980, "Steamworks Common Redistributables").replace(&format!("\t\"installdir\"\t\t\"{folder}\""), "\t\"installdir\"\t\t\"Steamworks Shared\"").replace("\t\"InstalledDepots\"\n\t{\n", &format!("\t\"buildid\"\t\t\"{build}\"\n\t\"InstalledDepots\"\n\t{{\n{list}"));
+        write(&steam.join("steamapps/appmanifest_228980.acf"), &text)?;
+    }
     for (app, title) in game.shared.iter().filter(|s| s.0 != game.app) { write(&steam.join(format!("steamapps/appmanifest_{app}.acf")), &manifest(*app, title))?; }
 
     let program = starter(&start.folder, &start.exe);
@@ -359,7 +365,7 @@ mod tests {
         p("goldberg/steamclient_experimental/ColdClientLoader.ini", "[SteamClient]\nExe=x.exe\nExeRunDir=\nExeCommandLine=\n#Exe\nAppId=1\nOther=1\n");
         let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         for n in ["steamlite", "goldberg"] { p(&format!("{n}.json"), &json!({ "sum": "a", "looked": now }).to_string()); }
-        (s, Game { app: 440, title: "Game: The Game™".into(), language: "english".into(), depots: "441:5:6".into(), achievements: json!([{ "name": "A" }]), ..Default::default() }, d)
+        (s, Game { app: 440, title: "Game: The Game™".into(), language: "english".into(), depots: "441:5:6".into(), achievements: json!([{ "name": "A" }]), parts: Some(("77".into(), vec![(228988, 5, 6)])), ..Default::default() }, d)
     }
     fn tree(d: &Path) -> std::collections::BTreeMap<String, Vec<u8>> { fn go(d: &Path, r: &Path, o: &mut std::collections::BTreeMap<String, Vec<u8>>) { for e in fs::read_dir(d).unwrap().flatten() { if e.path().is_dir() { go(&e.path(), r, o) } else { o.insert(e.path().strip_prefix(r).unwrap().display().to_string(), fs::read(e.path()).unwrap()); } } } let mut o = Default::default(); go(d, d, &mut o); o }
 
@@ -381,6 +387,9 @@ mod tests {
         assert!(crate::vdf::parse_text(m.as_bytes()).is_some());
         assert!(s.env.contains(&("WN_STEAM_USER_ARGS".into(), "-windowed \"two words\"".into())) && s.env.contains(&("BL_AGENT_PORT".into(), "1234".into())));
         assert_eq!(s.instead.as_ref().unwrap()[0], "C:\\Program Files (x86)\\Steam\\steam.exe");
+        let v = crate::vdf::parse_text(&fs::read(steam.join("steamapps/appmanifest_228980.acf")).unwrap()).unwrap();
+        assert_eq!((v.child("installdir").unwrap().as_string(""), v.child("buildid").unwrap().as_string("")), ("Steamworks Shared".into(), "77".into()));
+        assert_eq!(v.child("InstalledDepots").and_then(|d| d.child("228988")).and_then(|d| d.child("manifest")).map(|m| m.as_string("")), Some("5".into()));
         // A second start changes nothing and does not fail.
         lite(&mut s, &me, &g, true, None, &Quiet::default()).unwrap();
         assert_eq!(fs::read_to_string(steam.join("userdata/77/config/localconfig.vdf")).unwrap(), own);

@@ -4,7 +4,7 @@
 use super::super::steam_start::{self as go, Account, Game, Watch};
 use super::super::{door, Res, Start, Task, Wrong};
 use super::social::{Friend, Said};
-use super::{stats, Steam};
+use super::{info, stats, Steam};
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +36,10 @@ impl Steam {
         let app = if f.app > 0 { f.app } else { start.app.parse().unwrap_or(0) };
         let how = start.options.get("start").and_then(Value::as_str).filter(|h| !h.is_empty()).unwrap_or("lite").to_string();
         let lite = how == "lite";
+        // Steam's client starts a game only when it believes these to be installed; Wine has its own.
+        let parts = if lite && !f.redist.is_empty() { self.lib.info(&self.s, info::REDIST, false).ok().map(|i| (info::build(&i), info::shared(&i, &f.redist))) } else { None };
         let game = Game {
+            parts,
             app, title: f.title, folder: f.dir, depots: f.depots, vac: f.vac, language: if lite { f.client_language } else { f.language.clone() }, shared: f.sources.into_iter().map(|s| (s.0, s.1)).collect(), achievements: f.achievements.clone(), dlc: f.dlc,
         };
         let (social, all, language) = (self.social.clone(), f.achievements, f.language);
@@ -96,7 +99,8 @@ fn said(what: &str, v: &Value) -> (String, bool) {
         "started" => ("Signing in to Steam".into(), false),
         "logged_in" => ("Starting with Steam".into(), false),
         "login_failed" => (format!("Steam did not accept the sign-in ({})", v["eresult"].as_i64().unwrap_or(0)), true),
-        "launch_refused" => (format!("Steam refused to start the game ({})", v["error"].as_i64().unwrap_or(0)), true),
+        // It is then started without Steam's help, under the same sign-in.
+        "launch_refused" => ("Starting the game directly".into(), false),
         "insecure_fallback" if v["vac"] == true => ("Started without Steam's protection. Servers with VAC will refuse".into(), false),
         "session_lost" => ("The connection to Steam broke off".into(), false),
         _ => (String::new(), false),

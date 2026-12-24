@@ -105,6 +105,8 @@ pub struct Facts {
     pub dlc: Vec<(u32, String)>,
     /// Goldberg's achievements.json, an empty list when unknown.
     pub achievements: Value,
+    /// Steam's shared Windows parts the game asks for.
+    pub redist: Vec<u32>,
 }
 
 pub fn facts(s: &Session, folder: &Path) -> Facts {
@@ -121,7 +123,7 @@ pub fn facts(s: &Session, folder: &Path) -> Facts {
         depots: each("depots").iter().map(|d| format!("{}:{}:{}", d["id"], t(d, "manifest"), d["size"])).collect::<Vec<_>>().join(","),
         sources: each("sources").iter().map(|x| (x["id"].as_u64().unwrap_or(0) as u32, t(x, "name"), t(x, "build"))).collect(),
         dlc: each("dlc").iter().filter(|x| x["on"] == true).filter_map(|x| Some((t(x, "id").parse().ok()?, t(x, "name")))).collect(),
-        achievements,
+        achievements, redist: each("redist").iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect(),
     }
 }
 
