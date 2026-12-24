@@ -61,7 +61,10 @@ class MenuTest {
         rule.setContent {
             val input = LocalInputModeManager.current
             val first = remember { FocusRequester() }
-            LaunchedEffect(Unit) { input.requestInputMode(InputMode.Keyboard); first.requestFocus() }
+            LaunchedEffect(Unit) {
+                input.requestInputMode(InputMode.Keyboard)
+                repeat(20) { withFrameNanos { }; if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect }
+            }
             AppTheme {
                 CompositionLocalProvider(LocalPicks provides picks) {
                     Column(Modifier.testTag("menu").width(390.dp).heightIn(max = 290.dp).background(Color(0xF2121828)).padding(10.dp)) {
