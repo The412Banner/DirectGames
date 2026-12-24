@@ -4,6 +4,15 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 9:27 AM EST — Translators, DXVK sub-menu, GPU %, clean removal (feat/stores, installed, not on main)
+- Why: user: "fex and box presets", then "split with 2 tabs, fexcore and box64 ... box64ec and cross86 ... depending on which type of wine"; "simple settings for dxvk per game and all ... without bloating the menus"; GPU % "—" on some 8 Elite phones; "when games are removed, they clean up their folders right?".
+- Built: 5581f0fa (translators + presets as in Bannerlator, removal, GPU readers), 76700435 (DirectX 8-11 sheet, D7VK 2.5 / cnc-ddraw 7.1 / dd7to9), next commit = D3D10 only when DirectX 10 made the device (looks at the caller's stack), D7VK shown as D3D7. CI 51602505868 green, INSTALLED 9:18 AM (sha 07b8a73a, WipeCheck SAFE).
+- Presets: core/Presets.kt. FEX default Performance (TSO), Box64 default Extreme, Cross86 its own four. Box64EC = registry Wow64\\amd64 "box64ec.dll" (Bannerlator's way); Box64 for 32-bit = HODLL wowbox64.dll. Box64EC 0.4.5, Cross86 0.1.0, Box64 0.4.4 come with the app (+4.5 MB).
+- Device test without the app (Odin, AIO cube, loaddll log): Box64EC dx11/dx9, Cross86 dx11 + 32-bit dx9, wowbox64 32-bit dx9, D7VK dx7 all draw. dx10 = D3D10, dx11 = D3D11. NOT tested: cnc-ddraw, dd7to9, the new sheets on the phone, GPU % on a phone that blocks it, a real game on the new translators.
+- Removal: Windows folder, caches, art and logs go; saves become a backup and come back when the game is added again (kept.json). Leftovers of older versions are cleaned at the start (own-steam-387860, 80 MB, should go at the next start). "Stop and delete" in the download list removes the half-loaded game.
+- Local packs: /root/scratch/dg/packx.sh NAME FOLDER packs a part anew.
+- Open/next: x86-64 Wine (needs our display, sound and controller parts for x86-64 + Box64 for Android), then only the Box64 tab shows for it.
+
 ## 2026-12-24 8:09 AM EST - feat/stores merged into main (owner: "put this all on main now")
 - main 1b634b22, its content equals the branch 3c5ceaaf (= tested build a598ce44 plus README and logs). Backup: refs/backup/20261224/main-before-stores = 69c8753c. No release, no tag.
 
