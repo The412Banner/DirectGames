@@ -4,16 +4,22 @@ on:
     branches: [main]
     paths: ['wine/winedirect.drv/**', '.github/workflows/winedirect.yml']
   workflow_dispatch:
+    inputs:
+      kind: { description: 'For Wine made of', type: choice, options: [arm64ec, x86_64], default: arm64ec }
 
 concurrency:
-  group: winedirect-${{ github.ref }}
+  group: winedirect-${{ github.ref }}-${{ inputs.kind }}
   cancel-in-progress: true
 
 env:
   # The Wine this build belongs to: Proton 11.0-19.1 (layer v21).
   WINE_REPO: The412Banner/proton-wine
   WINE_COMMIT: da03271eb127ff3c913205f02e71da8b3895cbd0
-  WINE_LAYER: https://github.com/The412Banner/winlator-contents/releases/download/bionic-layers-20261222-v21/DroidDeck-proton-11.0-19.1-arm64ec.wcp
+  WINE_LAYER: https://github.com/The412Banner/winlator-contents/releases/download/bionic-layers-20261222-v21/DroidDeck-proton-11.0-19.1-${{ inputs.kind || 'arm64ec' }}.wcp
+  KIND: ${{ inputs.kind || 'arm64ec' }}
+  # The processor of the Unix side, and of the 64-bit Windows side.
+  CPU: ${{ inputs.kind == 'x86_64' && 'x86_64' || 'aarch64' }}
+  ARCHS: ${{ inputs.kind == 'x86_64' && 'x86_64,i386' || 'arm64ec,aarch64,i386' }}
 
 jobs:
   build:
@@ -32,7 +38,7 @@ jobs:
           path: |
             wine
             ~/mingw
-          key: wine-tree-${{ env.WINE_COMMIT }}-${{ hashFiles('dg/wine/winedirect.drv/Makefile.in', 'dg/.github/workflows/winedirect.yml') }}
+          key: wine-tree-${{ inputs.kind == 'x86_64' && 'x86_64-' || '' }}${{ env.WINE_COMMIT }}-${{ hashFiles('dg/wine/winedirect.drv/Makefile.in', 'dg/.github/workflows/winedirect.yml') }}
       - uses: actions/checkout@v4
         if: steps.tree.outputs.cache-hit != 'true'
         with:
@@ -51,9 +57,9 @@ jobs:
         run: |
           mkdir -p ~/mingw wine/layer
           curl -fsSL https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz | tar xJ -C ~/mingw --strip-components=1 &
-          curl -fsSL "$WINE_LAYER" | zstd -dc | tar x -C wine/layer lib/wine/aarch64-unix/ntdll.so lib/wine/aarch64-unix/win32u.so &
+          curl -fsSL "$WINE_LAYER" | zstd -dc | tar x -C wine/layer lib/wine/$CPU-unix/ntdll.so lib/wine/$CPU-unix/win32u.so &
           wait
-          ls ~/mingw/bin/clang wine/layer/lib/wine/aarch64-unix/*
+          ls ~/mingw/bin/clang wine/layer/lib/wine/$CPU-unix/*
       - name: Our display part into the Wine source
         run: |
           # Only files that differ are touched, so make sees no change where there is none.
@@ -82,10 +88,10 @@ jobs:
           bash build-scripts/build-step0.sh
           export PATH="$HOME/mingw/bin:$PATH"
           N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
-          CC="$N/aarch64-linux-android28-clang" AR=$N/llvm-ar RANLIB=$N/llvm-ranlib STRIP=$N/llvm-strip \
+          CC="$N/$CPU-linux-android28-clang" AR=$N/llvm-ar RANLIB=$N/llvm-ranlib STRIP=$N/llvm-strip \
           CFLAGS="-g0 -O2 -Wno-implicit-function-declaration -Wno-int-conversion" CROSSCFLAGS="-g0 -O2" \
           LDFLAGS="-Wl,-z,max-page-size=16384" \
-          ./configure --host=aarch64-linux-android28 --enable-archs=arm64ec,aarch64,i386 --enable-win64 \
+          ./configure --host=$CPU-linux-android28 --enable-archs=$ARCHS --enable-win64 \
             --with-mingw=clang --with-wine-tools=./wine-tools --disable-tests --disable-win16 \
             --enable-wineandroid_drv=no --enable-winewayland_drv=no --without-x --without-wayland --without-freetype \
             --without-fontconfig --without-gnutls --without-gstreamer --without-ffmpeg --without-alsa --without-pulse \
@@ -100,7 +106,7 @@ jobs:
           export PATH="$HOME/mingw/bin:$PATH"
           D=dlls/winedirect.drv
           grep -oE "^$D/[a-z0-9_]+-windows/winedirect\.drv" Makefile | sort -u > targets
-          echo dlls/wow64win/aarch64-windows/wow64win.dll >> targets; cat targets
+          echo dlls/wow64win/$CPU-windows/wow64win.dll >> targets; cat targets
           make -j$(nproc) $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $(cat targets) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
           grep -E 'winedirect.*warning' -A3 build.log || true
       - name: Link with the finished Wine
@@ -108,20 +114,20 @@ jobs:
         run: |
           # Exactly the files this part will run beside.
           N=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
-          O=$GITHUB_WORKSPACE/out; mkdir -p $O/aarch64-windows $O/i386-windows $O/aarch64-unix
-          U=layer/lib/wine/aarch64-unix; D=dlls/winedirect.drv
-          $N/aarch64-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -s \
-            -o $O/aarch64-unix/winedirect.so $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so -lm
-          $N/llvm-readelf -d $O/aarch64-unix/winedirect.so | grep NEEDED
-          for f in $(cat targets); do case $f in *i386*) cp $f $O/i386-windows/;; *) cp $f $O/aarch64-windows/;; esac; done
+          O=$GITHUB_WORKSPACE/out; mkdir -p $O/$CPU-windows $O/i386-windows $O/$CPU-unix
+          U=layer/lib/wine/$CPU-unix; D=dlls/winedirect.drv
+          $N/$CPU-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -s \
+            -o $O/$CPU-unix/winedirect.so $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so -lm
+          $N/llvm-readelf -d $O/$CPU-unix/winedirect.so | grep NEEDED
+          for f in $(cat targets); do case $f in *i386*) cp $f $O/i386-windows/;; *) cp $f $O/$CPU-windows/;; esac; done
           file $O/*/*; ls -l $O/*
           sha256sum $U/win32u.so
           tar cJf $GITHUB_WORKSPACE/wine-headers.txz include
       - uses: actions/upload-artifact@v4
-        with: { name: winedirect-11.0-19.1, path: out }
+        with: { name: "winedirect-11.0-19.1${{ inputs.kind == 'x86_64' && '-x86_64' || '' }}", path: out }
       - uses: actions/upload-artifact@v4
         if: steps.tree.outputs.cache-hit != 'true'
-        with: { name: wine-headers, path: wine-headers.txz, retention-days: 14 }
+        with: { name: "wine-headers-${{ env.KIND }}", path: wine-headers.txz, retention-days: 14 }
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: build-log, path: wine/build.log, retention-days: 5 }
