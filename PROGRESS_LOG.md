@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 8:11 PM EST — v0.8.0 (ba6afc71, run 51479990979): upscaling, screen effects, LSFG and WFG
+## 2026-12-23 8:11 PM EST — v0.8.0 (74cfbe79, run 51480736872 green, sha 75f67380, INSTALLED 8:22 PM EST): upscaling, screen effects, LSFG and WFG
 - Owner's order: screen effects, upscaling, LSFG (asks for Lossless.dll until there is a Steam store) and WFG; then: use Turnip for it as Bannerlator can, match the refresh rate, offer only frame limits that fit the display, suggest a step.
 - `native/dgscreen/src/post.rs`: one more thread with its own Vulkan device in the app. It reads the game's buffers without a copy into the processor, makes pictures in between, enlarges, adds effects, and gives finished buffers with their time to the display. With everything off it does not exist and frames go out untouched as before.
 - `native/bannerlator`: the parts taken over from Bannerlator (GPL-3.0, so this repo now has that licence too). LSFG's shaders come from the user's own Lossless.dll on the phone (`native/extra`).
