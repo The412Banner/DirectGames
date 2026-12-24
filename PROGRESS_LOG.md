@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 3:55 PM EST — Slow frames fix proven on the Odin, 103 MB app tried (feat/stores)
+- b1f51c98 (CI 51663801449 green: build + 4 test jobs) installed 3:53 PM EST, 49a1070c, 103.0 MB.
+- DiRT Showdown at its title screen, no limit, vsync off, GPU 99 % busy, 120 Hz. Old build: game 182.5 a second, display **60.2**, most pictures stood for 2 refreshes. New: game 181-184, display **120.4**, 1204 of 1204 for one. So the fault was there on every phone as soon as the graphics chip is the limit and vsync is off, not only on Mali.
+- The app without its unused code: games page, art, stores (all five signed in), settings, a game's options, HUD with GPU load and heat, start, pause, quit: fine, no crash. Not tried in it: a controller in a game, adding Lossless.dll, a download, a store's sign-in page, Steam start by SteamLite.
+- Open: the Mali phone's own result, merge to main (user's word), GPU texture unpacking for Mali (offered).
+
 ## 2026-12-24 3:43 PM EST — A Mali sheet, only on Mali phones (feat/stores)
 - User: "I like the Mali menu though. adreno guys shouldn't see Mali stuff". `core/Mali.kt`, a line "Mali" under System of a game and under Components in the settings; on other chips neither the line nor the Box64 preset "Performance (Mali)" is shown, and stored choices do nothing.
 - For any driver, done by dgvk/DXVK: unpack textures in the app (DG_TEXTURES), graphics memory (DG_MEMORY, 512 MB-6 GB), graphics card games see (custom ids for DXVK), hidden driver features (DG_HIDE). Only shown with a PanVK driver: black triangles fix, geometry memory, tile memory, job size (variables of FristOneRR's v1 read-me, as in Bannerlator; his newest driver has dropped them).
