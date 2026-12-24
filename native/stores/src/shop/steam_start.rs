@@ -20,7 +20,7 @@ pub struct Account { pub name: String, pub id: u64, pub token: String }
 
 /// What is known of the game. `folder` is Valve's name for its folder, `depots` "depot:manifest:size,...".
 #[derive(Default)]
-pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value }
+pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)> }
 
 const STEAM: &str = "C:\\Program Files (x86)\\Steam";
 
@@ -249,6 +249,8 @@ fn patch(start: &Start, me: Option<&Account>, game: &Game, kind: &str, from: &Pa
         // The real account's number, so that saves named after it are found again.
         let user = me.map(|m| format!("account_name={}\naccount_steamid={}\n", plain(&m.name), m.id)).unwrap_or_default();
         p.put(&s.join("configs.user.ini"), format!("[user::general]\n{user}language={}\n", if game.language.is_empty() { "english" } else { &game.language }).as_bytes())?;
+        // Extras that were not bought stay locked.
+        p.put(&s.join("configs.app.ini"), format!("[app::dlcs]\nunlock_all=0\n{}", game.dlc.iter().map(|(n, t)| format!("{n}={}\n", quoted(t))).collect::<String>()).as_bytes())?;
         if game.achievements.as_array().is_some_and(|a| !a.is_empty()) { p.put(&s.join("achievements.json"), game.achievements.to_string().as_bytes())?; }
         Ok(())
     };
@@ -281,7 +283,7 @@ fn patch(start: &Start, me: Option<&Account>, game: &Game, kind: &str, from: &Pa
 fn events(start: &Start) -> PathBuf { start.drive_c().join("wn-achievement-events") }
 
 /// Goldberg's own list of what has been earned.
-fn earned(start: &Start, app: u32) -> BTreeSet<String> {
+pub fn earned(start: &Start, app: u32) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for u in fs::read_dir(start.drive_c().join("users")).into_iter().flatten().flatten() {
         let Some(v) = fs::read(u.path().join(format!("AppData/Roaming/GSE Saves/{app}/achievements.json"))).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { continue };

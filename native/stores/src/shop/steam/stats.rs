@@ -51,7 +51,7 @@ impl Stats {
     }
 }
 
-fn picture(app: u32, file: &str) -> Value { if file.is_empty() { Value::Null } else { json!(format!("https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/{app}/{file}")) } }
+pub fn picture(app: u32, file: &str) -> Value { if file.is_empty() { Value::Null } else { json!(format!("https://cdn.fastly.steamstatic.com/steamcommunity/public/images/apps/{app}/{file}")) } }
 
 pub fn achievements(s: &Session, app: u32, lang: &str) -> Res<Value> {
     let st = Stats::load(s, app)?;

@@ -11,7 +11,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** What a store changes about the start of one of its games. */
-class Start(val exe: File, val arguments: List<String>, val env: Map<String, String>, /** Another program in its place, as Windows names it, with its arguments. */ val instead: List<String>?, val overrides: List<String>, /** Where it starts. */ val dir: File, /** What has to run once before. */ val setup: List<List<String>>)
+class Start(val exe: File, val arguments: List<String>, val env: Map<String, String>, /** Another program in its place, as Windows names it, with its arguments. */ val instead: List<String>?, val overrides: List<String>, /** Where it starts. */ val dir: File, /** What has to run once before. */ val setup: List<List<String>>, /** Something the user should know. */ val note: String? = null)
 
 object Launch {
     /** The game as the engine wants to know it. */
@@ -41,7 +41,7 @@ object Launch {
         val exe = File(r.getString("exe"))
         val dir = (programs(o).firstOrNull { it.name == o.options["program"] }?.folder ?: o.options["folder"])?.let { File(place(game), it.replace('\\', '/')) }?.takeIf { it.isDirectory && exe.startsWith(place(game)) } ?: exe.parentFile!!
         val setup = runCatching { JSONArray(o.options["setup"] ?: "[]").objects().map { s -> (listOf(File(place(game), s.getString("program")).path) + strings(s.optJSONArray("arguments"))).map { it.replace("{folder}", com.directgames.core.WindowsFolder.path(place(game))) } } }.getOrDefault(emptyList())
-        return Start(exe, strings(r.optJSONArray("arguments")), env, if (r.isNull("instead")) null else strings(r.optJSONArray("instead")), strings(r.optJSONArray("overrides")), dir, setup)
+        return Start(exe, strings(r.optJSONArray("arguments")), env, if (r.isNull("instead")) null else strings(r.optJSONArray("instead")), strings(r.optJSONArray("overrides")), dir, setup, r.optJSONObject("options")?.optString("note")?.takeIf { it.isNotEmpty() && it != "null" })
     }
 
     fun online(c: Context) = c.getSystemService(ConnectivityManager::class.java).run { getNetworkCapabilities(activeNetwork)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }

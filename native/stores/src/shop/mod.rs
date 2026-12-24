@@ -147,7 +147,7 @@ pub trait Shop: Send + Sync {
     /// New installation, going on after a stop, update and repair in one.
     fn install(&self, game: &Owned, wish: &Wish, task: &dyn Task) -> Res<Installed>;
     fn newest(&self, game: &Owned) -> Res<Option<String>>;
-    fn prepare(&self, _start: &mut Start) -> Res<()> { Ok(()) }
+    fn prepare(&self, _start: &mut Start, _task: &dyn Task) -> Res<()> { Ok(()) }
     fn cloud(&self) -> Option<&dyn Cloud> { None }
     /// What only this store has (friends, achievements, guides ...).
     fn more(&self, _what: &str, _args: &Value, _task: &dyn Task) -> Res<Value> { Err(says("This store does not have that")) }
@@ -222,7 +222,7 @@ pub fn call(shop: &dyn Shop, what: &str, args: &Value, task: &dyn Task) -> Res<V
             json!({ "version": i.version, "exe": i.exe, "arguments": i.arguments, "options": i.options })
         }
         "newest" => json!(shop.newest(&game())?),
-        "prepare" => { let mut s = Start::read(args); shop.prepare(&mut s)?; s.write() }
+        "prepare" => { let mut s = Start::read(args); shop.prepare(&mut s, task)?; s.write() }
         "cloud" => json!(shop.cloud().is_some()),
         "cloud_look" | "cloud_down" | "cloud_up" => sync::call(shop.cloud().ok_or_else(|| says("This store keeps no saves"))?, what, args, task)?,
         _ => shop.more(what, args, task)?,

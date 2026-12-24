@@ -329,7 +329,7 @@ impl Shop for Amazon {
     }
 
     /// The names under which the game asks for its licence, and the libraries for that.
-    fn prepare(&self, start: &mut Start) -> Res<()> {
+    fn prepare(&self, start: &mut Start, _: &dyn Task) -> Res<()> {
         let options = Value::Object(start.options.clone());
         let mut set = |k: &str, v: String| start.env.push((k.into(), v));
         set("FUEL_DIR", format!("C:\\ProgramData\\{SERVICES}\\Legacy"));

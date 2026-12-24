@@ -8,19 +8,20 @@ pub mod install;
 mod library;
 mod login;
 mod session;
+mod start;
 pub mod social;
 mod stats;
 #[cfg(test)]
 mod tests;
 
-use super::{says, text, Cloud, Installed, Offer, Owned, Res, Shop, SignIn, Task, Vault, Wish};
+use super::{says, text, Cloud, Installed, Offer, Owned, Res, Shop, SignIn, Start, Task, Vault, Wish};
 use crate::emsg::EMsg;
 use crate::pb::cmsg_client_get_app_ownership_ticket as own;
 use crate::pb::cmsg_client_request_encrypted_app_ticket as sealed;
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub struct Steam { s: Arc<session::Session>, lib: Arc<library::Library>, sky: cloud::Sky, code: login::Code, social: Arc<social::Social> }
+pub struct Steam { s: Arc<session::Session>, lib: Arc<library::Library>, sky: cloud::Sky, code: login::Code, social: Arc<social::Social>, running: std::sync::Mutex<Option<start::Running>> }
 
 impl Steam {
     pub fn new(vault: Arc<dyn Vault>) -> Self { Steam::on(session::Session::new(vault)) }
@@ -28,7 +29,7 @@ impl Steam {
         let lib = Arc::new(library::Library::default());
         let social = Arc::new(social::Social::default());
         social.listen(&s);
-        Steam { sky: cloud::Sky { session: s.clone(), library: lib.clone(), seen: Default::default() }, s, lib, code: Default::default(), social }
+        Steam { sky: cloud::Sky { session: s.clone(), library: lib.clone(), seen: Default::default() }, s, lib, code: Default::default(), social, running: Default::default() }
     }
 
     // ---- for the start of a game
@@ -65,6 +66,7 @@ impl Shop for Steam {
     fn offer(&self, game: &Owned, language: Option<&str>) -> Res<Offer> { install::offer(&self.s, &self.lib, install::app(game)?, language) }
     fn install(&self, game: &Owned, wish: &Wish, task: &dyn Task) -> Res<Installed> { install::install(&self.s, &self.lib, install::app(game)?, wish, task) }
     fn newest(&self, game: &Owned) -> Res<Option<String>> { Ok(Some(info::build(self.lib.info(&self.s, install::app(game)?, true)?.as_ref())).filter(|b| !b.is_empty())) }
+    fn prepare(&self, start: &mut Start, task: &dyn Task) -> Res<()> { self.begin(start, task) }
     fn cloud(&self) -> Option<&dyn Cloud> { Some(&self.sky) }
 
     fn more(&self, what: &str, args: &Value, task: &dyn Task) -> Res<Value> {
@@ -80,7 +82,7 @@ impl Shop for Steam {
             "friends" => self.social.friends(s, &self.lib),
             "chat" => self.social.chat(s, social::friend(&args["id"])?),
             "say" => self.social.say(s, social::friend(&args["id"])?, &text(args, "text")),
-            "social" => self.social.switch(s, args["on"].as_bool().unwrap_or(false)),
+            "social" => { let on = args["on"].as_bool().unwrap_or(false); if s.is_aside() { s.keep(json!({ "social": on })); self.tell_running(on); return Ok(Value::Null); } self.social.switch(s, on) }
             "file" => { let to = text(args, "to"); if to.is_empty() { return Err(says("The folder cannot be written")); } install::file(s, &self.lib, app(args)?, &text(args, "name"), to.as_ref(), task).map(|_| Value::Null) }
             "guides" => guides::list(app(args)?),
             "guide" => guides::one(&text(args, "id")),
@@ -91,6 +93,7 @@ impl Shop for Steam {
                 if s.online() { s.renew(); }
                 Ok(json!({ "name": s.text("name"), "id": s.text("id"), "token": s.text("token") }))
             }
+            "ended" => { self.end(true); Ok(Value::Null) }
             "pause" => { self.pause(); Ok(Value::Null) }
             "resume" => self.resume().map(|_| Value::Null),
             _ => Err(says("Steam does not have that")),

@@ -182,14 +182,14 @@ fn a_start_gets_the_licence_names_and_libraries() {
     }
     let (p, parts) = (folder("amazon-prefix"), folder("amazon-parts"));
     let mut s = Start { prefix: p.clone(), parts: parts.clone(), options: json!({ "entitlement": "ea", "sku": "sku1" }).as_object().unwrap().clone(), ..Default::default() };
-    a.prepare(&mut s).unwrap();
+    a.prepare(&mut s, &Quiet::default()).unwrap();
     assert!(s.env.contains(&("AMAZON_GAMES_FUEL_ENTITLEMENT_ID".into(), "ea".into())) && s.env.contains(&("FUEL_DIR".into(), "C:\\ProgramData\\Amazon Games Services\\Legacy".into())));
     let at = p.join("drive_c/ProgramData/Amazon Games Services");
     assert_eq!((std::fs::read(at.join("Legacy/FuelSDK_x64.dll")).unwrap(), std::fs::read(at.join("AmazonGamesSDK/AmazonGamesSDK_1.dll")).unwrap()), (b"fuel".to_vec(), b"sdk".to_vec()));
     // Without the net or an account the game starts all the same.
     a.sign_out();
     let mut s = Start { prefix: p, parts: folder("amazon-none"), ..Default::default() };
-    a.prepare(&mut s).unwrap();
+    a.prepare(&mut s, &Quiet::default()).unwrap();
 }
 
 #[test]

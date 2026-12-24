@@ -166,7 +166,7 @@ class GameActivity : ComponentActivity() {
             override fun at(done: Long, total: Long) { ui.post { fetching = true; progress = if (total > 0) done.toFloat() / total else 0f } }
             override fun says(what: String?) { ui.post { step = what ?: "" } }
         })
-        try { return Launch.prepare(entry) } finally {
+        try { return Launch.prepare(entry).also { s -> s.note?.let { n -> ui.post { notes += Note(n, "", null) } } } } finally {
             Engine.watch("start", null)
             ui.post { step = ""; fetching = false; startedAt = System.currentTimeMillis() }
         }
@@ -176,11 +176,13 @@ class GameActivity : ComponentActivity() {
     /** What Steam has to say while the game runs. */
     val notes = androidx.compose.runtime.mutableStateListOf<Note>()
     val steam = SteamPlace()
+    /** Why Steam would not have it. */
+    @Volatile private var refused: String? = null
     private val news = { s: StoreId, what: String, o: org.json.JSONObject ->
         if (s == StoreId.STEAM) ui.post { when (what) {
             "achievement" -> notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"))
             "message" -> if (!menu) notes += Note(o.optString("name"), o.optString("text"), null)
-            "start" -> if (loading) step = o.optString("text")
+            "start" -> { if (o.optBoolean("wrong")) refused = o.optString("text"); if (loading) step = o.optString("text") }
         } }
         Unit
     }
@@ -210,7 +212,7 @@ class GameActivity : ComponentActivity() {
                 if (engine == null && s.games > 0) engine = if (s.openGl) "OpenGL" else r.engine()
             }
             val shown = Screen.stats().frames > 0
-            val why = r.reason()
+            val why = refused ?: r.reason()
             if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
                 ui.post { step = "Cloud saves" }
                 runCatching { Shelf.store(StoreId.XBOX).ask("saves", Launch.args(entry).put("wine", r.toJson().get("wine")).put("env", r.toJson().get("env")), "saves") }.onFailure { android.util.Log.w("DirectGames", "saves", it) }

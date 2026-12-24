@@ -212,13 +212,14 @@ private fun SteamSignIn(onClose: () -> Unit, onDone: () -> Unit) {
     var password by remember { mutableStateOf("") }
     var guard by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
+    var typed by remember { mutableStateOf(false) }
     var picture by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     var again by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
-        val l = { s: StoreId, what: String, data: JSONObject -> if (s == StoreId.STEAM) when (what) { "guard" -> guard = data.optString("kind"); "qr" -> picture = data.optString("url") } }
+        val l = { s: StoreId, what: String, data: JSONObject -> if (s == StoreId.STEAM) when (what) { "guard" -> { guard = data.optString("kind"); typed = data.optBoolean("typed"); if (data.optBoolean("again")) problem = "That code was wrong" }; "qr" -> picture = data.optString("url") } }
         Engine.listeners += l
         onDispose { Engine.listeners -= l; Engine.halt("steam-code"); Engine.halt("steam-name") }
     }
@@ -238,10 +239,10 @@ private fun SteamSignIn(onClose: () -> Unit, onDone: () -> Unit) {
             r.onSuccess { onDone() }.onFailure { if (it !is Stopped) problem = it.message }
         }
     }
-    fun answer() { val c = code.trim(); code = ""; guard = "sent"; scope.launch(Dispatchers.IO) { runCatching { steam.ask("guard", JSONObject().put("code", c)) } } }
+    fun answer() { val c = code.trim(); code = ""; guard = "sent"; typed = false; problem = null; scope.launch(Dispatchers.IO) { runCatching { steam.ask("guard", JSONObject().put("code", c)) } } }
 
     Sheet("Steam", onClose, tabs = listOf("Code", "Password"), tab = tab, onTab = { tab = it }, bottom = when {
-        tab == 1 && guard in listOf("app", "mail") -> ({ PillButton("Go on", main = true) { answer() } })
+        tab == 1 && (guard == "mail" || guard == "phone" || typed && guard == "app") -> ({ PillButton("Go on", main = true) { answer() } })
         tab == 1 && !busy -> ({ PillButton("Sign in", main = true) { send() } })
         problem != null -> ({ PillButton("Again", main = true) { again++ } })
         else -> null
@@ -255,9 +256,10 @@ private fun SteamSignIn(onClose: () -> Unit, onDone: () -> Unit) {
             Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { rows?.let { Code(it) } ?: CircularProgressIndicator(Modifier.padding(70.dp)) }
             Text("Scan this with the Steam app", Modifier.fillMaxWidth(), color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         } else when (guard) {
-            "app" -> field(code, "Code from the Steam app", false, true, { code = it.uppercase() }) { answer() }
+            "phone" -> field(code, "Code from the Steam app", false, true, { code = it.uppercase() }) { answer() }
             "mail" -> field(code, "Code from Steam's e-mail", false, true, { code = it.uppercase() }) { answer() }
-            "phone" -> Text("Confirm in the Steam app", Modifier.padding(12.dp), color = Color.White)
+            "app" -> { Text("Confirm in the Steam app", Modifier.padding(12.dp), color = Color.White); if (typed) field(code, "Or its code", false, true, { code = it.uppercase() }) { answer() } }
+            "sent" -> {}
             else -> { field(name, "Account name", false, false, { name = it }) {}; field(password, "Password", true, true, { password = it }) { send() } }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(12.dp))
@@ -294,6 +296,7 @@ fun InstallSheet(game: Owned, onClose: () -> Unit) {
         value = withContext(Dispatchers.IO) { runCatching { Shelf.store(game.store).offer(game, language) }.onFailure { problem = it.message ?: "No connection" }.getOrNull() } ?: value
     }
     val o = offer
+    LaunchedEffect(o) { if (language == null && o != null) o.own()?.takeIf { l -> o.languages.none { it.on && it.id == l } }?.let { language = it } }
     val chosen = extras ?: o?.extras?.filter { it.on }?.map { it.id }?.toSet().orEmpty()
     val bytes = (o?.bytes ?: 0) + (o?.extras?.filter { it.id in chosen }?.sumOf { it.bytes } ?: 0)
     val free = remember(place) { Downloads.free(place.dir) }

@@ -171,7 +171,7 @@ impl Shop for Epic {
     fn offer(&self, game: &Owned, language: Option<&str>) -> Res<Offer> { self.would_be(game, language) }
     fn install(&self, game: &Owned, wish: &Wish, task: &dyn Task) -> Res<Installed> { self.bring(game, wish, task) }
     fn newest(&self, game: &Owned) -> Res<Option<String>> { Ok(self.element(&library::item(game))?.and_then(|e| files::version(&e))) }
-    fn prepare(&self, start: &mut Start) -> Res<()> { self.ready(start) }
+    fn prepare(&self, start: &mut Start, _: &dyn Task) -> Res<()> { self.ready(start) }
     fn cloud(&self) -> Option<&dyn Cloud> { Some(self) }
 
     fn more(&self, what: &str, args: &Value, _: &dyn Task) -> Res<Value> {

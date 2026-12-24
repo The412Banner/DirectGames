@@ -262,7 +262,7 @@ impl Shop for Xbox {
 
     fn newest(&self, game: &Owned) -> Res<Option<String>> { Ok(Some(self.newest_package(game)?.build)) }
 
-    fn prepare(&self, start: &mut Start) -> Res<()> {
+    fn prepare(&self, start: &mut Start, _: &dyn Task) -> Res<()> {
         self.parts_at(&start.parts);
         let mut game = self.game.lock().unwrap();
         // One game at a time; the last one may not have been closed properly.

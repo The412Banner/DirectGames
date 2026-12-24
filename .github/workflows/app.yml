@@ -24,7 +24,7 @@ jobs:
       # The finished native libraries are kept under a hash of their source: unchanged source, no build.
       - name: Finished native parts
         id: libs
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: app/src/main/jniLibs/arm64-v8a
           key: native-libs-${{ hashFiles('native/**') }}
@@ -45,13 +45,19 @@ jobs:
       - name: Finished half precision part
         id: half
         if: steps.libs.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: half
           key: half-${{ hashFiles('native/bannerlator/tools/lsfg4-fp16/**', 'native/bannerlator/winlator/lsfg/fp16/**') }}
       - name: Build the half precision part
         if: steps.libs.outputs.cache-hit != 'true' && steps.half.outputs.cache-hit != 'true'
         run: ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME WORK="$RUNNER_TEMP/half" bash native/bannerlator/tools/lsfg4-fp16/build.sh android half/liblsfg4fp16.so
+      # Kept at once, so that a later step that fails does not throw it away.
+      - uses: actions/cache/save@v4
+        if: steps.libs.outputs.cache-hit != 'true' && steps.half.outputs.cache-hit != 'true'
+        with:
+          path: half
+          key: ${{ steps.half.outputs.cache-primary-key }}
       - name: Build native parts
         if: steps.libs.outputs.cache-hit != 'true'
         working-directory: native
@@ -71,6 +77,13 @@ jobs:
           $N/llvm-strip -o ../app/src/main/jniLibs/arm64-v8a/liblsfg4fp16.so ../half/liblsfg4fp16.so
           cp "$RUNNER_TEMP/extra/libdgextra.so" ../app/src/main/jniLibs/arm64-v8a/
           $N/llvm-readelf -d ../app/src/main/jniLibs/arm64-v8a/*.so | grep NEEDED
+          # Would only be in the way of the two hashes.
+          cd .. && git status --short native | head
+      - uses: actions/cache/save@v4
+        if: steps.libs.outputs.cache-hit != 'true'
+        with:
+          path: app/src/main/jniLibs/arm64-v8a
+          key: ${{ steps.libs.outputs.cache-primary-key }}
 
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }

@@ -279,7 +279,7 @@ fn a_whole_start_and_end() {
     symlink(to.join("data"), old.join("v/data")).unwrap();
     std::fs::write(old.join("launch.json"), json!({ "folder": to, "view": old.join("v"), "first": [] }).to_string()).unwrap();
 
-    s.x.prepare(&mut st).unwrap();
+    s.x.prepare(&mut st, &Quiet::default()).unwrap();
     assert_eq!(std::fs::read_to_string(to.join("late.sav")).unwrap(), "late");
     assert_eq!(std::fs::read_to_string(to.join("data/world")).unwrap(), "w");
     assert!(!old.exists());
@@ -322,7 +322,7 @@ fn an_older_wine_keeps_its_winhttp() {
     let ours = s.dir.join("parts").join(PACKAGE.0).join("windows/wintypes.dll");
     std::fs::write(&ours, CLASS_TEXT.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>()).unwrap();
     symlink(ours, s32.join("wintypes.dll")).unwrap();
-    s.x.prepare(&mut st).unwrap();
+    s.x.prepare(&mut st, &Quiet::default()).unwrap();
     assert_eq!(st.overrides, ["xgameruntime=n", "windows.web=n", "twinapi.appcore=n", "wintypes=n"]);
     assert!(st.registry.iter().any(|r| r.1.ends_with("PropertySet")));
     assert_eq!(std::fs::read_to_string(s32.join("winhttp.dll")).unwrap(), "wine");
@@ -341,11 +341,11 @@ fn a_start_that_fails_says_why_and_leaves_nothing() {
     let (st, to, prefix) = installed(&s);
     std::fs::create_dir_all(s.dir.join("xbox")).unwrap();
     std::fs::write(s.dir.join("xbox/refuse"), "").unwrap();
-    assert_eq!(s.x.prepare(&mut st.clone()), Err(says("Microsoft gave no licence. Is the game still yours or in your Game Pass?")));
+    assert_eq!(s.x.prepare(&mut st.clone(), &Quiet::default()), Err(says("Microsoft gave no licence. Is the game still yours or in your Game Pass?")));
     std::fs::write(s.dir.join("xbox/out"), "").unwrap();
-    assert_eq!(s.x.prepare(&mut st.clone()), Err(Wrong::SignedOut));
+    assert_eq!(s.x.prepare(&mut st.clone(), &Quiet::default()), Err(Wrong::SignedOut));
     std::fs::write(to.join(HALF), "").unwrap();
-    assert_eq!(s.x.prepare(&mut st.clone()), Err(says("The game is not complete. Repair it first")));
+    assert_eq!(s.x.prepare(&mut st.clone(), &Quiet::default()), Err(says("The game is not complete. Repair it first")));
     assert!(!std::fs::read_dir(s.dir.join("xbox")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("launch-")));
     assert_eq!(std::fs::read_to_string(prefix.join("drive_c/windows/system32/winhttp.dll")).unwrap(), "wine");
 }
@@ -356,7 +356,7 @@ fn the_last_saves_are_sent() {
     signed_in(&s);
     let (mut st, to, prefix) = installed(&s);
     st.options.insert("saves".into(), json!("on"));
-    s.x.prepare(&mut st).unwrap();
+    s.x.prepare(&mut st, &Quiet::default()).unwrap();
     let save = prefix.join("drive_c/users/me/AppData/Local/XodusGameSave/42/scid-1/slot");
     std::fs::create_dir_all(&save).unwrap();
     std::fs::write(save.join("index"), "version 1\ndirty 1\n").unwrap();
