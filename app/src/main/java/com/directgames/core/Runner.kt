@@ -22,13 +22,6 @@ class Runner private constructor(private val process: Process, private val env: 
         name.endsWith(".exe") && name !in helpers
     }
 
-    /** Which DirectX the game draws with, for the HUD: DXVK and VKD3D name it in the log. */
-    fun engine(): String? {
-        val text = runCatching { log.readText() }.getOrNull() ?: return null
-        return listOf("vkd3d-proton" to "D3D12", "D3D11InternalCreateDevice" to "D3D11", "D3D10" to "D3D10", "D3D8" to "D3D8", "D3D9" to "D3D9")
-            .map { (mark, name) -> text.lastIndexOf(mark) to name }.filter { it.first >= 0 }.maxByOrNull { it.first }?.second ?: "Vulkan"
-    }
-
     /** The part that brings the file this start failed on. */
     fun missing(): WindowsPart? = Regex("import_dll Library (\\S+) \\(which is needed by").findAll(runCatching { log.readText() }.getOrDefault("")).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
 
@@ -134,6 +127,7 @@ class Runner private constructor(private val process: Process, private val env: 
             Paths.run.mkdirs()
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
+            val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
             if (program != null) WindowsFolder.loosen(game)
             // The store of the game has its say as soon as the game's Windows is there.
             val store = ready?.invoke()
@@ -164,6 +158,9 @@ class Runner private constructor(private val process: Process, private val env: 
             env["DXVK_ASYNC"] = "1"
             env["DXVK_GPLASYNCCACHE"] = "1"
 
+            // Our Vulkan part offers it, and DXVK then tells games.
+            if (Hdr.on(context)) { env["DG_HDR"] = "1"; env["DXVK_HDR"] = "1" }
+
             store?.let { s ->
                 env += s.env
                 if (s.overrides.isNotEmpty()) env["WINEDLLOVERRIDES"] = s.overrides.joinToString(";") + ";" + env["WINEDLLOVERRIDES"]
@@ -193,9 +190,9 @@ class Runner private constructor(private val process: Process, private val env: 
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
             val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what
             if (desktop) {
-                val top = WindowsFolder.gameDrive(prefix, game)
-                val seen = top?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "D:\\" + it.replace('/', '\\') }
-                WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen)
+                val own = drives.firstOrNull { it.letter == 'g' }?.folder
+                val seen = own?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "G:\\" + it.replace('/', '\\') }
+                WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen, drives.map { it.name to "${it.letter.uppercase()}:\\" })
             }
             store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
             val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))

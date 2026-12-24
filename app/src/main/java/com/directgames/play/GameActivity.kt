@@ -1,5 +1,7 @@
 package com.directgames.play
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
@@ -122,9 +124,10 @@ class GameActivity : ComponentActivity() {
         val now = display?.mode
         modes = display?.supportedModes.orEmpty().filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now.physicalHeight }
         val hz = rates.max()
-        if (!Screen.start(Runner.SOCKET, w, h, hz)) { problem = "The screen could not be started"; loading = false; return }
+        if (!Screen.start(Runner.SOCKET, w, h, hz, Hdr.nits(this))) { problem = "The screen could not be started"; loading = false; return }
         limit = entry.limit ?: Settings.limit
         getSystemService(DisplayManager::class.java).registerDisplayListener(watcher, ui)
+        clip.addPrimaryClipChangedListener(clipChanged)
         pace()
         Screen.shape(entry.shape)
         Screen.options(entry.vsync, entry.graph)
@@ -214,7 +217,6 @@ class GameActivity : ComponentActivity() {
                 frames = maxOf(frames, s.frames)
                 val early = System.currentTimeMillis() - began < 8_000
                 quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
-                if (engine == null && s.games > 0) engine = if (s.openGl) "OpenGL" else r.engine()
             }
             val shown = frames > 0
             if (shown || ending) ui.post { closing() }
@@ -261,7 +263,9 @@ class GameActivity : ComponentActivity() {
             val s = Screen.stats()
             hud?.read(s)
             if (s.fps > 0) reach.add(System.currentTimeMillis(), s.fps, allowed)
-            if (openGl != s.openGl) { openGl = s.openGl; engine = null }
+            openGl = s.openGl
+            engine = if (s.games > 0) Screen.Stats.name(s.api) + (if (s.hdr) " HDR" else "") else null
+            exchange(s)
             if (loading && !ending && !leaving) bar?.let { l ->
                 val now = System.currentTimeMillis()
                 val there = s.games > 0 || s.windows
@@ -285,6 +289,40 @@ class GameActivity : ComponentActivity() {
             ui.postDelayed(this, 100)
         }
     }
+
+    private var typing = 0
+    private var wanted = 0
+    private var copies = 0
+    /** The user has just touched something; a game may also turn typing on by itself. */
+    private var pressedAt = 0L
+    /** The keyboard came up by itself. */
+    private var called = false
+
+    /** Text boxes and the clipboard. */
+    private fun exchange(s: Screen.Stats) {
+        if (s.typing != typing) {
+            typing = s.typing
+            if (typing > 0) { if (Settings.autoKeyboard && inGame && !view.typing && !hasKeys() && System.currentTimeMillis() - pressedAt < 1500) { keyboard(); called = true } }
+            else if (called) { called = false; view.typing = false; getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0) }
+        }
+        if (s.wanted != wanted) { wanted = s.wanted; clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.let { Screen.paste(it.toString()) } }
+        if (s.copies != copies) {
+            copies = s.copies
+            Screen.copied()?.takeIf { it.isNotEmpty() }?.let { clip.setPrimaryClip(ClipData.newPlainText("", it)); offered = clip.primaryClipDescription?.timestamp ?: 0 }
+        }
+    }
+
+    private val clip get() = getSystemService(ClipboardManager::class.java)
+    private var offered = 0L
+
+    /** Windows learns that the phone has a text. The text is read only when somebody pastes it. */
+    private fun offerClip() {
+        val d = runCatching { clip.primaryClipDescription }.getOrNull() ?: return
+        if (d.timestamp == offered || !d.hasMimeType("text/*")) return
+        offered = d.timestamp
+        Screen.offer()
+    }
+    private val clipChanged = ClipboardManager.OnPrimaryClipChangedListener { offerClip() }
 
     private var bar: Loading? = null
     private var known = false
@@ -436,6 +474,7 @@ class GameActivity : ComponentActivity() {
         menuInFront(false)
         view.requestFocus()
         view.typing = true
+        called = false
         getSystemService(InputMethodManager::class.java).let { it.restartInput(view); it.showSoftInput(view, 0) }
     }
 
@@ -474,6 +513,7 @@ class GameActivity : ComponentActivity() {
         question?.answer?.complete(CloudSaves.Side.NEITHER)
         runner?.let { r -> thread { r.stop() } }
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(watcher)
+        clip.removePrimaryClipChangedListener(clipChanged)
         if (game != null) Screen.stop()
         stopService(Intent(this, PlayService::class.java))
         super.onDestroy()
@@ -481,7 +521,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
-        if (focus) window.whole()
+        if (focus) { window.whole(); offerClip() }
     }
 
     // ---- input
@@ -561,6 +601,7 @@ class GameActivity : ComponentActivity() {
     private val finger = Touch(Screen::pointer, { ms, then -> ui.postDelayed(then, ms) }) { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     private fun touch(e: MotionEvent) {
+        pressedAt = System.currentTimeMillis()
         if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) { mouse(e); return }
         fun middle() = (0 until e.pointerCount).map { e.getY(it) }.average().toFloat()
         when (e.actionMasked) {

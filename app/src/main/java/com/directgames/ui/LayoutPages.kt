@@ -41,6 +41,7 @@ fun ControlLines(layout: String?, game: Boolean, version: Int, changed: () -> Un
         Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; redraw(); changed() }
     }
     Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), Settings.touchpad) { Settings.touchpad = it; changed() }
+    Line("Keyboard in text boxes", onOff(Settings.autoKeyboard)) { Settings.autoKeyboard = !Settings.autoKeyboard; changed() }
     Pick("Pointer speed", percents(60, 90, 120, 160, 200), Settings.pointerSpeed) { Settings.pointerSpeed = it; changed() }
     Pick("Vibration", percents(0, 50, 75, 100, off = true), Settings.vibration) { Settings.vibration = it; changed() }
     Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), Settings.deadZone) { Settings.deadZone = it; changed() }

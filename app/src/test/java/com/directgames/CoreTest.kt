@@ -374,6 +374,22 @@ class CoreTest {
         user.writeText("mine")
         WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null)
         assertEquals("mine", user.readText())
+        // The phone's storages as they are now; the user's own icons stay.
+        val icons = File(prefix, "drive_c/users/Public/Desktop"); File(icons, "Mine.lnk").writeText("x")
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null, listOf("Game folder" to "D:\\", "SD card" to "F:\\"))
+        assertTrue("F:\\" in String(File(icons, "SD card (F).lnk").readBytes(), Charsets.ISO_8859_1).replace("\u0000", ""))
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null, listOf("Game folder" to "D:\\"))
+        assertEquals(listOf("A.lnk", "Baldur's Gate.lnk", "Computer.lnk", "Game folder (D).lnk", "Mine.lnk"), icons.list()!!.sorted())
+    }
+
+    @Test fun `every game has the same drives`() {
+        fun said(others: List<Pair<String, File>>, game: File?) = Drives.of(File("/in"), File("/in/Download"), others, game).joinToString { "${it.letter}=${it.name}:${it.folder}" }
+        assertEquals("d=Downloads:/in/Download, e=Internal storage:/in, f=SD card:/sd, g=Game folder:/sd/a, h=USB drive:/usb", said(listOf("USB drive" to File("/usb"), "SD card" to File("/sd")), File("/sd/a")))
+        assertEquals("d=Downloads:/in/Download, e=Internal storage:/in, h=USB drive:/usb", said(listOf("USB drive" to File("/usb")), null))
+    }
+
+    @Test fun `what a game draws with has a name`() {
+        assertEquals(listOf("Vulkan", "OpenGL", "D3D8", "D3D12", "DDraw", "D3D9"), listOf(0, 1, 8, 12, 107, 109).map(com.directgames.play.Screen.Stats::name))
     }
 
     private class Hand(pad: Boolean) {

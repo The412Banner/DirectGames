@@ -22,6 +22,22 @@ fn main() {
             if at.parse() == Ok(s) { e.post(Event::Offer); }
             if t.wanted > pasted { pasted = t.wanted; e.post(Event::Paste(text.into())); }
         }
+        // DG_KEYS=second:scan[:scan2],... presses keys together (scan codes, decimal).
+        for c in std::env::var("DG_KEYS").unwrap_or_default().split(',') {
+            let c: Vec<i32> = c.split(':').filter_map(|v| v.parse().ok()).collect();
+            if c.len() < 2 || c[0] != s as i32 { continue; }
+            for (k, up) in c[1..].iter().map(|k| (k, 0)).chain(c[1..].iter().rev().map(|k| (k, 2))) { e.post(Event::Send(Message::new(kind::KEY, &[*k, up]))); std::thread::sleep(Duration::from_millis(40)); }
+        }
+        // DG_MOVES=second:dx:dy[:dx2:dy2],... moves the pointer like a touchpad and clicks, or drags.
+        for c in std::env::var("DG_MOVES").unwrap_or_default().split(',') {
+            let c: Vec<f32> = c.split(':').filter_map(|v| v.parse().ok()).collect();
+            if c.len() < 3 || c[0] != s as f32 { continue; }
+            let p = |flags, x, y| { e.post(Event::Pointer { flags, x, y, wheel: 0 }); std::thread::sleep(Duration::from_millis(30)); };
+            for _ in 0..5 { p(1, c[1] / 5.0, c[2] / 5.0); }
+            p(2, 0.0, 0.0);
+            if c.len() == 5 { for _ in 0..10 { p(1, c[3] / 10.0, c[4] / 10.0); } }
+            p(4, 0.0, 0.0);
+        }
         for c in std::env::var("DG_CLICKS").unwrap_or_default().split(',') {
             let c: Vec<i32> = c.split(':').filter_map(|v| v.parse().ok()).collect();
             if c.len() < 3 || c[0] != s as i32 { continue; }

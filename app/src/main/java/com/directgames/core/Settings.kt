@@ -63,6 +63,16 @@ object Settings {
         get() = data.optString("orientation").ifEmpty { "auto" }
         set(v) = set("orientation", v)
 
+    /** Games may show HDR. */
+    var hdr: Boolean
+        get() = data.optBoolean("hdr")
+        set(v) = set("hdr", v)
+
+    /** The phone's keyboard comes up when a text box in Windows is touched. */
+    var autoKeyboard: Boolean
+        get() = data.optBoolean("autoKeyboard", true)
+        set(v) = set("autoKeyboard", v)
+
     /** What the library shows: "All", "Installed", a store or "Android". */
     var filter: String
         get() = data.optString("filter").ifEmpty { "All" }

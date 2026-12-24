@@ -34,14 +34,21 @@ object WindowsDesktop {
 
     /**
      * Sets [prefix] up, once: what the user changes there later stays. [game] is the game's program
-     * as Windows sees it, with its [name]; [files] holds the file manager.
+     * as Windows sees it, with its [name]; [files] holds the file manager; [drives] get icons by name.
      */
-    fun prepare(prefix: File, files: File, name: String, game: String?) {
+    fun prepare(prefix: File, files: File, name: String, game: String?, drives: List<Pair<String, String>> = emptyList()) {
         val windows = File(prefix, "drive_c/windows")
         // The file manager and what it needs: one copy for all games.
         for (f in files.listFiles().orEmpty()) File(windows, f.name).let { if (!it.isFile || java.nio.file.Files.isSymbolicLink(it.toPath())) Sharing.link(it, f) }
         val desktop = File(prefix, "drive_c/users/Public/Desktop").apply { mkdirs() }
         if (game != null) File(desktop, plain(name) + ".lnk").writeBytes(link(game, game.substringBeforeLast('\\')))
+
+        // The card of the last time may be another one now.
+        val icons = File(prefix, "drives.txt")
+        for (old in icons.takeIf { it.isFile }?.readLines().orEmpty()) File(desktop, old).delete()
+        val now = drives.map { (title, drive) -> plain("$title (${drive.take(1)})") + ".lnk" to drive }
+        for ((file, drive) in now) File(desktop, file).writeBytes(link(COMPUTER, arguments = drive, icon = SYSTEM + "shell32.dll", number = 8))
+        icons.writeText(now.joinToString("\n") { it.first })
 
         val done = File(prefix, "desktop.txt")
         if (done.takeIf { it.isFile }?.readText() == VERSION) return
@@ -81,8 +88,8 @@ object WindowsDesktop {
         return b.array()
     }
 
-    /** A Windows shortcut (.lnk) to [target], which begins with a drive letter. */
-    fun link(target: String, folder: String = ""): ByteArray {
+    /** A Windows shortcut (.lnk) to [target], which begins with a drive letter; its icon is picture [number] in [icon]. */
+    fun link(target: String, folder: String = "", arguments: String = "", icon: String = target, number: Int = 0): ByteArray {
         fun item(vararg parts: ByteArray): ByteArray {
             val n = parts.sumOf { it.size } + 2
             return byteArrayOf(n.toByte(), (n shr 8).toByte()) + parts.fold(ByteArray(0)) { a, x -> a + x }
@@ -94,10 +101,10 @@ object WindowsDesktop {
             item(byteArrayOf(0x32), ByteArray(11), target.drop(3).toByteArray(ansi), ByteArray(1))
         val out = ByteArrayOutputStream()
         // It has a list of folders, an icon, text in UTF-16 and maybe a folder to start in.
-        val flags = 0x01 or 0x40 or 0x80 or 0x100 or (if (folder.isEmpty()) 0 else 0x10)
-        out.write(ByteBuffer.allocate(76).order(ByteOrder.LITTLE_ENDIAN).putInt(76).put(id("00021401-0000-0000-c000-000000000046")).putInt(flags).putInt(0x20).put(ByteArray(24)).putInt(0).putInt(0).putInt(1).array())
+        val flags = 0x01 or 0x40 or 0x80 or 0x100 or (if (folder.isEmpty()) 0 else 0x10) or (if (arguments.isEmpty()) 0 else 0x20)
+        out.write(ByteBuffer.allocate(76).order(ByteOrder.LITTLE_ENDIAN).putInt(76).put(id("00021401-0000-0000-c000-000000000046")).putInt(flags).putInt(0x20).put(ByteArray(24)).putInt(0).putInt(number).putInt(1).array())
         out.write(item(list, ByteArray(2)))
-        for (t in listOf(folder, target)) if (t.isNotEmpty()) { out.write(t.length and 255); out.write(t.length shr 8); out.write(t.toByteArray(Charsets.UTF_16LE)) }
+        for (t in listOf(folder, arguments, icon)) if (t.isNotEmpty()) { out.write(t.length and 255); out.write(t.length shr 8); out.write(t.toByteArray(Charsets.UTF_16LE)) }
         return out.toByteArray()
     }
 }

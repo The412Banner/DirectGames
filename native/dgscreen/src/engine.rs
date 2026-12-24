@@ -685,7 +685,8 @@ impl Engine {
 
     /// Frame generation fills the display up, so the game draws only its share.
     fn set_limit(&mut self) {
-        let share = if self.looking && self.look.made != 0 { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
+        let hdr = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).is_some_and(|(_, c)| c.hdr);
+        let share = if self.looking && self.look.made != 0 && !hdr { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
         let f = match (self.asked > 0.0, share > 0.0) { (true, true) => self.asked.min(share), (_, true) => share, _ => self.asked };
         let beat = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).map_or(1e9 / self.hz as f64, |(_, c)| c.beat);
         self.limit = (f > 0.0).then(|| Duration::from_nanos(on_the_beat(1e9 / f as f64, beat) as u64));
@@ -938,7 +939,7 @@ impl Engine {
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
             s.api = c.api;
             s.hdr = c.live && c.hdr;
-            s.made = self.looking && self.look.made != 0 && post::making();
+            s.made = self.looking && self.look.made != 0 && !c.hdr && post::making();
         }
         if s.games == 0 && (self.windows.shown || self.chains.is_empty()) {
             // No 3D picture: the game paints its window. Nothing painted for a second is 0.

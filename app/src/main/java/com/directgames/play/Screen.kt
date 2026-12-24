@@ -6,7 +6,7 @@ import android.view.Surface
 object Screen {
     init { System.loadLibrary("dgscreen") }
 
-    @JvmStatic external fun start(socket: String, width: Int, height: Int, hz: Float): Boolean
+    @JvmStatic external fun start(socket: String, width: Int, height: Int, hz: Float, nits: FloatArray): Boolean
     @JvmStatic external fun stop()
     /** The engine's messages go to the game's log. */
     @JvmStatic external fun log(file: String)
@@ -18,6 +18,11 @@ object Screen {
     @JvmStatic external fun limit(fps: Float)
     /** 0 = whole picture, 1 = stretched, 2 = filling the display. */
     @JvmStatic external fun shape(shape: Int)
+    /** The phone's clipboard holds a text; the text itself goes over only when Windows wants it. */
+    @JvmStatic external fun offer()
+    @JvmStatic external fun paste(text: String)
+    /** The text copied last in Windows. */
+    @JvmStatic external fun copied(): String?
     /** Vsync: 0 = as the game wants, 1 = on, 2 = off. [graph]: OpenGL's own frame graph. */
     @JvmStatic external fun options(vsync: Int, graph: Boolean)
     /** Upscaling, effects and frame generation (Look.values); LSFG's shaders; the driver file, null = the phone's own. */
@@ -58,10 +63,23 @@ object Screen {
         /** Shaders being built at the moment, and built since the start. */
         val building get() = v[13].toInt()
         val built get() = v[14].toInt()
-        val openGl get() = v[15] == 1f
+        /** What the game draws with, as the number native/dgvk/src/api.rs gives it. */
+        val api get() = v[15].toInt()
+        val openGl get() = api == 1
+        val hdr get() = v[17] != 0f
+        /** Changes when a text box is taken (above 0) or left. */
+        val typing get() = v[18].toInt()
+        /** How often Windows wanted the phone's text, and how often a text was copied in Windows. */
+        val wanted get() = v[19].toInt()
+        val copies get() = v[20].toInt()
+
+        companion object {
+            /** The name of what a game draws with. */
+            fun name(api: Int) = when (val d = api % 100) { 0 -> "Vulkan"; 1 -> "OpenGL"; 2 -> "DXVK"; 7 -> "DDraw"; else -> "D3D$d" }
+        }
         /** Pictures are being made in between. */
         val made get() = v[16] != 0f
     }
 
-    fun stats() = Stats(FloatArray(17).also { stats(it) })
+    fun stats() = Stats(FloatArray(21).also { stats(it) })
 }
