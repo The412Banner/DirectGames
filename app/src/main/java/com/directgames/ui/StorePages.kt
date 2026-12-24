@@ -346,3 +346,18 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
     }
     Line("Check files") { load() }
 }
+
+/** A Steam game asks once how it should start. */
+@Composable
+fun StartSheet(game: GameEntry, onClose: () -> Unit, onStart: (String) -> Unit) {
+    var how by remember { mutableStateOf("lite") }
+    var keep by remember { mutableStateOf(true) }
+    fun start() {
+        if (keep) com.directgames.core.Library.change(game.id) { g -> g.copy(origin = g.origin?.copy(options = g.origin.options + ("start" to how))) }
+        onStart(how)
+    }
+    Sheet(game.name, onClose, bottom = { PillButton("Start", main = true) { start() } }) {
+        for ((id, name, note) in listOf(Triple("lite", "SteamLite", "Online"), Triple("goldberg", "Goldberg", "Offline"), Triple("exe", "Game .exe", "Without Steam"))) Line(name, note, chosen = how == id) { how = id }
+        Line("Remember", onOff(keep)) { keep = !keep }
+    }
+}

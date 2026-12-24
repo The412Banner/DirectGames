@@ -1,6 +1,7 @@
 package com.directgames.core
 
 import android.content.Context
+import com.directgames.stores.Start
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -116,7 +117,7 @@ class Runner private constructor(private val process: Process, private val env: 
         }
 
         /** Starts [game], or [program] (an installer the user picked) in the game's Windows, or only its [desktop]. */
-        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false): Runner {
+        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false, ready: (() -> Start)? = null): Runner {
             val exe = program ?: File(game.exe)
             if (!exe.isFile && !desktop) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
@@ -129,6 +130,8 @@ class Runner private constructor(private val process: Process, private val env: 
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
             if (program != null) WindowsFolder.loosen(game)
+            // The store of the game has its say as soon as the game's Windows is there.
+            val store = ready?.invoke()
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
             val caches = caches(game).apply { mkdirs() }
@@ -156,7 +159,12 @@ class Runner private constructor(private val process: Process, private val env: 
             env["DXVK_ASYNC"] = "1"
             env["DXVK_GPLASYNCCACHE"] = "1"
 
-            val (typed, arguments) = startOptions(game.arguments)
+            store?.let { s ->
+                env += s.env
+                if (s.overrides.isNotEmpty()) env["WINEDLLOVERRIDES"] = s.overrides.joinToString(";") + ";" + env["WINEDLLOVERRIDES"]
+            }
+            val (typed, plain) = startOptions(game.arguments)
+            val arguments = store?.arguments ?: plain
             env += variables(game.variables) + typed
 
             val logs = Paths.logs(context).apply { mkdirs() }
@@ -170,9 +178,10 @@ class Runner private constructor(private val process: Process, private val env: 
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val what = when {
+                store?.instead != null -> store.instead
                 exe.extension.equals("msi", true) -> listOf("msiexec", "/i", WindowsFolder.path(exe))
                 exe.extension.equals("bat", true) || exe.extension.equals("cmd", true) -> listOf("cmd", "/c", WindowsFolder.path(exe))
-                else -> listOf(WindowsFolder.path(exe)) + if (program == null) arguments else emptyList()
+                else -> listOf(WindowsFolder.path(store?.exe ?: exe)) + if (program == null) arguments else emptyList()
             }
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
             val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what

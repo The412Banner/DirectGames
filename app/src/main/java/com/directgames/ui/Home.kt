@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,12 +41,22 @@ import androidx.compose.ui.unit.dp
 import com.directgames.MainActivity
 import com.directgames.core.*
 import com.directgames.play.GameActivity
+import com.directgames.stores.Downloads
+import com.directgames.stores.Owned
+import com.directgames.stores.Shelf
+import com.directgames.stores.StoreId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val pages = listOf("Games", "Saves", "Components", "Settings")
+private val pages = listOf("Games", "Stores", "Saves", "Settings")
+
+/** What the shelf shows. */
+private const val ALL = "All"
+private const val INSTALLED = "Installed"
+private const val ANDROID = "Android"
 
 @Composable
 fun Home(activity: MainActivity) {
@@ -57,7 +69,34 @@ fun Home(activity: MainActivity) {
     LaunchedEffect(visits) { games = withContext(Dispatchers.IO) { Library.load() } }
     fun reload() { games = Library.load() }
     var shown by remember { mutableStateOf<String?>(null) }
-    val front = games.firstOrNull { it.id == shown } ?: games.firstOrNull()
+    // What the accounts own and what is installed make one library.
+    LaunchedEffect(Unit) {
+        Downloads.open(activity)
+        Downloads.finished = { activity.runOnUiThread { reload() } }
+        withContext(Dispatchers.IO) { Shelf.open(); if (Shelf.old) Shelf.refresh() }
+    }
+    var filter by remember { mutableStateOf(Settings.filter) }
+    var search by remember { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    val owned = StoreId.entries.map { Shelf.owned[it] }
+    val filters = remember(games, owned) {
+        listOf(ALL) + (if (owned.any { !it.isNullOrEmpty() }) listOf(INSTALLED) else emptyList()) +
+            StoreId.entries.filter { s -> !owned[s.ordinal].isNullOrEmpty() || games.any { it.origin?.store == s } }.map { it.name } + if (games.any { it.app != null } && games.any { it.app == null }) listOf(ANDROID) else emptyList()
+    }
+    if (filter !in filters) filter = ALL
+    fun filter(to: String) { filter = to; Settings.filter = to; shown = null }
+    val list = remember(games, owned, filter, search) {
+        val here = games.map { it.id }.toSet()
+        val all = games + if (filter == INSTALLED || filter == ANDROID) emptyList() else owned.filterNotNull().flatten().map(Shelf::entry).filter { it.id !in here }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
+        all.filter { g -> (when (filter) { ALL, INSTALLED -> true; ANDROID -> g.app != null; else -> g.origin?.store?.name == filter }) && (search.isBlank() || g.name.contains(search.trim(), true)) }
+    }
+    val cycle by activity.cycle
+    var cycled by remember { mutableIntStateOf(cycle) }
+    LaunchedEffect(cycle) { if (cycle != cycled) { cycled = cycle; if (page == 0) filter(filters[(filters.indexOf(filter) + 1) % filters.size]) } }
+    val front = list.firstOrNull { it.id == shown } ?: list.firstOrNull()
+    var installing by remember { mutableStateOf<Owned?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf<GameEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<GameEntry?>(null) }
     // Finds the art of games that have none yet, one game after the other.
@@ -77,19 +116,27 @@ fun Home(activity: MainActivity) {
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth > maxHeight
-            if (page == 0) Scene(front, wide, play = !adding && options == null) else Backdrop(null)
+            if (page == 0) Scene(front, wide, play = !adding && options == null && installing == null && !loading && starting == null) else Backdrop(null)
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                if (wide) TabRow(pages, page, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp), fill = false) { page = it }
-                else Text("DirectGames", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
+                Row(Modifier.fillMaxWidth().padding(start = if (wide) 16.dp else 20.dp, end = 16.dp, top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    if (wide) TabRow(pages, page, fill = false) { page = it }
+                    else Text("DirectGames", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
+                    DownloadPill { loading = true }
+                }
+                if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { if (search.isEmpty()) searching = true else search = "" })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
-                        0 -> Shelf(games, front, wide, { shown = it.id }, { files { adding = true } }, { g ->
-                            if (g.app == null) GameActivity.open(activity, g)
-                            else if (!AndroidGames.open(activity, g)) Toast.makeText(activity, "${g.name} is no longer installed", Toast.LENGTH_LONG).show()
-                        }, { options = it })
-                        1 -> SavesPage(activity, games.filter { it.app == null }, { files(it) }) { reload() }
-                        2 -> ComponentsPage(activity) { files(it) }
-                        3 -> SettingsPage(activity)
+                        0 -> key(filter, search) { Covers(list, front, wide, { shown = it.id }, { files { adding = true } }, { g ->
+                            when {
+                                g.app != null -> if (!AndroidGames.open(activity, g)) Toast.makeText(activity, "${g.name} is no longer installed", Toast.LENGTH_LONG).show()
+                                g.exe.isEmpty() -> if (Downloads.items.any { it.id == g.id }) loading = true else files { installing = Shelf.find(g) }
+                                g.origin?.store == StoreId.STEAM && g.origin.options["start"].isNullOrEmpty() -> starting = g
+                                else -> GameActivity.open(activity, g)
+                            }
+                        }, { if (it.exe.isNotEmpty() || it.app != null) options = it }) }
+                        1 -> StoresPage(activity) { s -> page = 0; filter(s.name) }
+                        2 -> SavesPage(activity, games.filter { it.app == null }, { files(it) }) { reload() }
+                        3 -> SettingsPage(activity) { files(it) }
                     }
                 }
                 if (!wide) TabRow(pages, page, Modifier.padding(12.dp)) { page = it }
@@ -98,6 +145,28 @@ fun Home(activity: MainActivity) {
     }
     if (adding) AddGame({ adding = false }) { reload() }
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) }
+    installing?.let { o -> InstallSheet(o) { installing = null } }
+    if (loading) DownloadsSheet { loading = false }
+    if (searching) TextSheet("Search", search, { searching = false }) { search = it; shown = null; searching = false }
+    starting?.let { g -> StartSheet(g, { starting = null }) { how -> starting = null; reload(); GameActivity.open(activity, g, how = how) } }
+}
+
+/** The stores and kinds of games to choose from, and the search. */
+@Composable
+private fun Filters(all: List<String>, now: String, search: String, onPick: (String) -> Unit, onSearch: () -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(now) { state.animateScrollToItem((all.indexOf(now) - 1).coerceAtLeast(0)) }
+    @Composable fun chip(name: String, picture: Int?, on: Boolean, onClick: () -> Unit) = Row(
+        Modifier.choice(RoundedCornerShape(50), onClick = onClick).background(if (on) Cyan else Color.White.copy(alpha = 0.12f)).height(38.dp).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        if (picture != null) Image(painterResource(picture), null, Modifier.size(16.dp))
+        Text(name, color = if (on) Color(0xFF00252C) else Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+    }
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(all, key = { it }) { f -> val s = StoreId.of(f); chip(s?.short ?: f, s?.picture, f == now) { onPick(f) } }
+        item("search") { chip(if (search.isEmpty()) "Search" else "$search  ✕", null, search.isNotEmpty(), onSearch) }
+    }
 }
 
 /** One cover. The chosen one stands forward and turns with the sway, its neighbours lean away from it. */
@@ -106,6 +175,9 @@ private fun Cover(game: GameEntry, side: Int, modifier: Modifier, focus: FocusRe
     val shape = RoundedCornerShape(16.dp)
     val picture = rememberPicture(game.picture(), 420, game.artDate)
     val deep = Settings.art == "3d" && moving()
+    // The store's own picture comes when the cover does.
+    val here = game.exe.isNotEmpty() || game.app != null
+    LaunchedEffect(game.id) { if (game.origin != null && !game.cover.isFile) { delay(150); withContext(Shelf.few) { Shelf.fetch(game, false) } } }
     val lean by animateFloatAsState(if (!deep) 0f else side * -16f, tween(260), label = "lean")
     val near by animateFloatAsState(if (side == 0) 1f else 0.9f, if (moving()) tween(260) else snap(), label = "near")
     Box(
@@ -114,11 +186,12 @@ private fun Cover(game: GameEntry, side: Int, modifier: Modifier, focus: FocusRe
             .choice(shape, 1.05f, focus, onFocus, onLong, onClick = onClick).glass(shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (picture != null && game.cover.isFile) Image(picture, game.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (picture != null && game.cover.isFile) Image(picture, game.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (here) 1f else 0.45f)
         else Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             if (picture != null) Image(picture, null, Modifier.fillMaxWidth(0.55f).aspectRatio(1f))
             Text(game.name, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
         }
+        Tags(game, Modifier.align(Alignment.BottomStart).padding(7.dp))
         // A light that wanders over the front cover.
         if (deep && side == 0) Box(Modifier.fillMaxSize().drawBehind {
             val at = size.width * (0.5f + Sway.x * 0.6f)
@@ -149,7 +222,7 @@ private fun Title(game: GameEntry?, wide: Boolean, height: Dp) {
 
 /** The chosen game large, all covers on a shelf below: the same page upright and sideways. */
 @Composable
-private fun Shelf(games: List<GameEntry>, front: GameEntry?, wide: Boolean, onFront: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
+private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, onFront: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
     val first = remember { FocusRequester() }
     FocusFirst(first, games.isEmpty())
     val list = rememberLazyListState()
@@ -163,7 +236,12 @@ private fun Shelf(games: List<GameEntry>, front: GameEntry?, wide: Boolean, onFr
             if (title) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Title(front, wide, logo)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (front != null) { PillButton("Play", main = true) { onPlay(front) }; PillButton("Options") { onOptions(front) } }
+                    if (front != null) { 
+                        val here = front.exe.isNotEmpty() || front.app != null
+                        val load = if (here) null else Downloads.items.firstOrNull { it.id == front.id }
+                        PillButton(if (here) "Play" else if (load != null) "Downloads" else "Install", main = true) { onPlay(front) }
+                        if (here) PillButton("Options") { onOptions(front) }
+                    }
                     else PillButton("Add game", main = true, onClick = onAdd)
                 }
             }

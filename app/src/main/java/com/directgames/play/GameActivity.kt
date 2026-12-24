@@ -26,6 +26,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.directgames.core.*
+import com.directgames.stores.CloudSaves
+import com.directgames.stores.Engine
+import com.directgames.stores.Launch
+import com.directgames.stores.Shelf
+import com.directgames.stores.Start
+import com.directgames.stores.StoreId
 import com.directgames.ui.GameOverlay
 import com.directgames.ui.LineMemory
 import com.directgames.ui.ListPlace
@@ -37,8 +43,8 @@ import kotlin.math.roundToInt
 class GameActivity : ComponentActivity() {
     companion object {
         /** Starts [game], or [program] in the game's Windows folder, or only its [desktop]. */
-        fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false) =
-            context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
+        fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false, /** How a Steam game starts this time. */ how: String? = null) =
+            context.startActivity(Intent(context, GameActivity::class.java).putExtra("how", how).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
     }
 
     var game by mutableStateOf<GameEntry?>(null); private set
@@ -70,7 +76,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }
+        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }?.let { g -> val how = intent.getStringExtra("how"); if (how == null) g else g.copy(origin = g.origin?.copy(options = g.origin.options + ("start" to how))) }
         if (entry == null) { finish(); return }
         game = entry
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -134,6 +140,32 @@ class GameActivity : ComponentActivity() {
         ui.post { step = ""; progress = 0f }
     }
 
+    /** Both the saves here and those in the cloud are new: the user says which count. */
+    class Question(val here: Long, val there: Long) { internal val answer = java.util.concurrent.CompletableFuture<CloudSaves.Side>() }
+    var question by mutableStateOf<Question?>(null); private set
+    fun answer(s: CloudSaves.Side) { question?.answer?.complete(s); question = null }
+
+    private fun saves(entry: GameEntry, choose: Boolean) {
+        if (!CloudSaves.on(entry) || !Launch.online(this)) return
+        ui.post { step = "Cloud saves" }
+        CloudSaves.sync(entry, if (choose) { h, t -> val q = Question(h, t); ui.post { question = q }; q.answer.get() } else null)
+        ui.post { step = "" }
+    }
+
+    /** What the game's store does before the start: saves, its own helpers, the arguments. */
+    private fun ready(entry: GameEntry): Start {
+        saves(entry, true)
+        Engine.watch("start", object : Engine.Watcher {
+            override fun at(done: Long, total: Long) { ui.post { fetching = true; progress = if (total > 0) done.toFloat() / total else 0f } }
+            override fun says(what: String?) { ui.post { step = what ?: "" } }
+        })
+        try { return Launch.prepare(entry) } finally {
+            Engine.watch("start", null)
+            ui.post { step = ""; fetching = false; startedAt = System.currentTimeMillis() }
+        }
+    }
+    private var fetching = false
+
     private fun play(entry: GameEntry, extra: Set<WindowsPart> = emptySet()) {
         try {
             fetch(Runner.windowsParts(entry) + extra)
@@ -144,7 +176,7 @@ class GameActivity : ComponentActivity() {
             ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
             if (!desktop) Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program, extra, desktop)
+            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
             runner = r
             Screen.log(r.log.path)
             ui.post { pads = Pads(this).apply { connect() } }
@@ -168,6 +200,10 @@ class GameActivity : ComponentActivity() {
                 play(entry, extra + missing)
                 return
             }
+            if (entry.origin != null && program == null && !desktop) {
+                if (entry.origin.store == StoreId.XBOX) runCatching { Shelf.store(StoreId.XBOX).ask("ended", Launch.args(entry)) }
+                if (shown) saves(entry, false)
+            }
             if (Settings.autoBackup && program == null && !desktop) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
             ui.post {
                 if (ending || shown || program != null || desktop) finish() else { problem = why; loading = false }
@@ -189,7 +225,8 @@ class GameActivity : ComponentActivity() {
             if (loading && !ending) bar?.let { l ->
                 val now = System.currentTimeMillis()
                 val there = s.games > 0 || s.windows
-                if (fullAt == 0L) {
+                if (fetching || question != null) startedAt = now
+                else if (fullAt == 0L) {
                     progress = l.at(now - startedAt, there, s.built)
                     if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
                 } else if (now - fullAt >= 250) { loading = false; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
@@ -356,6 +393,8 @@ class GameActivity : ComponentActivity() {
     }
 
     fun quit() {
+        answer(CloudSaves.Side.NEITHER)
+        Engine.takeIf { game?.origin != null }?.halt("start")
         ending = true
         menu = false
         leaving = true
@@ -384,6 +423,7 @@ class GameActivity : ComponentActivity() {
         writer.shutdown()
         pads?.close()
         ending = true
+        question?.answer?.complete(CloudSaves.Side.NEITHER)
         runner?.let { r -> thread { r.stop() } }
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(watcher)
         if (game != null) Screen.stop()

@@ -8,10 +8,13 @@ class Registry(private val file: File) {
     private val lines = file.readText(Charsets.ISO_8859_1).split('\n').toMutableList()
 
     /** [key] as Windows writes it; [name] null is the key's own value. */
-    fun set(key: String, name: String?, text: String): Registry {
+    fun set(key: String, name: String?, text: String) = raw(key, name, "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+
+    /** [stands]: the value as it stands in the file ("dword:00000001"). */
+    fun raw(key: String, name: String?, stands: String): Registry {
         val head = "[" + key.replace("\\", "\\\\") + "]"
         val left = (if (name == null) "@" else "\"$name\"") + "="
-        val value = left + "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        val value = left + stands
         val at = lines.indexOfFirst { it.startsWith(head, true) }
         if (at < 0) {
             while (lines.isNotEmpty() && lines.last().isEmpty()) lines.removeAt(lines.size - 1)

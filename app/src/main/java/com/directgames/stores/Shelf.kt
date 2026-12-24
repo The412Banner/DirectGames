@@ -10,6 +10,8 @@ import com.directgames.core.GameEntry
 import com.directgames.core.Paths
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -43,6 +45,12 @@ object Shelf {
         }
         opened = true
     }
+
+    /** The lists are from an earlier day. */
+    val old get() = stores.any { it.id in accounts && System.currentTimeMillis() - file(it.id).lastModified() > 6 * 3600_000L }
+
+    /** For pictures: a few at a time. */
+    val few = Dispatchers.IO.limitedParallelism(5)
 
     /** Asks the stores anew. Off the main thread. */
     fun refresh(only: StoreId? = null) {

@@ -77,6 +77,9 @@ object Downloads {
 
     fun folder(volume: File, title: String) = File(volume, "DirectGames/Games/" + title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "").replace(Regex("\\s+"), " ").trim(' ', '.').ifEmpty { "Game" })
 
+    /** The folder of an installed game that this list has made, and nothing else. */
+    fun ours(game: GameEntry): File? = game.origin?.options?.get("folder")?.let { File(it) }?.takeIf { it.parentFile?.path?.endsWith("/DirectGames/Games") == true && it.name.isNotEmpty() && it.name != ".." && it.isDirectory }
+
     @Synchronized private fun start() {
         if (worker?.isAlive == true) return
         app.startForegroundService(Intent(app, LoadService::class.java))

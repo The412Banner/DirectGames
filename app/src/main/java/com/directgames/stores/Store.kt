@@ -6,8 +6,10 @@ import java.io.File
 import java.io.IOException
 
 /** The game stores, with the short name that stands on a game's cover. */
-enum class StoreId(val title: String, val tag: String) {
-    STEAM("Steam", "STEAM"), EPIC("Epic Games", "EPIC"), GOG("GOG", "GOG"), AMAZON("Amazon Games", "AMAZON"), XBOX("Xbox", "XBOX");
+enum class StoreId(val title: String, val short: String = title) {
+    STEAM("Steam"), EPIC("Epic Games", "Epic"), GOG("GOG"), AMAZON("Amazon Games", "Amazon"), XBOX("Xbox");
+
+    val tag get() = name
 
     companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } }
 }

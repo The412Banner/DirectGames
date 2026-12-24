@@ -100,6 +100,8 @@ fun Modifier.choice(shape: Shape = RoundedCornerShape(14.dp), grow: Float = 1.03
 @Composable
 fun rememberPicture(file: File?, width: Int, version: Any? = null): ImageBitmap? {
     var picture by remember(file?.path) { mutableStateOf<ImageBitmap?>(null) }
+    // A store's picture has arrived.
+    com.directgames.stores.Shelf.pictures
     LaunchedEffect(file?.path, file?.lastModified(), version) {
         picture = withContext(Dispatchers.IO) {
             if (file == null || !file.isFile) null else runCatching {
@@ -183,7 +185,8 @@ fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: B
     Row(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEachIndexed { i, name ->
             Box(
-                (if (fill) Modifier.weight(1f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPick(i) }
+                // Longer words get more of the row.
+                (if (fill) Modifier.weight(name.length + 3f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPick(i) }
                     .then(if (i == now) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
                     .heightIn(min = 48.dp).padding(horizontal = if (fill) 2.dp else 18.dp),
                 contentAlignment = Alignment.Center,

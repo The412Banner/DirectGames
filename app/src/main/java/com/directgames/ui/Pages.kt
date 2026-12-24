@@ -25,6 +25,8 @@ import com.directgames.R
 import com.directgames.core.*
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
+import com.directgames.stores.CloudSaves
+import com.directgames.stores.Downloads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,16 +42,15 @@ private fun Heading(text: String) = Text(text, Modifier.padding(start = 6.dp, to
 
 private const val RECOMMENDED = "Recommended"
 
+/** The kinds of parts, with what is used unless a game says otherwise. */
 @Composable
-fun ComponentsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
+private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<PartType?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addType by remember { mutableStateOf<PartType?>(null) }
-    Page {
-        version.let { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
-        Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
-    }
+    version.let { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
+    Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
     open?.let { t ->
         PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
             Settings.setPart(t, it); version++; open = null
@@ -160,11 +161,11 @@ private fun rates(activity: MainActivity): List<Float> {
 fun onOff(v: Boolean) = if (v) "On" else "Off"
 
 @Composable
-fun SettingsPage(activity: MainActivity) {
+fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("Picture", "Games", "Art", "About")
+    val names = listOf("Picture", "Games", "Components", "Art", "About")
     val turn by activity.turn
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
@@ -184,7 +185,8 @@ fun SettingsPage(activity: MainActivity) {
                         Pick("Sync", listOf(recommended(Sync.ESYNC.title)) + syncs, Settings.sync) { Settings.sync = it; version++ }
                         Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
                     }
-                    2 -> {
+                    2 -> ComponentLines(activity, files)
+                    3 -> {
                         Pick("Game art", arts, Settings.art) { Settings.art = it; version++ }
                         Line("Previews", onOff(Settings.previews)) { Settings.previews = !Settings.previews; version++ }
                         if (Settings.previews) {
@@ -242,9 +244,15 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
         open == "remove" -> {
             var saves by remember { mutableStateOf(false) }
-            Sheet("Remove ${game.name}?", { open = "" }, bottom = {
+            // Only a folder our own download list made is taken away with the game.
+            val files = remember { Downloads.ours(game) }
+            Sheet((if (files != null) "Uninstall " else "Remove ") + "${game.name}?", { open = "" }, bottom = {
                 PillButton("Keep") { open = "" }
-                PillButton("Remove", main = true) { Library.remove(game, saves); onClose() }
+                PillButton(if (files != null) "Uninstall" else "Remove", main = true) {
+                    Library.remove(game, saves)
+                    if (files != null) kotlin.concurrent.thread(name = "uninstall") { Wipe.folder(files, files.parentFile!!) }
+                    onClose()
+                }
             }) { if (game.app == null) Line("Delete its saves too", chosen = saves) { saves = !saves } }
         }
         // Android runs it; only its place in the library is ours.
@@ -254,28 +262,30 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 Line("Remove", warn = true) { open = "remove" }
             } else ArtLines(game) { open = it }
         }
-        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Frames", "Picture", "System", "Art"), tab = tab, onTab = { tab = it }) {
+        else -> { val tabs = listOf("Game", "Store", "Frames", "Picture", "System", "Art").filter { it != "Store" || game.origin != null }
+        Sheet(game.name, onClose, tabs = tabs, tab = tab, onTab = { tab = it }) {
             @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t]) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
-            when (tab) {
-                0 -> {
+            when (tabs[tab]) {
+                "Store" -> StoreLines(activity, game, onClose) { o -> keep { it.copy(origin = it.origin?.copy(options = o)) } }
+                "Game" -> {
                     Line("Saves") { open = "saves" }
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     Line("Run installer") { open = "installer" }
                     Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
-                    Line("Remove", warn = true) { open = "remove" }
+                    Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
                 }
-                1 -> {
+                "Frames" -> {
                     LimitPick(game.limit, Settings.limit, game.look, game.hz, rates) { v -> keep { it.copy(limit = v) } }
                     MadeLines(game.look, adding, { open = "lossless" }) { l -> keep { it.with(l) } }
                     RefreshPick(game.hz, rates) { v -> keep { it.copy(hz = v) } }
                     VsyncPick(game.vsync) { v -> keep { it.copy(vsync = v) } }
                 }
-                2 -> {
+                "Picture" -> {
                     Pick("Picture size", listOf(recommended(Settings.size ?: GameEntry.DEFAULT_SIZE)) + sizes, game.size) { v -> keep { it.copy(size = v) } }
                     PictureLines(game.shape, game.look, { v -> keep { it.copy(shape = v) } }) { l -> keep { it.copy(look = l) } }
                 }
-                3 -> {
+                "System" -> {
                     for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE, PartType.FEX)) part(t)
                     PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
                     Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
@@ -285,7 +295,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 }
                 else -> ArtLines(game) { open = it }
             }
-        }
+        } }
     }
 }
 
@@ -297,7 +307,7 @@ private fun ArtLines(game: GameEntry, open: (String) -> Unit) {
 }
 
 @Composable
-private fun TextSheet(title: String, start: String, onClose: () -> Unit, lines: Int = 1, example: String? = null, onDone: (String) -> Unit) {
+internal fun TextSheet(title: String, start: String, onClose: () -> Unit, lines: Int = 1, example: String? = null, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(start) }
     Sheet(title, onClose, bottom = { PillButton("Done", main = true) { onDone(text) } }) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(6.dp), singleLine = lines == 1, minLines = lines, placeholder = example?.let { { Text(it) } }, keyboardOptions = KeyboardOptions(imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { onDone(text) }))
@@ -335,7 +345,10 @@ private fun WindowsPartsSheet(activity: MainActivity, start: GameEntry, onClose:
     }
 }
 
-private fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(t))
+internal fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(t))
+
+/** How a game's saves stand in its store's cloud. */
+private fun cloud(s: CloudSaves.State) = when { s.both -> "Which saves?"; s.problem != null -> s.problem; s.at > 0 -> "Cloud, " + day(s.at); else -> "Not in the cloud yet" }
 
 /** All games with the date of their newest backup. */
 @Composable
@@ -344,7 +357,7 @@ fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit
     var version by remember { mutableIntStateOf(0) }
     Page {
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
-        version.let { for (g in games) Line(g.name, Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None") { files { open = g } } }
+        version.let { for (g in games) Line(g.name, CloudSaves.state(g)?.takeIf { CloudSaves.on(g) }?.let(::cloud) ?: Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None", icon = g.origin?.let { o -> { Drawn(o.store.picture, 22) } }) { files { open = g } } }
     }
     open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }
 }
@@ -357,11 +370,12 @@ fun SavesSheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onC
     var ask by remember { mutableStateOf<Saves.Backup?>(null) }
     var mode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var version by remember { mutableIntStateOf(0) }
     fun run(done: String, work: () -> Any?) {
         busy = true
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { work() } }
-            busy = false; mode = ""; ask = null
+            busy = false; mode = ""; ask = null; version++
             list = Saves.list(game)
             Toast.makeText(activity, r.fold({ if (it == null) "Nothing to back up yet" else done }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
         }
@@ -376,6 +390,13 @@ fun SavesSheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onC
         mode == "import" -> FilePicker("Import backup", { mode = "" }, folder = false, accept = { it.extension.equals("zip", true) }) { f -> run("Imported") { Saves.take(game, f) } }
         mode == "folder" -> FilePicker("Extra save folder", { mode = "" }, folder = true, accept = { false }, start = File(game.exe).parentFile) { f -> mode = ""; onChange(game.copy(saveFolder = f.path)) }
         else -> Sheet(game.name, onClose, bottom = { PillButton("Import") { mode = "import" }; PillButton("Back up now", main = true) { run("Backed up") { Saves.backUp(game, automatic = false) } } }) {
+            val state = remember(busy, version) { CloudSaves.state(game) }
+            if (state != null && CloudSaves.on(game)) {
+                if (state.both) {
+                    Line("Use this device's saves") { run("Saves are in the cloud") { CloudSaves.up(game); Unit } }
+                    Line("Use the cloud's saves") { run("Saves are here") { CloudSaves.down(game); Unit } }
+                } else Line("Sync with the cloud", cloud(state)) { run("Checked") { CloudSaves.sync(game, null); Unit } }
+            }
             for (b in list) Line(day(b.date), if (b.automatic) "Automatic" else null) { ask = b }
             if (list.isEmpty()) Text("No backups yet", Modifier.padding(12.dp), color = Color.White)
             Line("Extra save folder", game.saveFolder?.let { File(it).name } ?: "None") { if (game.saveFolder == null) mode = "folder" else onChange(game.copy(saveFolder = null)) }

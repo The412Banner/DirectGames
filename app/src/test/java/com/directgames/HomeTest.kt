@@ -1,0 +1,113 @@
+package com.directgames
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import com.directgames.core.*
+import com.directgames.stores.*
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** The library with games of all stores, the stores' page and the sheets around them, upright and sideways. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = android.app.Application::class)
+class HomeTest(private val name: String, private val screen: String) {
+    companion object {
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
+        fun screens() = listOf(arrayOf("wide", "w832dp-h468dp-land-xhdpi"), arrayOf("tall", "w400dp-h860dp-port-xhdpi"))
+    }
+
+    @get:Rule val rule = createEmptyComposeRule()
+    private lateinit var scene: ActivityScenario<MainActivity>
+
+    private fun art(to: File, w: Int, h: Int, a: Int, b: Int) {
+        to.parentFile!!.mkdirs()
+        val p = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(p).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), a, b, Shader.TileMode.CLAMP) })
+        to.outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    @Before fun fill() {
+        RuntimeEnvironment.setQualifiers(screen)
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        app.applicationInfo.nativeLibraryDir = "/tmp"
+        Paths.init(app)
+        Settings.art = "flat"
+        Settings.filter = "All"
+        Paths.components.mkdirs()
+        File(Paths.components, "base.json").writeText(app.assets.open("base/base.json").use { it.reader().readText() })
+        val here = listOf(GameEntry("g1", "DiRT Showdown", "/storage/AAAA-BBBB/Games/dirt/showdown.exe", lastPlayed = 3, origin = Origin(StoreId.STEAM, "201700"), artDate = Long.MAX_VALUE),
+            GameEntry("g2", "Streets of Rage Remake", "/storage/emulated/0/sorr/SorR.exe", lastPlayed = 2, artDate = Long.MAX_VALUE), GameEntry("a1", "Some Android game", "", app = "x.y", lastPlayed = 1, artDate = Long.MAX_VALUE))
+        for (g in here) Library.put(g)
+        art(here[0].cover, 200, 300, 0xFFB91C1C.toInt(), 0xFFF59E0B.toInt()); art(here[1].cover, 200, 300, 0xFF1D4ED8.toInt(), 0xFF22D3EE.toInt())
+        fun own(s: StoreId, vararg t: String) { Shelf.accounts[s] = "player"; Shelf.owned[s] = t.mapIndexed { i, n -> Owned(s, JSONObject().put("app", "$i").put("title", n)) } }
+        own(StoreId.STEAM, "Half-Life", "Portal 2", "Brawlhalla"); own(StoreId.EPIC, "Alan Wake"); own(StoreId.GOG, "Citadel", "ELDERBORN"); own(StoreId.XBOX, "Balatro")
+        for (l in Shelf.owned.values) for ((i, o) in l.withIndex()) art(Shelf.entry(o).cover, 200, 300, 0xFF4C1D95.toInt() + i * 0x2000, 0xFF111827.toInt())
+        Downloads.items.clear()
+        scene = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitForIdle()
+    }
+    @After fun close() { scene.close(); Shelf.accounts.clear(); Shelf.owned.clear(); Downloads.items.clear() }
+
+    private fun shot(what: String) = scene.onActivity { a ->
+        // Sheets are windows of their own; the last one lies on top.
+        val views = Class.forName("android.view.WindowManagerGlobal").run { val g = getMethod("getInstance").invoke(null); @Suppress("UNCHECKED_CAST") (getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>) }
+        val v0 = a.window.decorView
+        val b = Bitmap.createBitmap(v0.width, v0.height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        views.forEachIndexed { i, v -> if (i > 0) c.drawColor(0x99000000.toInt()); v.draw(c) }
+        File("build/shots").apply { mkdirs() }.resolve("home-$name-$what.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    @Test fun `all pages`() {
+        shot("games")
+        rule.onNodeWithText("GOG").assertExists()
+        rule.onAllNodesWithText("Epic").onFirst().performClick(); rule.waitForIdle()
+        shot("epic")
+        rule.onNodeWithText("Install").assertExists()
+        rule.onAllNodesWithText("Stores").onFirst().performClick(); rule.waitForIdle(); shot("stores")
+        rule.onNodeWithText("Steam").performClick(); rule.waitForIdle(); shot("stores-steam")
+        rule.onNodeWithText("Games").assertExists()
+    }
+
+    @Test fun `a Steam game asks how to start`() {
+        rule.onNodeWithText("Play").performClick(); rule.waitForIdle()
+        shot("start")
+        for (t in listOf("SteamLite", "Goldberg", "Game .exe", "Remember")) rule.onNodeWithText(t).assertExists()
+    }
+
+    @Test fun `options of a store's game`() {
+        rule.onNodeWithText("Options").performClick(); rule.waitForIdle(); shot("options")
+        rule.onAllNodesWithText("Store").onFirst().performClick(); rule.waitForIdle(); shot("options-store")
+        rule.onNodeWithText("Check files").assertExists()
+    }
+
+    @Test fun `saves, settings and downloads`() {
+        val o = Shelf.owned[StoreId.GOG]!!
+        Downloads.items += Downloads.Item(o[0], File("/x/a"), null, emptyList(), false).apply { state = Downloads.State.PAUSED }
+        Downloads.items += Downloads.Item(o[1], File("/x/b"), null, emptyList(), false).apply { state = Downloads.State.PAUSED }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Saves").onFirst().performClick(); rule.waitForIdle(); shot("saves")
+        rule.onAllNodesWithText("Settings").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Components").performClick(); rule.waitForIdle(); shot("components")
+        rule.onNodeWithText("Paused").performClick(); rule.waitForIdle(); shot("downloads")
+        assertEquals(2, Downloads.items.size)
+    }
+}

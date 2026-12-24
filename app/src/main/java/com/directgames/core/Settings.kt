@@ -58,6 +58,11 @@ object Settings {
         get() = data.optInt("deadZone")
         set(v) = set("deadZone", v)
 
+    /** What the library shows: "All", "Installed", a store or "Android". */
+    var filter: String
+        get() = data.optString("filter").ifEmpty { "All" }
+        set(v) = set("filter", v)
+
     /** A and B, X and Y change places. */
     var swapButtons: Boolean
         get() = data.optBoolean("swapButtons")

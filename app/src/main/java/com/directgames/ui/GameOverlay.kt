@@ -31,6 +31,7 @@ import com.directgames.core.Pace
 import com.directgames.core.Settings
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
+import com.directgames.stores.CloudSaves
 
 /** What lies over a running game: the start picture, the menu, the frame counter. */
 @Composable
@@ -42,7 +43,19 @@ fun GameOverlay(a: GameActivity) = AppTheme {
             Column(Modifier.align(Alignment.Center).padding(24.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(game?.name ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.White)
                 val problem = a.problem
-                if (problem == null) {
+                val question = a.question
+                if (question != null) {
+                    Text("Which saves?", color = Color.White)
+                    val first = remember { FocusRequester() }
+                    FocusFirst(first, a.lost)
+                    DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
+                    Column(Modifier.widthIn(max = 420.dp).onFocusChanged { a.selected = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val newer = question.here > question.there
+                        Line("This device", day(question.here), chosen = newer, focus = if (newer) first else null) { a.answer(CloudSaves.Side.HERE) }
+                        Line("Cloud", day(question.there), chosen = !newer, focus = if (newer) null else first) { a.answer(CloudSaves.Side.CLOUD) }
+                        Line("Decide later") { a.answer(CloudSaves.Side.NEITHER) }
+                    }
+                } else if (problem == null) {
                     // While the game closes there is nothing to measure.
                     if (a.leaving) LinearProgressIndicator(Modifier.width(240.dp))
                     else {
