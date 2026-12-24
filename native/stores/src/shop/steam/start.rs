@@ -6,10 +6,10 @@ use super::super::{door, Res, Start, Task, Wrong};
 use super::social::{Friend, Said};
 use super::{stats, Steam};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// The game being played.
-pub struct Running { app: u32, watch: Arc<Watch>, lite: bool, start: Start }
+pub struct Running { app: u32, watch: Arc<Watch>, lite: bool, start: Start, list: Arc<Mutex<Value>> }
 
 /// An achievement as the player reads it.
 fn told(app: u32, all: &Value, id: &str, language: &str) -> Value {
@@ -40,8 +40,17 @@ impl Steam {
             app, title: f.title, folder: f.dir, depots: f.depots, vac: f.vac, language: if lite { f.client_language } else { f.language.clone() }, shared: f.sources.into_iter().map(|s| (s.0, s.1)).collect(), achievements: f.achievements.clone(), dlc: f.dlc,
         };
         let (social, all, language) = (self.social.clone(), f.achievements, f.language);
+        let f_language = language.clone();
+        // While Steam's own client has the account, the list from before the start is shown.
+        let list = Arc::new(Mutex::new(if lite { stats::achievements(&self.s, app, &f_language).unwrap_or(Value::Null) } else { Value::Null }));
+        let earned = list.clone();
         let watch = Watch::new(start, app, Arc::new(move |what, v| match what {
-            "achievement" => door::event("STEAM", "achievement", &told(app, &all, v["id"].as_str().unwrap_or_default(), &language)),
+            "achievement" => {
+                let id = v["id"].as_str().unwrap_or_default();
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+                if let Some(a) = earned.lock().unwrap().as_array_mut().and_then(|l| l.iter_mut().find(|a| a["id"] == id)) { a["time"] = json!(now); }
+                door::event("STEAM", "achievement", &told(app, &all, id, &language));
+            }
             "friends" => for x in v["list"].as_array().into_iter().flatten().filter_map(|x| friend(x, false)) { social.set_friend(x); },
             "persona" => if let Some(x) = friend(if v["friend"].is_object() { &v["friend"] } else { v }, true) { social.set_friend(x); },
             "chat_in" => if let (Some(id), Some(t)) = (v["sid"].as_str().and_then(|i| i.parse().ok()), v["text"].as_str()) { social.message(id, Said { mine: false, text: t.into(), time: v["ts"].as_u64().unwrap_or(0) * 1000 }); },
@@ -60,7 +69,7 @@ impl Steam {
         }
         let watch = Arc::new(watch);
         if lite { let w = watch.clone(); self.social.set_relay(Some(Box::new(move |id, text| w.say(&json!({ "cmd": "chat_send", "sid": id.to_string(), "text": text }))))); }
-        *self.running.lock().unwrap() = Some(Running { app, watch, lite, start: start.clone() });
+        *self.running.lock().unwrap() = Some(Running { app, watch, lite, start: start.clone(), list });
         Ok(())
     }
 
@@ -73,6 +82,9 @@ impl Steam {
         else if share && self.s.signed_in() { let ids: Vec<String> = go::earned(&r.start, r.app).into_iter().collect(); if !ids.is_empty() { let _ = stats::unlock(&self.s, r.app, &ids, &Value::Null); } }
         drop(r.watch);
     }
+
+    /// The achievements of the game that Steam's own client runs.
+    pub(super) fn list_of_running(&self, app: u32) -> Option<Value> { self.running.lock().unwrap().as_ref().filter(|r| r.lite && r.app == app).map(|r| r.list.lock().unwrap().clone()).filter(Value::is_array) }
 
     /// Friends were switched on or off while a game runs.
     pub(super) fn tell_running(&self, on: bool) { if let Some(r) = self.running.lock().unwrap().as_ref().filter(|r| r.lite && on) { r.watch.say(&json!({ "cmd": "friends_on" })); } }

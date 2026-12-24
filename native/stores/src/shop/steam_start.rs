@@ -241,7 +241,7 @@ fn patch(start: &Start, me: Option<&Account>, game: &Game, kind: &str, from: &Pa
     if all.is_empty() && kind != "coldclient" { return Err(says("This game does not use Steam. Start it with its .exe")); }
     let mut p = Put { folder: &start.folder, files: Default::default(), kind: mark };
     let app = game.app.to_string();
-    let mut settings = |p: &mut Put, dir: &Path, dll: Option<&[u8]>| -> Res<()> {
+    let settings = |p: &mut Put, dir: &Path, dll: Option<&[u8]>| -> Res<()> {
         let s = dir.join("steam_settings");
         if let Some(i) = dll.map(interfaces).filter(|i| !i.is_empty()) { p.put(&s.join("steam_interfaces.txt"), i.as_bytes())?; }
         p.put(&s.join("steam_appid.txt"), app.as_bytes())?;

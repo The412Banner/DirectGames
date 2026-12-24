@@ -76,6 +76,7 @@ impl Shop for Steam {
             "qr" => login::qr(s, &self.code, task),
             "guard" => { self.code.give(&text(args, "code")); Ok(Value::Null) }
             "free" => self.lib.add_free(s, app(args)?).map(|_| Value::Null),
+            "achievements" if s.is_aside() && self.list_of_running(app(args)?).is_some() => Ok(self.list_of_running(app(args)?).unwrap_or_default()),
             "achievements" => stats::achievements(s, app(args)?, &text(args, "language")),
             "unlock" => stats::unlock(s, app(args)?, &stats::ids(args), &args["stats"]),
             "schema" => stats::schema(s, app(args)?),

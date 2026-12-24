@@ -21,10 +21,14 @@ object CloudSaves {
 
     fun possible(g: GameEntry) = g.origin != null && g.origin.store != StoreId.AMAZON && g.origin.store != StoreId.XBOX
     fun on(g: GameEntry) = possible(g) && g.origin!!.options["cloud"] != "off"
-    fun state(g: GameEntry): State? = if (!possible(g)) null else read(g).let { State(it.optLong("at"), if (it.isNull("problem")) null else it.optString("problem").ifEmpty { null }, it.optBoolean("both")) }
+    fun state(g: GameEntry): State? = if (!possible(g)) null else read(g).takeIf { !it.optBoolean("none") }?.let { State(it.optLong("at"), if (it.isNull("problem")) null else it.optString("problem").ifEmpty { null }, it.optBoolean("both")) }
 
     private fun ask(g: GameEntry, what: String): JSONObject {
         val r = Shelf.store(g.origin!!.store).ask(what, Launch.args(g).put("seen", read(g).opt("seen")), "saves") as JSONObject
+        // A game without saves in the cloud is treated like one from no store.
+        val none = r.optString("verdict") == "none"
+        if (none != read(g).optBoolean("none")) write(g) { put("none", none) }
+        if (none) return r
         if (what != "cloud_look" || r.optString("verdict") == "same") write(g) { put("seen", r.opt("seen")); put("at", System.currentTimeMillis()); put("both", false); remove("problem") }
         return r
     }

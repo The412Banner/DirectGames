@@ -144,7 +144,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     4 -> {
                                         Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; version++ }
                                         if (Settings.touchButtons != "off") {
-                                            Pick("Buttons of a", listOf(Option("Controller", false), Option("Keyboard and mouse", true)), a.keys) { a.keys(it) }
+                                            Pick("Button layout", listOf(Option("Controller", false), Option("Keyboard and mouse", true)), a.keys) { a.keys(it) }
                                             Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; a.redrawButtons(); version++ }
                                             Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; a.redrawButtons(); version++ }
                                             Line("Move buttons") { a.arrange(true) }
