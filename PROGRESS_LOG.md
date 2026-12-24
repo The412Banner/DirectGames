@@ -21,7 +21,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Tested on the Odin with DG_TEXTURES (Turnip and Qualcomm's driver): a test in convert.rs sends every kind (odd size, two layers, long lines, offset) and compares with the processor's result: plain = exact (BC3 to 1/255), small = 34-61 dB, BC6H 40 dB. DiRT Showdown (32-bit, D3D11) looks right at its title; Horizon Zero Dawn (D3D12) runs, its picture not judged yet. A 32-bit game with a driver that places memory by itself could not map memory once textures were ours: fixed (vkMapMemory2 is passed on).
 - The Mali sheet's first line is a choice now: Automatic, Small, Best picture, By the processor. All other switches keep AIO's D3D12 cube drawing, too.
 - Download list, only on Mali: faux123, HonoVK, DanishSalute (Mali-G1) drivers; DXML 0.4.0 from Orion-Packs (bare files are recognised now).
-- DXVK with MaliBridge's changes: only its source is public; `.github/workflows/dxvk-mali.yml` builds it. Where to put the result is open (needs a public place). Its DirectX 12 (MLD3D) is not published.
+- DXVK with MaliBridge's changes: only its source is public, built by a workflow in Nightlies (release dxvk-malibridge); the first build was tried here. Its DirectX 12 (MLD3D) is not published.
 - Not tried on a Mali phone yet.
 
 ## 2026-12-24 3:55 PM EST — Slow frames fix proven on the Odin, 103 MB app tried (feat/stores)
