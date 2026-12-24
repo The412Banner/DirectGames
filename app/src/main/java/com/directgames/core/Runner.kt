@@ -155,9 +155,9 @@ class Runner private constructor(private val process: Process, private val env: 
             env += com.directgames.play.Pads.environment()
             val own = windowsParts.flatMap { it.overrides() }
             if (own.isNotEmpty()) env["WINEDLLOVERRIDES"] = own.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
-            // Finish drawing while new shaders are still being built, instead of stopping for each.
-            env["DXVK_ASYNC"] = "1"
-            env["DXVK_GPLASYNCCACHE"] = "1"
+            val screen = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+            env += DirectX.environment(game, size.split('x').let { it[0].toInt() to it[1].toInt() }, screen.width() to screen.height())
+            DirectX.wrapper(game)?.let { env["WINEDLLOVERRIDES"] = "ddraw=n,b;" + env["WINEDLLOVERRIDES"]; env["CNC_DDRAW_CONFIG_FILE"] = "C:\\windows\\syswow64\\ddraw.ini" }
 
             // Our Vulkan part offers it, and DXVK then tells games.
             if (Hdr.on(context)) { env["DG_HDR"] = "1"; env["DXVK_HDR"] = "1" }
@@ -174,7 +174,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}, ${Presets.of(fex.engine, game).title}\n32-bit programs: ${if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}, ${Presets.of(fex.engine, game).title}\n32-bit programs: ${if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine

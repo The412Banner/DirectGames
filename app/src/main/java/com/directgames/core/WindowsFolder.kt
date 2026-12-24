@@ -10,6 +10,7 @@ object WindowsFolder {
     private val directX = listOf("d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll", "d3d12.dll", "d3d12core.dll")
     /** Our Direct controller stands in for these. */
     val pads = listOf("xinput1_1.dll", "xinput1_2.dll", "xinput1_3.dll", "xinput1_4.dll", "xinput9_1_0.dll", "xinputuap.dll", "dinput.dll", "dinput8.dll")
+    private val wrapped = listOf("ddraw.dll", "ddraw_.dll", "ddraw.ini", "dxwrapper.dll")
     private val fex = listOf("libarm64ecfex", "libwow64fex")
 
     /** Goes up when our video part has to be set up again. */
@@ -100,6 +101,20 @@ object WindowsFolder {
                 val at = File(d, f.name)
                 // A file the game's own installer brought is not a link, and stays.
                 if (p in windowsParts) link(at, f) else if (at.isFile && !Files.isSymbolicLink(at.toPath())) continue else if (own.isFile) link(at, own) else at.delete()
+            }
+            if (folder == "syswow64") {
+                // Old games' DirectDraw: a wrapper where one is chosen. D7VK hands on to Wine's own what it leaves out.
+                val own = File(wine.dir, "lib/wine/$builtin/ddraw.dll")
+                val was = File(d, "ddraw.dll")
+                // One a game's own installer brought stays.
+                if (!was.exists() || Files.isSymbolicLink(was.toPath())) {
+                    for (name in wrapped) File(d, name).delete()
+                    if (own.isFile) link(was, own)
+                    DirectX.wrapper(game)?.let { w ->
+                        for (f in w.listFiles().orEmpty()) if (f.extension == "ini") f.copyTo(File(d, f.name), overwrite = true) else link(File(d, f.name), f)
+                        if (own.isFile) link(File(d, "ddraw_.dll"), own)
+                    }
+                }
             }
             for (name in pads) File(Paths.files, "pads/$folder/$name").takeIf { it.isFile }?.let { link(File(d, name), it) }
             // It passes keyboard and mouse on to Wine's own DirectInput, under these names.

@@ -61,6 +61,7 @@ private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) 
     Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
     open?.let { t ->
         if (t == PartType.FEX) TranslatorSheet(Translation(null), { open = null }, { k -> open = null; files { addType = k; adding = true } }) { version++ }
+        else if (t == PartType.DXVK) DirectXSheet(null, { open = null }, { open = null; files { addType = t; adding = true } }) { version++ }
         else PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
             Settings.setPart(t, it); version++; open = null
         }
@@ -156,6 +157,30 @@ private val sizes = GameEntry.SIZES.map { Option<String?>(it, it) }
 private val syncs = Sync.entries.map { Option<String?>(it.title, it.id) }
 private val arts = listOf(Option("3D", "3d"), Option("Flat", "flat"), Option("Off", "off"))
 private fun recommended(what: String? = null) = Option<String?>(RECOMMENDED, null, what)
+
+/** DXVK's version and its settings, for all games or for one. */
+@Composable
+private fun DirectXSheet(game: GameEntry?, onClose: () -> Unit, onAdd: (() -> Unit)? = null, keep: ((GameEntry) -> GameEntry) -> Unit = {}, onChange: () -> Unit = {}) {
+    var version by remember { mutableIntStateOf(0) }
+    var remove by remember { mutableStateOf<Part?>(null) }
+    val type = PartType.DXVK
+    fun part(n: String?) { if (game != null) keep { it.copy(parts = if (n == null) it.parts - type else it.parts + (type to n)) } else Settings.setPart(type, n); version++; onChange() }
+    // What is the same as in general is not kept, so that it follows.
+    fun set(d: DirectX, v: String?) { if (game != null) keep { it.copy(directX = if (v == null || v == d.of(null)) it.directX - d else it.directX + (d to v)) } else Settings.setDirectX(d, v?.takeIf { it != d.usual }); version++; onChange() }
+    remove?.let { p -> RemovePart(p, { remove = null }) { if (Settings.part(type) == p.name) part(null); remove = null }; return }
+    Sheet(type.title, onClose, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd() } }) else null) {
+        version.let {
+            val own = if (game != null) game.parts[type] else Settings.part(type)
+            PartPick("DXVK version", type, own) { part(it) }
+            for (d in DirectX.entries) {
+                val now = d.of(game)
+                if (d.isSwitch) Line(d.title, onOff(now == "on")) { set(d, if (now == "on") "off" else "on") }
+                else Pick(d.title, d.choices.map { Option(it.second, it.first) }, now) { set(d, it) }
+            }
+            if (onAdd != null) Components.list(type).filter { !it.ours }.let { l -> if (l.isNotEmpty()) { Heading("Remove"); for (p in l) Line(p.name, warn = true) { remove = p } } }
+        }
+    }
+}
 
 private const val TRANSLATOR = "PC code translator"
 
@@ -317,6 +342,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
         open == "name" -> TextSheet("Name", game.name, { open = "" }) { n -> if (n.isNotBlank()) save { it.copy(name = n.trim()) } else open = "" }
         open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { n -> save { it.copy(arguments = n.trim()) } }
+        open == "directx" -> DirectXSheet(game, { open = "" }, keep = { how -> keep(how) })
         open == "translator" -> TranslatorSheet(Translation(game) { how -> keep(how) }, { open = "" })
         open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
         open == "remove" -> {
@@ -357,7 +383,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     LayoutLines(game.layout, true, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null, directX = emptyMap()) } }
                     Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
                 }
                 "Frames" -> {
@@ -371,7 +397,10 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     PictureLines(game.shape, game.look, { v -> keep { it.copy(shape = v) } }) { l -> keep { it.copy(look = l) } }
                 }
                 "System" -> {
-                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE)) part(t)
+                    part(PartType.DRIVER)
+                    Line(PartType.DXVK.title, game.parts[PartType.DXVK] ?: RECOMMENDED) { open = "directx" }
+                    part(PartType.VKD3D)
+                    part(PartType.WINE)
                     Line(TRANSLATOR, Translation(game).says) { open = "translator" }
                     PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
                     Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }

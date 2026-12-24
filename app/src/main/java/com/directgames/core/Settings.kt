@@ -29,6 +29,8 @@ object Settings {
     /** General choices of presets (core/Presets.kt), and whether Box64 runs 32-bit programs. */
     fun preset(e: Engine): String? = data.optString("preset_${e.name}").ifEmpty { null }
     fun setPreset(e: Engine, id: String?) = set("preset_${e.name}", id)
+    fun directX(d: DirectX): String? = data.optString("dx_${d.name}").ifEmpty { null }
+    fun setDirectX(d: DirectX, v: String?) = set("dx_${d.name}", v)
     var boxed: Boolean
         get() = data.optBoolean("boxed")
         set(v) = set("boxed", v)

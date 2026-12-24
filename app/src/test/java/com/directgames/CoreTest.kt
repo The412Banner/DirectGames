@@ -81,6 +81,16 @@ class CoreTest {
         assertEquals("PERFORMANCE_TSO", Presets.pick(Engine.FEX, "gone", null).id)
     }
 
+    @Test fun `DXVK is told what was chosen`() {
+        val usual = DirectX.environment({ it.usual }, 1280 to 720, 1920 to 1080)
+        assertEquals(mapOf("DXVK_ASYNC" to "1", "DXVK_GPLASYNCCACHE" to "1"), usual)
+        val v = mapOf(DirectX.ASYNC to "off", DirectX.CACHE to "off", DirectX.CAP to "60", DirectX.FILTER to "16", DirectX.SHARP to "auto")
+        // A phone held upright still shows the game sideways.
+        assertEquals(mapOf("DXVK_FRAME_RATE" to "60", "DXVK_CONFIG" to "dxgi.maxFrameRate = 60; d3d9.maxFrameRate = 60; d3d9.samplerAnisotropy = 16; d3d11.samplerAnisotropy = 16; d3d9.samplerLodBias = -0.58; d3d11.samplerLodBias = -0.58"), DirectX.environment({ v[it] ?: it.usual }, 1280 to 720, 1080 to 1920))
+        assertEquals(0f, DirectX.bias(1920 to 1080, 1920 to 1080), 0f)
+        for (d in DirectX.entries) assertTrue(d.title, d.isSwitch || d.choices.any { it.first == d.usual })
+    }
+
     @Test fun `saves can be laid over a new Windows`() {
         val c = temp.newFolder("one"); File(c, "users/xuser/Documents/a").apply { parentFile!!.mkdirs(); writeText("mine") }
         val zip = temp.newFile("over.zip"); Saves.write(Saves.files(c, null), "m", zip)

@@ -145,6 +145,17 @@ class HomeTest(private val name: String, private val screen: String) {
         Paths.library.writeText(list)
     }
 
+    @Test fun `DXVK's settings have their own sheet`() {
+        rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("System").performClick(); rule.waitForIdle(); shot("options-system")
+        rule.onNodeWithText("DirectX 8-11").performScrollTo().performClick(); rule.waitForIdle(); shot("directx")
+        rule.onNodeWithText("Async shaders").performClick(); rule.waitForIdle()
+        assertEquals("off", DirectX.ASYNC.of(Library.load().first { it.id == "g1" }))
+        assertEquals("on", DirectX.ASYNC.of(null))
+        rule.onNodeWithText("Async shaders").performClick(); rule.waitForIdle()
+        assertEquals(emptyMap<DirectX, String>(), Library.load().first { it.id == "g1" }.directX)
+    }
+
     @Test fun `the translator has two tabs`() {
         for ((t, n, f) in listOf(Triple("fex", "FEX 2612", "libarm64ecfex"), Triple("fex", "Box64EC 0.4.5", "box64ec"), Triple("fex", "Cross86 0.1.0", "libarm64ecfex"), Triple("box64", "Box64 0.4.4", "wowbox64")))
             File(Paths.components, "$t/$n/system32/$f.dll").apply { parentFile!!.mkdirs(); writeText("x"); File(parentFile!!.parentFile, "part.json").writeText("""{"name":"$n","ours":true}""") }
