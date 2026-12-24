@@ -45,6 +45,8 @@ import kotlin.math.roundToInt
 /** One running game, full screen. */
 class GameActivity : ComponentActivity() {
     companion object {
+        private const val CLOSING = "Closing the game"
+
         /** Starts [game], or [program] in the game's Windows folder, or only its [desktop]. */
         fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false, /** How a Steam game starts this time. */ how: String? = null) =
             context.startActivity(Intent(context, GameActivity::class.java).putExtra("how", how).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
@@ -154,9 +156,9 @@ class GameActivity : ComponentActivity() {
 
     private fun saves(entry: GameEntry, choose: Boolean) {
         if (!CloudSaves.on(entry) || !Launch.online(this)) return
-        ui.post { step = "Cloud saves" }
+        ui.post { step = "Syncing saves with ${entry.origin!!.store.title}" }
         CloudSaves.sync(entry, if (choose) { h, t -> val q = Question(h, t); ui.post { question = q }; q.answer.get() } else null)
-        ui.post { step = "" }
+        ui.post { step = if (leaving) CLOSING else "" }
     }
 
     /** What the game's store does before the start: saves, its own helpers, the arguments. */
@@ -182,7 +184,7 @@ class GameActivity : ComponentActivity() {
         if (s == StoreId.STEAM) ui.post { when (what) {
             "achievement" -> notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"))
             "message" -> if (!menu) notes += Note(o.optString("name"), o.optString("text"), null)
-            "start" -> { if (o.optBoolean("wrong")) refused = o.optString("text"); if (loading) step = o.optString("text") }
+            "start" -> if (!leaving) { if (o.optBoolean("wrong")) refused = o.optString("text"); if (loading) step = o.optString("text") }
         } }
         Unit
     }
@@ -212,11 +214,12 @@ class GameActivity : ComponentActivity() {
                 if (engine == null && s.games > 0) engine = if (s.openGl) "OpenGL" else r.engine()
             }
             val shown = Screen.stats().frames > 0
+            if (shown || ending) ui.post { closing() }
             val why = refused ?: r.reason()
             if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
-                ui.post { step = "Cloud saves" }
+                ui.post { step = "Syncing saves with Xbox" }
                 runCatching { Shelf.store(StoreId.XBOX).ask("saves", Launch.args(entry).put("wine", r.toJson().get("wine")).put("env", r.toJson().get("env")), "saves") }.onFailure { android.util.Log.w("DirectGames", "saves", it) }
-                ui.post { step = "" }
+                ui.post { step = CLOSING }
             }
             val missing = r.missing()
             r.stop()
@@ -230,6 +233,7 @@ class GameActivity : ComponentActivity() {
                 if (entry.origin.store == StoreId.XBOX || entry.origin.store == StoreId.STEAM) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
                 if (shown) saves(entry, false)
             }
+            if (Settings.autoBackup && program == null && !desktop) ui.post { step = "Backing up saves" }
             if (Settings.autoBackup && program == null && !desktop) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
             ui.post {
                 if (ending || shown || program != null || desktop) finish() else { problem = why; loading = false }
@@ -248,14 +252,14 @@ class GameActivity : ComponentActivity() {
             hud?.read(s)
             if (s.fps > 0) reach.add(System.currentTimeMillis(), s.fps, allowed)
             if (openGl != s.openGl) { openGl = s.openGl; engine = null }
-            if (loading && !ending) bar?.let { l ->
+            if (loading && !ending && !leaving) bar?.let { l ->
                 val now = System.currentTimeMillis()
                 val there = s.games > 0 || s.windows
                 if (fetching || question != null) startedAt = now
                 else if (fullAt == 0L) {
                     progress = l.at(now - startedAt, there, s.built)
                     if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
-                } else if (now - fullAt >= 250) { loading = false; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
+                } else if (now - fullAt >= 250) { loading = false; step = ""; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
             }
             showButtons()
             // On the desktop there is nothing to count until a game runs in it.
@@ -422,13 +426,19 @@ class GameActivity : ComponentActivity() {
         getSystemService(InputMethodManager::class.java).let { it.restartInput(view); it.showSoftInput(view, 0) }
     }
 
+    private fun closing() {
+        menu = false
+        leaving = true
+        loading = true
+        step = CLOSING
+        hud?.holder?.visibility = View.GONE
+    }
+
     fun quit() {
         answer(CloudSaves.Side.NEITHER)
         Engine.takeIf { game?.origin != null }?.halt("start")
         ending = true
-        menu = false
-        leaving = true
-        loading = true
+        closing()
         thread(name = "quit") {
             // First politely, so that the game can save.
             Screen.close()

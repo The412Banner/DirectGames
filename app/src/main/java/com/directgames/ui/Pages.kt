@@ -27,6 +27,7 @@ import com.directgames.play.GameActivity
 import com.directgames.play.Hud
 import com.directgames.stores.CloudSaves
 import com.directgames.stores.Downloads
+import com.directgames.stores.StoreId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -356,9 +357,17 @@ private fun cloud(s: CloudSaves.State) = when { s.both -> "Which saves?"; s.prob
 fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit) -> Unit, onChange: () -> Unit) {
     var open by remember { mutableStateOf<GameEntry?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    // One tab for what the user added, one for each store there are games of.
+    val kinds = remember(games) { listOf<StoreId?>(null).filter { games.any { g -> g.origin == null } } + StoreId.entries.filter { s -> games.any { it.origin?.store == s } } }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val turn by activity.turn
+    var seen by remember { mutableIntStateOf(turn) }
+    LaunchedEffect(turn) { if (turn != seen) { if (kinds.isNotEmpty()) tab = Math.floorMod(tab + turn - seen, kinds.size); seen = turn } }
+    val kind = kinds.getOrNull(tab.coerceIn(0, maxOf(0, kinds.size - 1)))
     Page {
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
-        version.let { for (g in games) Line(g.name, CloudSaves.state(g)?.takeIf { CloudSaves.on(g) }?.let(::cloud) ?: Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None", icon = g.origin?.let { o -> { Drawn(o.store.picture, 22) } }) { files { open = g } } }
+        else TabRow(kinds.map { it?.short ?: "Added" }, kinds.indexOf(kind)) { tab = it }
+        version.let { for (g in games.filter { it.origin?.store == kind }) Line(g.name, CloudSaves.state(g)?.takeIf { CloudSaves.on(g) }?.let(::cloud) ?: Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None", icon = g.origin?.let { o -> { Drawn(o.store.picture, 22) } }) { files { open = g } } }
     }
     open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }
 }
