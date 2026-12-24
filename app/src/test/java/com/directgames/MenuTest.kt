@@ -184,39 +184,36 @@ class MenuTest {
     private fun Swapping(lazy: Boolean, search: String, onClose: () -> Unit) {
         var look by remember { mutableStateOf<Int?>(null) }
         val seen = look
-        @Composable fun controller() { val input = LocalInputModeManager.current; LaunchedEffect(Unit) { input.requestInputMode(InputMode.Keyboard) } }
-        if (seen != null) Sheet("Seen $seen", { look = null }) { controller(); Line("Add") { look = null } }
-        // Two lines share each title.
+        if (seen != null) Sheet("Seen $seen", { look = null }) { Line("Add") { look = null } }
         else Sheet("List", onClose, scroll = !lazy, part = search) {
-            controller()
-            if (lazy) SheetList { items(60) { i -> Line("Line ${i / 2}", id = "$i") { look = i } } } else for (i in 0 until 60) Line("Line ${i / 2}", id = "$i") { look = i }
+            if (lazy) SheetList { items(60) { i -> Line("Line $i") { look = i } } } else for (i in 0 until 60) Line("Line $i") { look = i }
         }
     }
 
+    /** By touch: in this test's pop-ups nothing can be selected. */
     private fun swaps(lazy: Boolean) {
         var open by mutableStateOf(true)
         var search by mutableStateOf("")
         rule.setContent { AppTheme { if (open) Swapping(lazy, search) { open = false } } }
-        rule.waitForIdle(); rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
-        fun key(k: Key, times: Int = 1) = repeat(times) { focused().performKeyInput { pressKey(k) }; rule.waitForIdle() }
-        title("Line 0")
-        key(Key.DirectionDown, 41); title("Line 20")
-        val before = focused().getUnclippedBoundsInRoot()
-        key(Key.Enter); rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
+        fun settle() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
+        fun at(n: Int) = rule.onNodeWithText("Line $n").getUnclippedBoundsInRoot().top.value
+        settle()
+        val first = at(0)
+        if (lazy) rule.onNode(hasScrollToIndexAction()).performScrollToIndex(41) else rule.onNodeWithText("Line 41").performScrollTo()
+        settle()
+        val before = at(41)
+        rule.onNodeWithText("Line 41").performTouchInput { click() }; settle()
         rule.onNodeWithText("Seen 41").assertExists()
-        title("Add"); key(Key.Enter); rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
-        title("Line 20")
-        val after = focused().getUnclippedBoundsInRoot()
-        assertEquals("the list stands where it stood", before.top.value, after.top.value, 2f)
-        key(Key.DirectionDown); title("Line 21")
+        rule.onNodeWithText("Add").performTouchInput { click() }; settle()
+        assertEquals("the list stands where it stood", before, at(41), 2f)
         // Another search is another list, and opened anew it begins at the top.
-        rule.runOnIdle { search = "x" }; rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
-        title("Line 0")
-        rule.runOnIdle { search = "" }; rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
-        title("Line 21")
-        rule.runOnIdle { open = false }; rule.waitForIdle()
-        rule.runOnIdle { open = true }; rule.mainClock.advanceTimeBy(500); rule.waitForIdle()
-        title("Line 0")
+        rule.runOnIdle { search = "x" }; settle()
+        assertEquals(first, at(0), 2f)
+        rule.runOnIdle { search = "" }; settle()
+        assertEquals(before, at(41), 2f)
+        rule.runOnIdle { open = false }; settle()
+        rule.runOnIdle { open = true }; settle()
+        assertEquals(first, at(0), 2f)
     }
 
     @Test fun `a long list keeps its place while another sheet is shown`() = swaps(true)

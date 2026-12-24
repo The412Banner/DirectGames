@@ -83,10 +83,10 @@ class ButtonsPicture {
         assertEquals(null, Picture.small("no picture".toByteArray()))
 
         fun b64(b: ByteArray) = java.util.Base64.getEncoder().encodeToString(b)
-        fun button(icon: Int, x: Double, tint: Boolean, alone: Boolean) = """{"type":"BUTTON","shape":"CIRCLE","bindings":["KEY_E"],"scale":2,"x":$x,"y":0.3,"toggleSwitch":false,"text":"","iconId":$icon,"customIconTintEnabled":$tint,"customIconAsButton":$alone}"""
+        fun button(icon: Int, x: Double, tint: Boolean, alone: Boolean) = """{"type":"BUTTON","shape":"CIRCLE","bindings":["GAMEPAD_BUTTON_A"],"scale":2,"x":$x,"y":0.3,"toggleSwitch":false,"text":"","iconId":$icon,"customIconTintEnabled":$tint,"customIconAsButton":$alone}"""
         val text = """{"id":1,"name":"Shared","customAccentEnabled":true,"customAccentColor":-65281,"customIcons":[{"id":100,"png":"${b64(red)}"},{"id":150,"png":"${b64(png(1600, 800, Color.GREEN))}"},{"id":151,"png":"${b64("broken".toByteArray())}"}],
             "elements":[${button(100, 0.1, false, true)},${button(100, 0.3, true, true)},${button(150, 0.5, false, false)},${button(7, 0.7, false, false)},${button(151, 0.9, false, true)},
-            {"type":"STICK","shape":"CIRCLE","bindings":["KEY_W","KEY_D","KEY_S","KEY_A"],"scale":1.5,"x":0.2,"y":0.75,"toggleSwitch":false,"text":"","iconId":0,"stickBaseIconId":150,"stickKnobIconId":100,"customIconTintEnabled":false}]}"""
+            {"type":"STICK","shape":"CIRCLE","bindings":["GAMEPAD_LEFT_THUMB_UP","GAMEPAD_LEFT_THUMB_RIGHT","GAMEPAD_LEFT_THUMB_DOWN","GAMEPAD_LEFT_THUMB_LEFT"],"scale":1.5,"x":0.2,"y":0.75,"toggleSwitch":false,"text":"","iconId":0,"stickBaseIconId":150,"stickKnobIconId":100,"customIconTintEnabled":false}]}"""
         val taken = Layout.take(Layout.small(Layout.read(org.json.JSONObject(text), "look")))
         val l = Layout.of(taken.id)
         assertEquals(setOf(100, 150), l.pictures.keys)
