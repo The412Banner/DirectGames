@@ -143,11 +143,13 @@ fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = fals
     }
 }
 
-/** One line of a list: a title, and its value or a mark on the right. */
+/** One line of a list: a title, and its value or a mark on the right. [open]: it drops something down. */
 @Composable
-fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, open: Boolean? = null, onClick: () -> Unit) {
+    val lines = LocalLines.current
     Row(
-        Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.015f, focus, onLong = onLong, onClick = onClick)
+        Modifier.fillMaxWidth().then(if (lines != null && lines.last == title) Modifier.focusRequester(lines.focus) else Modifier)
+            .choice(RoundedCornerShape(14.dp), 1.015f, focus, onFocus = { lines?.used(title) }, onLong = onLong) { lines?.used(title); onClick() }
             .background(if (chosen) Cyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -155,18 +157,20 @@ fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Bo
         Text(title, Modifier.weight(1f), color = if (warn) MaterialTheme.colorScheme.error else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         if (chosen) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
+        if (open != null) Text(if (open) "▴" else "▾", color = Color.White.copy(alpha = 0.45f))
     }
 }
 
-/** Puts the controller's focus on the first choice as soon as there is one. */
+/** Puts the controller's focus on [better] if that is there, else on the first choice, as soon as there is one. */
 @Composable
-fun FocusFirst(on: FocusRequester, key: Any?) {
+fun FocusFirst(on: FocusRequester, key: Any?, better: FocusRequester? = null) {
     val input = LocalInputModeManager.current
     LaunchedEffect(key) {
         // After a touch Android hides the focus until a button is pressed; with a controller
         // attached it is wanted at once. Lists that are still loading get a few more tries.
         if (InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) }) input.requestInputMode(InputMode.Keyboard)
         repeat(20) {
+            if (better != null && runCatching { better.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             if (runCatching { on.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             delay(80)
         }
@@ -200,6 +204,7 @@ fun shoulder(e: KeyEvent): Int = when (e.key) {
 fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val start = remember { FocusRequester() }
+        val picks = remember(tab) { Picks() }
         FocusFirst(start, title to tab)
         Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
             Column(
@@ -218,7 +223,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
                 if (tabs.isNotEmpty()) TabRow(tabs, tab, onPick = onTab)
-                Column(Modifier.weight(1f, fill = false).focusRequester(start).focusGroup().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                CompositionLocalProvider(LocalPicks provides picks) { Column(Modifier.weight(1f, fill = false).focusRequester(start).focusGroup().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content) }
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }
         }

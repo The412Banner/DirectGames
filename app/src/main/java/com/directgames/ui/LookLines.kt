@@ -1,70 +1,65 @@
 package com.directgames.ui
 
 import androidx.compose.runtime.Composable
+import com.directgames.core.GameEntry
 import com.directgames.core.Look
 import com.directgames.core.Lossless
 import com.directgames.core.Pace
 import kotlin.math.roundToInt
 
-/** The value after [now], starting over after the last. */
-internal fun next(now: Int, vararg steps: Int) = steps[(steps.indexOf(now) + 1) % steps.size]
-
-private fun percent(v: Int) = if (v == 0) "Off" else "$v %"
-private fun signed(v: Int) = if (v > 0) "+$v" else "$v"
+internal fun percents(vararg v: Int, off: Boolean = false) = v.map { Option(if (off && it == 0) "Off" else "$it %", it) }
+private fun signed(vararg v: Int) = v.map { Option(if (it > 0) "+$it" else "$it", it) }
+internal fun named(names: List<String>) = names.mapIndexed { i, n -> Option(n, i) }
 
 /** Asks for the user's Lossless.dll. */
 @Composable
 fun LosslessPicker(onClose: () -> Unit, onPick: (java.io.File) -> Unit) = FilePicker("Choose Lossless.dll", onClose, folder = false, accept = { it.extension.equals("dll", true) }, onPick = onPick)
 
-/** Enlargement and frame generation; [lossless] is asked for when LSFG has no file yet. */
+/** Frame generation. Only LSFG needs the user's file; [lossless] asks for it, [adding] = it is being taken in. */
 @Composable
-fun FrameLines(look: Look, lossless: () -> Unit, set: (Look) -> Unit) {
-    Line("Upscaling", Look.SCALING[look.scaling]) { set(look.copy(scaling = next(look.scaling, *Look.SCALING.keys.toIntArray()))) }
-    if (look.scaling == 4 || look.scaling == 7 || look.scaling == 3 || look.scaling == 8) Line("Sharpness", "${look.sharpness} %") { set(look.copy(sharpness = next(look.sharpness, 0, 25, 50, 75, 100))) }
-    Line("Frame generation", Look.MADE[look.made]) { set(look.copy(made = (look.made + 1) % Look.MADE.size)) }
-    if (look.made != 0) {
-        Line("Multiplier", "×${look.times}") { set(look.copy(times = next(look.times, 2, 3, 4))) }
-        Line("Motion detail", "${look.detail} %") { set(look.copy(detail = next(look.detail, 25, 50, 80, 100))) }
+fun MadeLines(look: Look, adding: Boolean, lossless: () -> Unit, set: (Look) -> Unit) {
+    Pick("Frame generation", named(Look.MADE), look.made) { v ->
+        set(look.copy(made = v))
+        if (v == Look.LSFG && !Lossless.there && !adding) lossless()
     }
-    if (look.made == Look.LSFG) {
-        Line("LSFG version", Look.MODELS[look.model]) { set(look.copy(model = (look.model + 1) % Look.MODELS.size)) }
-        Line("Lossless.dll", if (Lossless.there) "Added" else "Choose") { lossless() }
-    }
+    if (look.made == Look.LSFG) Line("Lossless.dll", if (adding) "Adding…" else if (Lossless.there) "Added" else "Choose") { if (!adding) lossless() }
+    if (look.made != 0) Pick("Multiplier", listOf(2, 3, 4).map { Option("×$it", it) }, look.times) { set(look.copy(times = it)) }
+    if (look.made == Look.LSFG) Pick("LSFG version", named(Look.MODELS), look.model) { set(look.copy(model = it)) }
+    if (look.made != 0) Pick("Motion detail", percents(25, 50, 80, 100), look.detail) { set(look.copy(detail = it)) }
 }
 
-/** With frame generation only the limits that fit the display evenly are offered. */
+/** The usual limits up to the display's rate; with frame generation only those it shows evenly. [general]: null offers no "Recommended". */
 @Composable
-fun LimitLine(limit: Int, look: Look, hz: Int, rates: List<Float>, set: (Int) -> Unit) {
+fun LimitPick(limit: Int?, general: Int?, look: Look, hz: Int, rates: List<Float>, set: (Int?) -> Unit) {
     val usable = rates.filter { it.roundToInt() == hz }.ifEmpty { rates }
-    val steps = if (look.made == 0) emptyList() else Pace.steps(look.times, usable)
-    if (steps.isEmpty()) {
-        Line("Frame limit", if (limit == 0) "Off" else "$limit") { set(next(limit, 0, 30, 40, 60, 90, 120)) }
-    } else {
-        val now = Pace.step(limit, look.times, usable)
-        Line("Frame limit", (now ?: steps[0]).name) { set(steps[(steps.indexOf(now) + 1) % steps.size].fps) }
-    }
+    val steps = if (look.making) Pace.steps(look.times, usable) else emptyList()
+    val first = if (general != null) listOf(Option<Int?>("Recommended", null)) else emptyList()
+    if (steps.isEmpty()) Pick("Frame limit", first + Option<Int?>("Off", 0) + Pace.limits(usable).map { Option<Int?>("$it FPS", it) }, limit) { set(it) }
+    else Pick("Frame limit", first + steps.map { Option<Int?>(it.name, it.fps) }, limit?.let { Pace.step(it, look.times, usable)?.fps }) { set(it) }
 }
 
 @Composable
-fun RefreshLine(hz: Int, rates: List<Float>, set: (Int) -> Unit) {
-    val all = listOf(0) + rates.map { it.roundToInt() }.distinct().sortedDescending()
-    if (all.size > 2) Line("Refresh rate", if (hz == 0) "Matches the game" else "$hz Hz") { set(all[(all.indexOf(hz) + 1) % all.size]) }
+fun RefreshPick(hz: Int, rates: List<Float>, set: (Int) -> Unit) {
+    val all = rates.map { it.roundToInt() }.distinct().sortedDescending()
+    if (all.size > 1) Pick("Refresh rate", listOf(Option("Matches the game", 0)) + all.map { Option("$it Hz", it) }, hz) { set(it) }
 }
 
 @Composable
-fun EffectLines(look: Look, set: (Look) -> Unit) {
-    Line("Sharpen", percent(look.sharpen)) { set(look.copy(sharpen = next(look.sharpen, 0, 25, 50, 75, 100))) }
-    Line("Smooth edges", onOff(look.fxaa)) { set(look.copy(fxaa = !look.fxaa)) }
-    Line("Smooth colours", percent(look.deband)) { set(look.copy(deband = next(look.deband, 0, 50, 100, 150, 200))) }
-    Line("HDR look", onOff(look.hdr)) { set(look.copy(hdr = !look.hdr)) }
-    Line("Brightness", signed(look.brightness)) { set(look.copy(brightness = next(look.brightness, 0, 5, 10, 15, 20, 30, -20, -15, -10, -5))) }
-    Line("Contrast", signed(look.contrast)) { set(look.copy(contrast = next(look.contrast, 0, 5, 10, 15, 20, 30))) }
-    Line("Gamma", "%.1f".format(look.gamma / 100f)) { set(look.copy(gamma = next(look.gamma, 100, 110, 120, 140, 160, 70, 80, 90))) }
-    Line("Colour", "${look.saturation} %") { set(look.copy(saturation = next(look.saturation, 100, 110, 120, 140, 160, 0, 60, 80))) }
-    Line("CRT screen", onOff(look.crt)) { set(look.copy(crt = !look.crt)) }
-    Line("Old TV", onOff(look.ntsc)) { set(look.copy(ntsc = !look.ntsc)) }
-    Line("Cartoon", onOff(look.toon)) { set(look.copy(toon = !look.toon)) }
-    if (look.copy(scaling = 0, sharpness = 50, made = 0, times = 2, detail = 80, model = 0) != Look()) Line("All off") {
-        set(Look(scaling = look.scaling, sharpness = look.sharpness, made = look.made, times = look.times, detail = look.detail, model = look.model))
+fun VsyncPick(v: Int, set: (Int) -> Unit) = Pick("Vsync", named(GameEntry.VSYNC), v) { set(it) }
+
+/** Shape, enlargement, screen effects and colours. */
+@Composable
+fun PictureLines(shape: Int, look: Look, setShape: (Int) -> Unit, set: (Look) -> Unit) {
+    Pick("Shape", named(GameEntry.SHAPES), shape) { setShape(it) }
+    Pick("Upscaling", Look.SCALING.map { (id, name) -> Option(name, id) }, look.scaling) { set(look.copy(scaling = it)) }
+    if (look.scaling in Look.SHARPENING) Pick("Sharpness", percents(0, 25, 50, 75, 100), look.sharpness) { set(look.copy(sharpness = it)) }
+    PickSome("Screen effects", Look.EFFECTS.map { Option(it, it) }, look.effects) { set(look.switch(it)) }
+    Pick("Sharpen", percents(0, 25, 50, 75, 100, off = true), look.sharpen) { set(look.copy(sharpen = it)) }
+    Pick("Smooth colours", percents(0, 50, 100, 150, 200, off = true), look.deband) { set(look.copy(deband = it)) }
+    Fold("Colours", if (look.brightness == 0 && look.contrast == 0 && look.gamma == 100 && look.saturation == 100) "Normal" else "Changed") {
+        Pick("Brightness", signed(-20, -10, -5, 0, 5, 10, 20, 30), look.brightness) { set(look.copy(brightness = it)) }
+        Pick("Contrast", signed(0, 5, 10, 15, 20, 30), look.contrast) { set(look.copy(contrast = it)) }
+        Pick("Gamma", listOf(70, 80, 90, 100, 110, 120, 140, 160).map { Option("%.1f".format(it / 100f), it) }, look.gamma) { set(look.copy(gamma = it)) }
+        Pick("Saturation", percents(0, 60, 80, 100, 110, 120, 140, 160), look.saturation) { set(look.copy(saturation = it)) }
     }
 }

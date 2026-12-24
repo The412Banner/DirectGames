@@ -77,6 +77,14 @@ object Settings {
         get() = if (data.has("hudX")) data.optDouble("hudX").toFloat() to data.optDouble("hudY").toFloat() else null
         set(v) { set("hudX", v?.first?.toDouble()); set("hudY", v?.second?.toDouble()) }
 
+    /** Where the in-game menu was left: its tab, and the line used last in each tab. */
+    var menuTab: Int
+        get() = data.optInt("menuTab")
+        set(v) = set("menuTab", v)
+
+    fun menuLine(tab: Int): String? = data.optString("menuLine$tab").ifEmpty { null }
+    fun setMenuLine(tab: Int, line: String) = set("menuLine$tab", line)
+
     var autoBackup: Boolean
         get() = data.optBoolean("autoBackup", true)
         set(v) = set("autoBackup", v)

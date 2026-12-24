@@ -354,6 +354,18 @@ class CoreTest {
         assertEquals("40 → 120", Pace.step(40, 3, odin)?.name)
     }
 
+    @Test fun `the usual limits end at what the display shows`() {
+        assertEquals(listOf(30, 40, 60, 90, 120), Pace.limits(listOf(60f, 120.00001f)))
+        assertEquals(listOf(30, 40, 60), Pace.limits(listOf(60f)))
+        assertEquals(listOf(30, 40, 60, 90, 120, 144), Pace.limits(listOf(144f)))
+    }
+
+    @Test fun `screen effects are switched by name`() {
+        for (e in Look.EFFECTS) assertEquals(setOf(e), Look().switch(e).effects)
+        assertEquals(Look(), Look().switch("Old TV").switch("Old TV"))
+        assertEquals(setOf("Smooth edges", "Cartoon"), Look(fxaa = true, toon = true).effects)
+    }
+
     @Test fun `the refresh rate follows what is shown`() {
         val odin = listOf(120.00001f, 60.000004f)
         assertEquals(60.000004f, Pace.refresh(60, odin), 0f)

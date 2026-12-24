@@ -4,15 +4,15 @@ import java.io.File
 
 /** The user's own copy of Lossless Scaling. LSFG's shaders are read from it on the phone; the app brings none. */
 object Lossless {
-    init { System.loadLibrary("dgextra") }
-
     private val folder get() = File(Paths.files, "lsfg")
     private val dll get() = File(folder, "Lossless.dll")
     private val shaders get() = File(folder, "shaders.cache")
 
     val there get() = dll.isFile
 
+    private val native by lazy { System.loadLibrary("dgextra") }
     @JvmStatic private external fun prepare(dll: String, cache: String): Int
+    private fun translate(dll: File, cache: File): Int { native; return prepare(dll.path, cache.path) }
 
     /** Takes [file] in after checking it. Returns what is wrong with it, or null. */
     @Synchronized fun add(file: File): String? {
@@ -21,7 +21,7 @@ object Lossless {
         val cache = File(folder, "next.cache")
         try {
             file.copyTo(next, overwrite = true)
-            reason(prepare(next.path, cache.path))?.let { return it }
+            reason(translate(next, cache))?.let { return it }
             if (!next.renameTo(dll) || !cache.renameTo(shaders)) return "The file could not be kept"
             return null
         } catch (e: java.io.IOException) {
@@ -33,7 +33,7 @@ object Lossless {
     }
 
     /** The shaders ready for use, or null without a Lossless.dll. Takes a moment after an update of the app. */
-    @Synchronized fun ready(): File? = shaders.takeIf { there && prepare(dll.path, shaders.path) == 0 }
+    @Synchronized fun ready(): File? = shaders.takeIf { there && translate(dll, shaders) == 0 }
 
     private fun reason(status: Int) = when (status) {
         0 -> null

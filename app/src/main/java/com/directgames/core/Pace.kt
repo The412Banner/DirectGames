@@ -19,6 +19,9 @@ object Pace {
         return n >= 1 && abs(hz - n * shown) <= 0.01f * hz
     }
 
+    /** The usual limits, up to what the display can show. */
+    fun limits(rates: List<Float>): List<Int> = (rates.maxOrNull() ?: 60f).roundToInt().let { top -> listOf(30, 40, 60, 90, 120, 144, 165).filter { it < top } + top }
+
     /** The steps for a multiplier: each refresh rate shared out evenly, fastest first. */
     fun steps(times: Int, rates: List<Float>): List<Step> = rates.map { it.roundToInt() }.distinct().filter { it % times == 0 && it / times >= LOWEST }
         .map { Step(it / times, times, it) }.distinctBy { it.fps }.sortedByDescending { it.fps }

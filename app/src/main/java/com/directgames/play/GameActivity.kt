@@ -19,6 +19,7 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.directgames.core.*
 import com.directgames.ui.GameOverlay
+import com.directgames.ui.LineMemory
+import com.directgames.ui.Picks
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 import kotlin.math.abs
@@ -41,6 +44,10 @@ class GameActivity : ComponentActivity() {
     var game by mutableStateOf<GameEntry?>(null); private set
     var loading by mutableStateOf(true); private set
     var menu by mutableStateOf(false)
+    /** The menu opens again as it was left. */
+    val picks = Picks()
+    val lines = List(5) { t -> LineMemory(Settings.menuLine(t)) }
+    val scrolls = List(5) { ScrollState(0) }
     var problem by mutableStateOf<String?>(null); private set
     var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
@@ -244,7 +251,7 @@ class GameActivity : ComponentActivity() {
         val g = game ?: return
         val fixed = modes.filter { it.refreshRate.roundToInt() == g.hz }
         val usable = fixed.map { it.refreshRate }.ifEmpty { rates }
-        val making = g.look.made != 0
+        val making = g.look.making
         val step = if (making) Pace.step(limit, g.look.times, usable) else null
         val fps = step?.fps ?: limit
         val shown = if (step != null) fps * step.times else fps
@@ -273,11 +280,16 @@ class GameActivity : ComponentActivity() {
         Screen.look(g.look.values(made), shaders?.path, driver?.let { Components.driverFile(it.dir) }?.path)
     }
 
-    /** Takes the user's Lossless.dll in and goes on with LSFG. */
-    fun lossless(file: java.io.File, then: (String?) -> Unit) = writer.execute {
-        val wrong = Lossless.add(file)
-        ui.post { then(wrong); if (wrong == null) game?.let { look(it.look.copy(made = Look.LSFG)) } }
+    /** Takes the user's Lossless.dll in, which needs a few seconds; LSFG then starts by itself. */
+    fun lossless(file: java.io.File, then: (String?) -> Unit) {
+        adding = true
+        thread(name = "lossless") {
+            val wrong = Lossless.add(file)
+            ui.post { adding = false; then(wrong); if (wrong == null) game?.let { look(it.look) } }
+        }
     }
+
+    var adding by mutableStateOf(false); private set
 
     fun shape(v: Int) { keep { it.copy(shape = v) }; Screen.shape(v) }
 
@@ -285,9 +297,9 @@ class GameActivity : ComponentActivity() {
     var openGl by mutableStateOf(false); private set
     private var shownEngine: String? = null
 
-    fun nextHud() {
-        hudSize = Hud.sizes[(Hud.sizes.indexOf(Settings.hud) + 1) % Hud.sizes.size]
-        Settings.hud = hudSize
+    fun chooseHud(size: String) {
+        hudSize = size
+        Settings.hud = size
         hud?.apply()
     }
 
@@ -360,7 +372,11 @@ class GameActivity : ComponentActivity() {
     fun menuInFront(open: Boolean) {
         view.isFocusable = !open
         view.isFocusableInTouchMode = !open
-        if (open) cover.requestFocus() else { selected = false; view.requestFocus() }
+        if (open) cover.requestFocus() else {
+            selected = false
+            view.requestFocus()
+            lines.forEachIndexed { t, l -> l.last?.let { if (it != Settings.menuLine(t)) Settings.setMenuLine(t, it) } }
+        }
     }
 
     private var select = false
@@ -378,7 +394,10 @@ class GameActivity : ComponentActivity() {
             return true
         }
         if (!inGame) {
-            if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) { menu = false; view.requestFocus(); return true }
+            if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                if (picks.open != null) picks.open = null else { menu = false; view.requestFocus() }
+                return true
+            }
             // A touch or a screenshot takes the selection away; the next button brings it back to the same line.
             if (!selected && Pads.isPad(e.device)) {
                 if (down && e.repeatCount == 0) { cover.requestFocus(); lost++ }

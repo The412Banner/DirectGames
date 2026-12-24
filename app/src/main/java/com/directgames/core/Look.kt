@@ -44,11 +44,29 @@ data class Look(
         n("made", made, d.made); n("times", times, d.times); n("detail", detail, d.detail); n("model", model, d.model)
     }
 
+    /** Pictures really are made: LSFG waits for the user's file. */
+    val making get() = made != 0 && (made != LSFG || Lossless.there)
+
+    /** The screen effects that are on, by name. */
+    val effects get() = EFFECTS.filterIndexed { i, _ -> listOf(fxaa, hdr, crt, ntsc, toon)[i] }.toSet()
+
+    fun switch(effect: String) = when (EFFECTS.indexOf(effect)) {
+        0 -> copy(fxaa = !fxaa)
+        1 -> copy(hdr = !hdr)
+        2 -> copy(crt = !crt)
+        3 -> copy(ntsc = !ntsc)
+        4 -> copy(toon = !toon)
+        else -> this
+    }
+
     companion object {
         const val LSFG = 1
         const val WFG = 2
         /** The upscalers by the numbers the native part knows them by. */
         val SCALING = linkedMapOf(0 to "Off", 3 to "SGSR", 8 to "SGSR HQ", 4 to "FSR", 7 to "NIS", 2 to "Sharp pixels")
+        /** Those whose sharpness can be chosen. */
+        val SHARPENING = setOf(3, 4, 7, 8)
+        val EFFECTS = listOf("Smooth edges", "HDR look", "CRT screen", "Old TV", "Cartoon")
         val MADE = listOf("Off", "LSFG", "WFG")
         val MODELS = listOf("Automatic", "LSFG 3.1", "LSFG 4")
 

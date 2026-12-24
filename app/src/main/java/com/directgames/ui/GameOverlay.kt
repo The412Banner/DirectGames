@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -65,22 +64,23 @@ fun GameOverlay(a: GameActivity) = AppTheme {
         }
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
-            var tab by rememberSaveable { mutableIntStateOf(0) }
+            val names = listOf("Game", "Frames", "Picture", "HUD", "Controls")
+            var tab by remember { mutableIntStateOf(Settings.menuTab.coerceIn(names.indices)) }
+            fun go(to: Int) { tab = to; Settings.menuTab = to; a.picks.open = null }
             // Settings are no Compose state; reading this redraws the lines after a change. They stay the
             // same lines, so the controller keeps its place.
             var version by remember { mutableIntStateOf(0) }
             val list = remember { FocusRequester() }
-            val names = listOf("Game", "Picture", "Effects", "HUD", "Controls")
             val look = game?.look ?: Look()
             var picking by remember { mutableStateOf(false) }
             if (picking) LosslessPicker({ picking = false }) { f -> picking = false; a.lossless(f) { it?.let { w -> Toast.makeText(a, w, Toast.LENGTH_LONG).show() } } }
-            FocusFirst(list, tab to a.lost)
+            FocusFirst(list, tab to a.lost, a.lines[tab].focus)
             DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
             Column(
                 Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 420.dp).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
                         val step = shoulder(e)
-                        if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) tab = (tab + step + names.size) % names.size
+                        if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) go((tab + step + names.size) % names.size)
                         step != 0
                     }
                     .onFocusChanged { a.selected = it.hasFocus }
@@ -91,44 +91,45 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                     Text(game?.name ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50)) { a.menu = false }, contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                TabRow(names, tab) { tab = it }
+                TabRow(names, tab) { go(it) }
                 key(tab) {
-                    Column(Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        version.let {
-                            when (tab) {
-                                0 -> {
-                                    Line("Resume") { a.menu = false }
-                                    Line("Keyboard") { a.keyboard() }
-                                    Line("Quit game", warn = true) { a.quit() }
-                                }
-                                1 -> {
-                                    LimitLine(a.limit, look, game?.hz ?: 0, a.rates) { a.choose(it) }
-                                    if (look.made != 0) Pace.suggest(a.reached, a.rates)?.let { s ->
-                                        if (a.reached > 0f && s != Pace.step(a.limit, look.times, a.rates)) Line("Suggested", s.full) { a.take(s) }
+                    CompositionLocalProvider(LocalPicks provides a.picks, LocalLines provides a.lines[tab]) {
+                        Column(Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup().verticalScroll(a.scrolls[tab]), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            version.let {
+                                when (tab) {
+                                    0 -> {
+                                        Line("Resume") { a.menu = false }
+                                        Line("Keyboard") { a.keyboard() }
+                                        Line("Quit game", warn = true) { a.quit() }
                                     }
-                                    RefreshLine(game?.hz ?: 0, a.rates) { a.hz(it) }
-                                    Line("Vsync", GameEntry.VSYNC[game?.vsync ?: 0]) { a.vsync(((game?.vsync ?: 0) + 1) % 3) }
-                                    Line("Shape", GameEntry.SHAPES[game?.shape ?: 0]) { a.shape(((game?.shape ?: 0) + 1) % 3) }
-                                    FrameLines(look, { picking = true }) { l -> if (l.made == Look.LSFG && !Lossless.there) picking = true else a.look(l) }
-                                    if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
-                                }
-                                2 -> EffectLines(look) { a.look(it) }
-                                3 -> {
-                                    Line("Style", Hud.name(a.hudSize)) { a.nextHud() }
-                                    if (a.hudSize != Hud.OFF) {
+                                    1 -> {
+                                        LimitPick(a.limit, null, look, game?.hz ?: 0, a.rates) { a.choose(it ?: 0) }
+                                        if (look.making && a.reached > 0f) Pace.suggest(a.reached, a.rates)?.let { s ->
+                                            if (s != Pace.step(a.limit, look.times, a.rates)) Line("Suggested", s.full) { a.take(s) }
+                                        }
+                                        MadeLines(look, a.adding, { picking = true }) { a.look(it) }
+                                        RefreshPick(game?.hz ?: 0, a.rates) { a.hz(it) }
+                                        VsyncPick(game?.vsync ?: 0) { a.vsync(it) }
+                                    }
+                                    2 -> PictureLines(game?.shape ?: 0, look, { a.shape(it) }) { a.look(it) }
+                                    3 -> {
                                         fun changed() { a.redrawHud(); version++ }
-                                        Line("Size", "${Settings.hudScale} %") { Settings.hudScale = next(Settings.hudScale, 60, 80, 100, 120, 140); changed() }
-                                        Line("Opacity", "${Settings.hudOpacity} %") { Settings.hudOpacity = next(Settings.hudOpacity, 20, 40, 60, 80, 100); changed() }
-                                        Line("Locked in place", onOff(Settings.hudLocked)) { Settings.hudLocked = !Settings.hudLocked; changed() }
-                                        for (item in Hud.items.keys) Line(item, onOff(item !in Settings.hudHidden)) { Settings.hudHidden = Settings.hudHidden.let { if (item in it) it - item else it + item }; changed() }
+                                        Pick("Style", Hud.sizes.map { Option(Hud.name(it), it) }, a.hudSize) { a.chooseHud(it) }
+                                        if (a.hudSize != Hud.OFF) {
+                                            PickSome("Shows", Hud.items.keys.map { Option(it, it) }, Hud.items.keys - Settings.hudHidden) { item -> Settings.hudHidden = Settings.hudHidden.let { if (item in it) it - item else it + item }; changed() }
+                                            Pick("Size", percents(60, 80, 100, 120, 140), Settings.hudScale) { Settings.hudScale = it; changed() }
+                                            Pick("Opacity", percents(20, 40, 60, 80, 100), Settings.hudOpacity) { Settings.hudOpacity = it; changed() }
+                                            Line("Locked in place", onOff(Settings.hudLocked)) { Settings.hudLocked = !Settings.hudLocked; changed() }
+                                        }
+                                        if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
                                     }
-                                }
-                                else -> {
-                                    Line("Vibration", if (Settings.vibration == 0) "Off" else "${Settings.vibration} %") { Settings.vibration = next(Settings.vibration, 0, 50, 75, 100); version++ }
-                                    Line("Stick dead zone", if (Settings.deadZone == 0) "Off" else "${Settings.deadZone} %") { Settings.deadZone = next(Settings.deadZone, 0, 5, 10, 15, 20); version++ }
-                                    Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; version++ }
-                                    Line("Touch", if (Settings.touchpad) "Touchpad" else "Direct") { Settings.touchpad = !Settings.touchpad; version++ }
-                                    Line("Pointer speed", "${Settings.pointerSpeed} %") { Settings.pointerSpeed = next(Settings.pointerSpeed, 60, 90, 120, 160, 200); version++ }
+                                    else -> {
+                                        Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), Settings.touchpad) { Settings.touchpad = it; version++ }
+                                        Pick("Pointer speed", percents(60, 90, 120, 160, 200), Settings.pointerSpeed) { Settings.pointerSpeed = it; version++ }
+                                        Pick("Vibration", percents(0, 50, 75, 100, off = true), Settings.vibration) { Settings.vibration = it; version++ }
+                                        Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), Settings.deadZone) { Settings.deadZone = it; version++ }
+                                        Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; version++ }
+                                    }
                                 }
                             }
                         }

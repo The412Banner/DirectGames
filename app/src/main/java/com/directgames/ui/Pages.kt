@@ -32,7 +32,7 @@ import java.io.File
 
 @Composable
 private fun Page(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    CompositionLocalProvider(LocalPicks provides remember { Picks() }) { Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }
 }
 
 @Composable
@@ -137,17 +137,20 @@ fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> U
     }
 }
 
-/** A list of fixed choices. */
+private val sizes = GameEntry.SIZES.map { Option<String?>(it, it) }
+private val syncs = Sync.entries.map { Option<String?>(it.title, it.id) }
+private val arts = listOf(Option("3D", "3d"), Option("Flat", "flat"), Option("Off", "off"))
+private fun recommended(what: String? = null) = Option<String?>(RECOMMENDED, null, what)
+
+/** The installed parts of one kind, as a drop-down list. */
 @Composable
-private fun <T> Choices(title: String, items: List<Pair<String, T>>, current: T, onClose: () -> Unit, onChoose: (T) -> Unit) = Sheet(title, onClose) {
-    for ((name, value) in items) Line(name, chosen = value == current) { onChoose(value) }
-}
+private fun PartPick(title: String, type: PartType, now: String?, set: (String?) -> Unit) = Pick(
+    title,
+    listOf(recommended()) + (if (type == PartType.DRIVER) listOf(Option<String?>(Components.PHONE_DRIVER, Components.PHONE_DRIVER)) else emptyList()) +
+        Components.list(type).map { Option<String?>(it.name, it.name, if (it.ours) "Built in" else "Added") },
+    now,
+) { set(it) }
 
-private val limits = listOf(0, 30, 40, 60, 90, 120)
-private val syncs = listOf<Pair<String, String?>>(RECOMMENDED to null) + Sync.entries.map { it.title to it.id }
-private fun limitName(v: Int) = if (v == 0) "Off" else "$v FPS"
-
-private val arts = listOf("3D" to "3d", "Flat" to "flat", "Off" to "off")
 /** The refresh rates of the display at its present size. */
 private fun rates(activity: MainActivity): List<Float> {
     val d = activity.display ?: return listOf(60f)
@@ -173,16 +176,16 @@ fun SettingsPage(activity: MainActivity) {
             version.let {
                 when (tab) {
                     0 -> {
-                        Line("Picture size", Settings.size ?: "$RECOMMENDED (${GameEntry.DEFAULT_SIZE})") { open = "size" }
-                        Line("Frame limit", limitName(Settings.limit)) { open = "limit" }
-                        Line("HUD", Hud.name(Settings.hud)) { open = "hud" }
+                        Pick("Picture size", listOf(recommended(GameEntry.DEFAULT_SIZE)) + sizes, Settings.size) { Settings.size = it; version++ }
+                        LimitPick(Settings.limit, null, Look(), 0, remember { rates(activity) }) { Settings.limit = it ?: 0; version++ }
+                        Pick("HUD", Hud.sizes.map { Option(Hud.name(it), it) }, Settings.hud) { Settings.hud = it; version++ }
                     }
                     1 -> {
-                        Line("Sync", Sync.byId(Settings.sync)?.title ?: "$RECOMMENDED (${Sync.ESYNC.title})") { open = "sync" }
+                        Pick("Sync", listOf(recommended(Sync.ESYNC.title)) + syncs, Settings.sync) { Settings.sync = it; version++ }
                         Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
                     }
                     2 -> {
-                        Line("Game art", arts.first { it.second == Settings.art }.first) { open = "art" }
+                        Pick("Game art", arts, Settings.art) { Settings.art = it; version++ }
                         Line("Previews", onOff(Settings.previews)) { Settings.previews = !Settings.previews; version++ }
                         if (Settings.previews) {
                             Line("Preview sound", onOff(Settings.previewSound)) { Settings.previewSound = !Settings.previewSound; version++ }
@@ -197,13 +200,7 @@ fun SettingsPage(activity: MainActivity) {
             }
         }
     }
-    fun done() { version++; open = "" }
     when (open) {
-        "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, Settings.size, { open = "" }) { Settings.size = it; done() }
-        "limit" -> Choices("Frame limit", limits.map { limitName(it) to it }, Settings.limit, { open = "" }) { Settings.limit = it; done() }
-        "sync" -> Choices("Sync", syncs, Settings.sync, { open = "" }) { Settings.sync = it; done() }
-        "hud" -> Choices("HUD", Hud.sizes.map { Hud.name(it) to it }, Settings.hud, { open = "" }) { Settings.hud = it; done() }
-        "art" -> Choices("Game art", arts, Settings.art, { open = "" }) { Settings.art = it; done() }
         "logs" -> Sheet("Logs", { open = "" }) {
             val logs = remember { Logs.all(activity) }
             if (logs.isEmpty()) Text("No logs yet", Modifier.padding(12.dp), color = Color.White)
@@ -218,27 +215,25 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
     var open by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf(false) }
+    val rates = remember { rates(activity) }
     fun keep(how: (GameEntry) -> GameEntry) { Library.change(game.id, how)?.let { game = it } }
     fun save(how: (GameEntry) -> GameEntry) { keep(how); open = "" }
 
-    val type = PartType.entries.firstOrNull { it.name == open }
     val slot = Slot.entries.firstOrNull { it.name == open }
     when {
-        type != null -> PartChooser(type, game.parts[type], RECOMMENDED, { open = "" }) { n -> save { it.copy(parts = if (n == null) it.parts - type else it.parts + (type to n)) } }
         slot != null -> ArtChooser(game, slot, { open = "" }) { game = it }
-        open == "lookDriver" -> PartChooser(PartType.DRIVER, game.lookDriver, RECOMMENDED, { open = "" }) { n -> save { it.copy(lookDriver = n) } }
         open == "lossless" -> LosslessPicker({ open = "" }) { f ->
             open = ""
+            adding = true
             scope.launch {
                 val wrong = withContext(Dispatchers.IO) { Lossless.add(f) }
-                if (wrong == null) keep { it.copy(look = it.look.copy(made = Look.LSFG)) } else Toast.makeText(activity, wrong, Toast.LENGTH_LONG).show()
+                adding = false
+                if (wrong != null) Toast.makeText(activity, wrong, Toast.LENGTH_LONG).show()
             }
         }
         open == "match" -> MatchChooser(game, { open = "" }) { game = it }
         open == "clip" -> ClipChooser(game, { open = "" }) { c -> save { it.copy(clip = c) } }
-        open == "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, game.size, { open = "" }) { v -> save { it.copy(size = v) } }
-        open == "limit" -> Choices("Frame limit", listOf<Pair<String, Int?>>(RECOMMENDED to null) + limits.map { limitName(it) to it }, game.limit, { open = "" }) { v -> save { it.copy(limit = v) } }
-        open == "sync" -> Choices("Sync", syncs, game.sync, { open = "" }) { v -> save { it.copy(sync = v) } }
         open == "windows" -> WindowsPartsSheet(activity, game, { open = "" }) { g -> keep { it.copy(windowsParts = g.windowsParts) } }
         open == "installer" -> FilePicker("Run installer", { open = "" }, folder = false, accept = { it.extension.lowercase() in setOf("exe", "msi", "bat", "cmd") }, start = File(game.exe).parentFile) { f -> open = ""; onClose(); GameActivity.open(activity, game, f) }
         open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
@@ -252,8 +247,8 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 PillButton("Remove", main = true) { Library.remove(game, saves); onClose() }
             }) { Line("Delete its saves too", chosen = saves) { saves = !saves } }
         }
-        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Picture", "Effects", "System", "Art"), tab = tab, onTab = { tab = it }) {
-            fun part(t: PartType) = game.parts[t] ?: RECOMMENDED
+        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Frames", "Picture", "System", "Art"), tab = tab, onTab = { tab = it }) {
+            @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t]) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
             when (tab) {
                 0 -> {
                     Line("Saves") { open = "saves" }
@@ -264,21 +259,19 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Remove", warn = true) { open = "remove" }
                 }
                 1 -> {
-                    Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
-                    Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
-                    RefreshLine(game.hz, remember { rates(activity) }) { v -> keep { it.copy(hz = v) } }
-                    Line("Vsync", GameEntry.VSYNC[game.vsync]) { keep { it.copy(vsync = (it.vsync + 1) % 3) } }
-                    Line("Shape", GameEntry.SHAPES[game.shape]) { keep { it.copy(shape = (it.shape + 1) % 3) } }
-                    FrameLines(game.look, { open = "lossless" }) { l -> if (l.made == Look.LSFG && !Lossless.there) open = "lossless" else keep { it.copy(look = l) } }
-                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D)) Line(t.title, part(t)) { open = t.name }
+                    LimitPick(game.limit, Settings.limit, game.look, game.hz, rates) { v -> keep { it.copy(limit = v) } }
+                    MadeLines(game.look, adding, { open = "lossless" }) { l -> keep { it.copy(look = l) } }
+                    RefreshPick(game.hz, rates) { v -> keep { it.copy(hz = v) } }
+                    VsyncPick(game.vsync) { v -> keep { it.copy(vsync = v) } }
                 }
                 2 -> {
-                    EffectLines(game.look) { l -> keep { it.copy(look = l) } }
-                    Line("Effects driver", game.lookDriver ?: RECOMMENDED) { open = "lookDriver" }
+                    Pick("Picture size", listOf(recommended(Settings.size ?: GameEntry.DEFAULT_SIZE)) + sizes, game.size) { v -> keep { it.copy(size = v) } }
+                    PictureLines(game.shape, game.look, { v -> keep { it.copy(shape = v) } }) { l -> keep { it.copy(look = l) } }
                 }
                 3 -> {
-                    for (t in listOf(PartType.WINE, PartType.FEX)) Line(t.title, part(t)) { open = t.name }
-                    Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
+                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE, PartType.FEX)) part(t)
+                    PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
+                    Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
                     Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                     Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
                 }
