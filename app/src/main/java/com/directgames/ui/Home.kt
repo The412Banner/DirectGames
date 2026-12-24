@@ -125,7 +125,7 @@ fun Home(activity: MainActivity) {
             if (page == 0) Scene(front, wide, play = !adding && options == null && installing == null && !loading && starting == null) else Backdrop(null)
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = if (wide) 16.dp else 20.dp, end = 16.dp, top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    if (wide) TabRow(pages, page, fill = false) { page = it }
+                    if (wide) TabRow(pages, page, fill = false, keys = 1) { page = it }
                     else Text("DirectGames", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         DownloadPill { loading = true }
@@ -177,7 +177,7 @@ private fun SteamSign(state: String, word: Boolean, onClick: () -> Unit) = Row(
 @Composable
 private fun Filters(all: List<String>, now: String, search: String, onPick: (String) -> Unit, onSearch: () -> Unit) {
     val state = rememberLazyListState()
-    LaunchedEffect(now) { state.animateScrollToItem((all.indexOf(now) - 1).coerceAtLeast(0)) }
+    LaunchedEffect(now) { state.animateScrollToItem(all.indexOf(now).let { if (it < 2) 0 else it }) }
     @Composable fun chip(name: String, picture: Int?, on: Boolean, onClick: () -> Unit) = Row(
         Modifier.choice(RoundedCornerShape(50), onClick = onClick).background(if (on) Cyan else Color.White.copy(alpha = 0.12f)).height(38.dp).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -185,7 +185,8 @@ private fun Filters(all: List<String>, now: String, search: String, onPick: (Str
         if (picture != null) Image(painterResource(picture), null, Modifier.size(16.dp))
         Text(name, color = if (on) Color(0xFF00252C) else Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, style = MaterialTheme.typography.labelLarge)
     }
-    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (all.size > 1) item("key") { if (showsKeys()) KeySign("Y") }
         items(all, key = { it }) { f -> val s = StoreId.of(f); chip(s?.short ?: f, s?.picture, f == now) { onPick(f) } }
         item("search") { chip(if (search.isEmpty()) "Search" else "$search  ✕", null, search.isNotEmpty(), onSearch) }
     }

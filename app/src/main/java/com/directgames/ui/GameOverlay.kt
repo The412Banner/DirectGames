@@ -101,7 +101,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
             DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
             Column(
                 // Hangs from the top, so that title and tabs stay put while the lines below come and go.
-                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 420.dp).fillMaxWidth()
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 470.dp).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
                         val step = shoulder(e)
                         if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) go((tab + step + names.size) % names.size)
@@ -115,7 +115,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                     Text(game?.name ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50)) { a.menu = false }, contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                TabRow(names, tab) { go(it) }
+                TabRow(names, tab, keys = 1) { go(it) }
                 key(tab) {
                     CompositionLocalProvider(LocalPicks provides a.picks, LocalLines provides a.lines[tab]) {
                         Lines(a.places[tab], Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup()) {

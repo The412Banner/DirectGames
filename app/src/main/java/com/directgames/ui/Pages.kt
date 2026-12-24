@@ -173,7 +173,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     val first = remember { FocusRequester() }
     FocusFirst(first, tab)
     Page {
-        TabRow(names, tab) { tab = it }
+        TabRow(names, tab, keys = 2) { tab = it }
         Column(Modifier.focusRequester(first).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             version.let {
                 when (tab) {
@@ -367,7 +367,7 @@ fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit
     val kind = kinds.getOrNull(tab.coerceIn(0, maxOf(0, kinds.size - 1)))
     Page {
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
-        else TabRow(kinds.map { it?.short ?: "Added" }, kinds.indexOf(kind)) { tab = it }
+        else TabRow(kinds.map { it?.short ?: "Added" }, kinds.indexOf(kind), keys = 2) { tab = it }
         version.let { for (g in games.filter { it.origin?.store == kind }) Line(g.name, CloudSaves.state(g)?.takeIf { CloudSaves.on(g) }?.let(::cloud) ?: Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None", icon = g.origin?.let { o -> { Drawn(o.store.picture, 22) } }) { files { open = g } } }
     }
     open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }

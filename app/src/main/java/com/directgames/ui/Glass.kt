@@ -40,6 +40,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
@@ -179,9 +180,30 @@ fun FocusFirst(on: FocusRequester, key: Any?, better: FocusRequester? = null) {
     }
 }
 
-/** Tabs in a row; they share the width when [fill] is set. */
+/** Sideways and with a controller: then its buttons are worth showing. */
 @Composable
-fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, onPick: (Int) -> Unit) {
+fun showsKeys(): Boolean {
+    val wide = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    return wide && remember { InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) } }
+}
+
+/** The name of a controller's button, as a small sign. */
+@Composable
+fun KeySign(name: String) = Text(
+    name, Modifier.border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+    color = Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+)
+
+/** Tabs in a row; they share the width when [fill] is set. [keys]: the controller's shoulder that turns them (1 or 2). */
+@Composable
+fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, keys: Int = 0, onPick: (Int) -> Unit) {
+    val signs = keys > 0 && names.size > 1 && showsKeys()
+    if (signs) Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { KeySign("L$keys"); Tabs(names, now, if (fill) Modifier.weight(1f) else Modifier, fill, onPick); KeySign("R$keys") }
+    else Tabs(names, now, modifier, fill, onPick)
+}
+
+@Composable
+private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolean, onPick: (Int) -> Unit) {
     Row(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEachIndexed { i, name ->
             Box(
@@ -226,7 +248,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
                     Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                if (tabs.isNotEmpty()) TabRow(tabs, tab, onPick = onTab)
+                if (tabs.isNotEmpty()) TabRow(tabs, tab, keys = 1, onPick = onTab)
                 CompositionLocalProvider(LocalPicks provides picks) { 
                     val list = Modifier.weight(1f, fill = false).focusRequester(start).focusGroup()
                     if (scroll) Lines(place, list, content) else Column(list, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
