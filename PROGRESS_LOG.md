@@ -2,7 +2,7 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
-## 2026-12-23 9:08 PM EST — v0.0.1, first called 0.9.0 (building): Android games in the library, menus walked through by a test
+## 2026-12-23 9:08 PM EST — v0.0.1, first called 0.9.0 (b1a3ea95, run 51488864835 green, sha 60952d76, INSTALLED 9:13 PM EST): Android games in the library, menus walked through by a test
 - Owner: menus still hid lines when scrolled past an open list and back (video 8:52 PM); very thin lines between choices; Android games in Add game (9:06 PM).
 - An open list keeps the controller until something is chosen or B closes it. A list scrolls only itself: short lists pushed the whole menu away before (Compose passes on what a list cannot scroll).
 - `MenuTest`: walks through the real menu lines with a controller's keys and a finger, without a phone, checks after every step that nothing is cut or missing, and leaves pictures (artifact `menu-pictures`). It found two of these faults by itself. Pictures are looked at before a version is installed.
