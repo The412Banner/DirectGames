@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 1:42 PM EST — The Crew 2: D3DGear off (feat/stores)
+- User: The Crew 2 starts and closes, twice. Log: D3DGear64.dll loads, one frame, end by itself = the crash known from Bannerlator (12-08). Its library is switched off for TheCrew2.exe / TheCrew2_BE.exe only, as the user wanted it there.
+- A game's own WINEDLLOVERRIDES (Environment variables) now comes on top of ours; before it replaced them all.
+- Horizon Zero Dawn: 1280x720 full screen now, 120 fps (log 1:3x PM). Titanfall 2 ran 59 s, closed by the user. CI of 0f272cc7 green.
+
 ## 2026-12-24 1:28 PM EST — A game's window as big as the screen fills it (feat/stores 0f272cc7)
 - User: Horizon Zero Dawn starts now (Visual C++ came by itself on the third start), but in a window: outer 1280x720 with title bar, picture 1268x682, though the game calls itself "Borderless".
 - winedirect.drv (window.c, direct_WindowMessage): a top-level window with a title bar that covers the whole screen loses title bar and edges and is set to the screen's size, by its own thread; not maximized windows, not the desktop with a taskbar, at most 4 times per window. Runs 51642705252 (arm64ec), 51642711895 (x86-64).

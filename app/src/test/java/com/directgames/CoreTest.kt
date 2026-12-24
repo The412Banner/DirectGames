@@ -108,6 +108,13 @@ class CoreTest {
         assertFalse(File(game, "move.zip").exists())
     }
 
+    @Test fun `libraries are chosen by us, the game and the user`() {
+        assertEquals("d3d11=n,b;mscoree=;d3dgear64=", Runner.overrides("d3d11=n,b;mscoree=", "TheCrew2.exe", null))
+        assertEquals("d3d11=n,b;d3dgear64=;d3dgear64=n", Runner.overrides("d3d11=n,b", "TheCrew2_BE.exe", "d3dgear64=n;"))
+        assertEquals("d3d11=n,b;version=n", Runner.overrides("d3d11=n,b", "GTAIV.exe", " version=n "))
+        assertEquals("d3d11=n,b", Runner.overrides("d3d11=n,b", "GTAIV.exe", ""))
+    }
+
     @Test fun `mod loaders beside a game are found`() {
         val d = temp.newFolder("mods")
         assertEquals(emptyList<String>(), Runner.besideGame(d)); assertEquals(emptyList<String>(), Runner.besideGame(null))

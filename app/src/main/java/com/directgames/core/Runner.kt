@@ -175,7 +175,10 @@ class Runner private constructor(private val process: Process, private val env: 
             }
             val (typed, plain) = startOptions(game.arguments)
             val arguments = store?.arguments ?: plain
-            env += variables(game.variables) + typed
+            // The user's say about libraries comes on top of ours instead of in its place.
+            val mine = variables(game.variables) + typed
+            env += mine - "WINEDLLOVERRIDES"
+            env["WINEDLLOVERRIDES"] = overrides(env["WINEDLLOVERRIDES"], exe.name, mine["WINEDLLOVERRIDES"])
 
             val record = Logs.begin(
                 context, game,
@@ -245,6 +248,14 @@ class Runner private constructor(private val process: Process, private val env: 
             val here = dir?.list().orEmpty().map { it.lowercase() }.toSet()
             return listOf("version", "winmm", "dinput", "dinput8", "dsound", "xinput1_3", "msacm32", "dbghelp", "winhttp").filter { "$it.dll" in here }
         }
+
+        /** [ours] with what is known about the program [exe] and what the user wants; of two for one name Wine takes the later. */
+        internal fun overrides(ours: String?, exe: String, users: String?): String = listOfNotNull(
+            ours,
+            // The Crew 2 brings D3DGear, a recorder whose hook ends the game at its first picture (as in Bannerlator).
+            "d3dgear64=".takeIf { exe.lowercase() in setOf("thecrew2.exe", "thecrew2_be.exe") },
+            users?.trim()?.trim(';')?.ifEmpty { null },
+        ).joinToString(";")
 
         fun caches(game: GameEntry) = File(game.folder, "cache")
 
