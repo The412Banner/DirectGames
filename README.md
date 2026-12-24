@@ -25,7 +25,7 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. The app is an ea
 
 | Part | Size | How often |
 |---|---|---|
-| Download | about 135 MB | once |
+| Download | about 105 MB | once |
 | Installed app with everything it needs | about 830 MB, of which Wine is 470 MB | once |
 | x86-64 Wine, if you want it | about 355 MB | once |
 | A game's Windows folder | about 5 MB; 10 to 40 MB for Steam games | per game |

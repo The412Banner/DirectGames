@@ -29,7 +29,7 @@ android {
     }
     buildTypes {
         release {
-            // Shrinking takes longer than everything else together, so test builds go without it.
+            // Leaves out code nobody uses, 20 MB of it. What is tried is what is handed out.
             val small = providers.gradleProperty("small").isPresent
             isMinifyEnabled = small
             isShrinkResources = small

@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       small:
-        description: 'Shrink the app (slow, for releases)'
+        description: 'Leave out code nobody uses'
         type: boolean
-        default: false
+        default: true
 
 concurrency:
   group: app-${{ github.ref }}
@@ -97,7 +97,7 @@ jobs:
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - name: App
         run: |
-          gradle --configuration-cache assembleRelease ${{ inputs.small && '-Psmall' || '' }}
+          gradle --configuration-cache assembleRelease ${{ (github.event_name == 'push' || inputs.small) && '-Psmall' || '' }}
           mkdir out && cp app/build/outputs/apk/release/app-release.apk out/DirectGames.apk
           ls -l out; sha256sum out/*
       # Handed over before the tests; a run counts only when they have passed.

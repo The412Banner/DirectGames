@@ -33,10 +33,14 @@ def tree(src, dst, keep=lambda p: True):
 
 
 def pack(folder, name):
-    """A repeatable .tzst: sorted, no owner, fixed times."""
+    """A repeatable .tzst: no owner, fixed times. Files of one name lie beside each other, as Wine
+    has most of them once per processor and they are alike; the wide window finds what repeats."""
     target = out / f"{name}.tzst"
-    tar = subprocess.Popen(["tar", "--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=2026-01-01", "-cf", "-", "-C", folder, "."], stdout=subprocess.PIPE)
-    subprocess.run(["zstd", "-19", "-T0", "-q", "-f", "-o", target], stdin=tar.stdout, check=True)
+    files = sorted((p.name, str(p.relative_to(folder))) for p in Path(folder).rglob("*") if p.is_symlink() or not p.is_dir())
+    names = work / "names.txt"
+    names.write_text("".join(f"./{f}\n" for _, f in files))
+    tar = subprocess.Popen(["tar", "--owner=0", "--group=0", "--numeric-owner", "--mtime=2026-01-01", "-cf", "-", "-C", folder, "-T", names.resolve()], stdout=subprocess.PIPE)
+    subprocess.run(["zstd", "--ultra", "-22", "--long=27", "-T4", "-q", "-f", "-o", target], stdin=tar.stdout, check=True)
     if tar.wait():
         sys.exit("tar failed")
     return target.stat().st_size

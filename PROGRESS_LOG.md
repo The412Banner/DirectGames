@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 3:27 PM EST — Smaller app: about 103 MB instead of 135 (feat/stores)
+- User: keep the APK near 100 MB; of the ideas given "just do 1 and 2 for now" (unused code out, Wine packed tighter; not: Box64 and the old-game extras as downloads).
+- 1: R8 is on for every build now (`small`, before only for releases): app part 34.8 -> 10.1 MB (trial run 51660457870). WipeCheck and Wipe are kept by rule, as they are run on their own before an install.
+- 2: pack.py puts files of one name beside each other and uses zstd 22 with a 128 MB window: parts 100.2 -> 92.9 MB, Wine 57.2 -> 50.3 MB. Contents compared file by file for Wine, helpers, extras: the same.
+- To test: everything that is called by name from outside (stores, HUD's GPU readings, controllers, Lossless), unpacking on first start.
+
 ## 2026-12-24 3:14 PM EST — Pause and speed merged to main
 - User: "merge to main and build main". Tested build 338c42a3 (CI 51648850236 green, on the Odin since 2:04 PM); only this log after it. Backup: refs/backup/20261224/main-before-pause. No release.
 - Open: speed hints not yet seen at work, display off while playing, the menu's Pause line, sound during a pause heard by the user.
