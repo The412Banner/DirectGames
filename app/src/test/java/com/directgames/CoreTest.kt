@@ -382,7 +382,7 @@ class CoreTest {
         private var now = 1000L
         private val touchpad = pad
         private val t = com.directgames.play.Touch({ f, x, y, w -> out += when (f) { 2 -> "press"; 4 -> "lift"; 8 -> "right"; 16 -> "right up"; 0x800 -> "wheel $w"; 1 -> "by ${x.toInt()},${y.toInt()}"; else -> "at ${x.toInt()},${y.toInt()}" } }, { ms, then -> timers += now + ms to then }, { 1f })
-        fun wait(ms: Long) { now += ms; timers.filter { it.first <= now }.also { timers.removeAll(it.toSet()) }.forEach { it.second() } }
+        fun rest(ms: Long) { now += ms; timers.filter { it.first <= now }.also { timers.removeAll(it.toSet()) }.forEach { it.second() } }
         fun down(x: Int, y: Int) = t.down(x.toFloat(), y.toFloat(), now, touchpad)
         fun move(x: Int, y: Int, middle: Int = y) = t.move(x.toFloat(), y.toFloat(), middle.toFloat())
         fun second(y: Int) = t.second(y.toFloat())
@@ -392,20 +392,20 @@ class CoreTest {
 
     @Test fun `a touchpad clicks, drags and scrolls`() {
         val h = Hand(true)
-        h.down(100, 100); h.wait(80); h.up(); h.wait(50)
+        h.down(100, 100); h.rest(80); h.up(); h.rest(50)
         assertEquals("press; lift", h.said())
         // Tap and drag.
-        h.wait(100); h.down(100, 100); h.move(130, 100); h.move(150, 110); h.up()
+        h.rest(100); h.down(100, 100); h.move(130, 100); h.move(150, 110); h.up()
         assertEquals("press; by 30,0; by 20,10; lift", h.said())
         // Only moving.
-        h.wait(1000); h.down(100, 100); h.move(160, 100); h.wait(600); h.up()
+        h.rest(1000); h.down(100, 100); h.move(160, 100); h.rest(600); h.up()
         assertEquals("by 60,0", h.said())
         // A long press holds the button too.
-        h.wait(1000); h.down(100, 100); h.wait(500); h.move(140, 100); h.up()
+        h.rest(1000); h.down(100, 100); h.rest(500); h.move(140, 100); h.up()
         assertEquals("press; by 40,0; lift", h.said())
-        h.wait(1000); h.down(100, 100); h.second(100); h.move(100, 100, 190); h.up()
+        h.rest(1000); h.down(100, 100); h.second(100); h.move(100, 100, 190); h.up()
         assertEquals("wheel 240", h.said())
-        h.wait(1000); h.down(100, 100); h.second(100); h.wait(80); h.up(); h.wait(50)
+        h.rest(1000); h.down(100, 100); h.second(100); h.rest(80); h.up(); h.rest(50)
         assertEquals("right; right up", h.said())
     }
 
