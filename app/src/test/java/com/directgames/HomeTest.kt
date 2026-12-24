@@ -50,7 +50,10 @@ class HomeTest(private val name: String, private val screen: String) {
     private fun watch() {
         watch = Thread {
             try { Thread.sleep(60_000) } catch (_: InterruptedException) { return@Thread }
-            File("build/shots").apply { mkdirs() }.resolve("stuck-$name.txt").writeText(Thread.getAllStackTraces().entries.joinToString("\n\n") { (t, s) -> "${t.name} ${t.state}\n" + s.joinToString("\n") { "    $it" } })
+val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
+            val seen = HashMap<String, Int>()
+            repeat(1500) { main.stackTrace.map { "$it" }.filter { "directgames" in it || "compose" in it && "test" !in it }.toSet().forEach { seen.merge(it, 1, Int::plus) }; Thread.sleep(4) }
+            File("build/shots").apply { mkdirs() }.resolve("stuck-$name.txt").writeText(seen.entries.sortedByDescending { it.value }.joinToString("\n") { "${it.value} ${it.key}" } + "\n\n" + main.stackTrace.joinToString("\n"))
         }.apply { isDaemon = true; start() }
     }
 

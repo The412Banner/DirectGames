@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 4:47 PM EST — Mali help, smaller app, doubled frames merged to main
+- User: "main and put the main build in my downloads folder". On the Odin since 4:31 PM EST as 5a2f5d97; after it only the log, a workflow taken out and test code. Backup: refs/backup/20261224/main-before-mali. No release.
+- Checks: everything was green for 59bb8fb1; for the commits after it all but one: the home tests held sideways sometimes never end ("a game has controls of its own": Compose keeps asking for frames after the Controls tab is opened). It is not new, it also ended the two main runs before. To find: whether the app itself keeps drawing there (battery); the test now writes down what is busy.
+- Nightlies: release dxvk-malibridge is out (5d709e9f, 10.6 MB; Latest stays the nightly).
+
 ## 2026-12-24 4:32 PM EST — Horizon plays with converted textures (feat/stores)
 - 5a2f5d97 installed 4:31 PM EST (47e313e1, 103.2 MB). Horizon Zero Dawn with DG_TEXTURES=small on the Odin: from the menu into the first scenes, 75 s, faces, fur, wood and snow look right (3 screenshots), 47-120 fps with the processor as the limit, no "Heap too small", no crash. Left paused in the background, as the app does it. The test variable is out again.
 - In the test place with the AIO: DXVK MaliBridge 3.2 (our build of its source) draws D3D9/10/11, DXML 0.4.0 D3D9/11, both with converted textures as well.
