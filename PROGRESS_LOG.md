@@ -2,6 +2,13 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-23 9:46 PM EST — v0.0.3 (4f7e8143, run 51493895326 green, sha 5b7faca7, INSTALLED): the desktop as in Bannerlator, touchpad gestures
+- Owner on 0.0.2: no wallpaper, not his file manager, Start menu without icons, nothing can be dragged.
+- `core/WindowsDesktop.kt`: our fresh registry never says what an .exe is, so Wine found no icons; now it does. Bannerlator's dark colours; a picture in its two blues makes this Wine draw its Windows 10 wallpaper; `wfm.exe` with libcdio; Start menu and icons, the game's own among them. Set up once, the user's changes stay.
+- Wine closes a desktop when its last program ends: `wine/stay` keeps one there.
+- `play/Touch.kt`: as a touchpad a tap could only click. Now tap and drag, long press, wheel and right button with two fingers.
+- Looked at in test pictures. Owner's next orders: on-screen buttons first, then all of Bannerlator's stores (plan: memory `directgames-stores-plan`), a keyboard and mouse mode.
+
 ## 2026-12-23 9:18 PM EST — v0.0.2 (ad2c9678, run 51490150907 green, sha 7765c9f3, INSTALLED 9:21 PM EST): a game's Windows desktop
 - Owner: a desktop, but only in each game's options. System > Open desktop starts `explorer /desktop=shell` in that game's Windows: the layer's own Windows 10 style taskbar and Start menu, its background (our display part now passes the desktop window on, only for this desktop), the game's folder as drive D: until the next start.
 - Proof without a display: taskbar, Start menu by click, File Manager looked at in pictures (`desk.sh`; the headless example photographs ordinary windows now and clicks where DG_CLICKS says). DiRT still draws with the new display part. NOT yet seen in the app.
