@@ -1,4 +1,4 @@
-# DirectGames
+![DirectGames](docs/logo/logo.png)
 
 DirectGames is an Android app that plays Windows games. It brings everything they need, connects to your game stores, and shows each game's picture directly on the display, without the Linux desktop system that apps of this kind usually put in between.
 

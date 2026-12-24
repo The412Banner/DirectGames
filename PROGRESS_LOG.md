@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 5:18 PM EST — Icon and logo; lists that never came to rest (feat/stores)
+- User asked for a logo, an icon and names; picked icon 1 (a direction pad whose right arm goes forward), name stays. icon_front/back/mono/small.xml, docs/logo (source icons.py), README header. Other sizes and a social preview picture in Download/DirectGames-logo.
+- The hanging home test is explained by its own record: `Lines` in ListPlace.kt kept moving the list to a whole line while something else moved it back, for ever: the options' Controls tab, sideways. On a phone that would redraw without end. Each way is gone only once now, until a finger moves the list.
+- 0.1 was not published by the run of b9bbc8f (stopped for this); it follows with both.
+
 ## 2026-12-24 5:09 PM EST — README rewritten, release 0.1 (main)
 - User: "so what is this project and what can it do, offer now? update the repo readme accordingly", then "make a 0.1 release on the repo as well".
 - README: what it is, what it does (games and stores, picture, playing, under the hood), Snapdragon and Mali side by side, where it stands, storage measured again (780 MB installed, Wine 480, x86-64 Wine 330).

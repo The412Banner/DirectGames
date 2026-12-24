@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="315" android:startColor="#22D3EE" android:centerColor="#4F46E5" android:endColor="#0B0F1A" />
-</shape>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="18" android:startY="18" android:endX="90" android:endY="90" android:startColor="#FF1B2440" android:endColor="#FF090C16" /></aapt:attr>
+    </path>
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor"><gradient android:type="radial" android:centerX="69.5" android:centerY="54" android:gradientRadius="24" android:startColor="#7322D3EE" android:endColor="#0022D3EE" /></aapt:attr>
+    </path>
+</vector>

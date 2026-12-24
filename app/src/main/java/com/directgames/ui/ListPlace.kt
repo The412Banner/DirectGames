@@ -3,6 +3,7 @@ package com.directgames.ui
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,6 +17,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -80,7 +82,9 @@ fun Lines(place: ListPlace, modifier: Modifier = Modifier, content: @Composable 
     val still = !moving()
     val picks = LocalPicks.current
     LaunchedEffect(place, picks) {
-        var tried: Pair<Int, List<Int>>? = null
+        // From where it went where since a finger last moved it.
+        val gone = HashSet<Triple<Int, Int, List<Int>>>()
+        launch { place.scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) gone.clear() } }
         snapshotFlow { listOf(place.scroll.isScrollInProgress, place.scroll.value, place.tops, picks.open) }.collect {
             // An open list has found its place by itself.
             if (place.scroll.isScrollInProgress || picks.open != null) return@collect
@@ -89,10 +93,11 @@ fun Lines(place: ListPlace, modifier: Modifier = Modifier, content: @Composable 
             if (place.scroll.isScrollInProgress || picks.open != null) return@collect
             val at = place.scroll.value
             val goal = if (input.inputMode == InputMode.Touch) ListPlace.nearest(place.tops, at) else ListPlace.after(place.tops, at)
-            // Where it could not go once it would try again and again, for ever.
-            if (tried == goal to place.tops) return@collect
+            if (gone.size > 200) gone.clear()
+            // Something else may want the list elsewhere, such as a selected line that would be cut off.
+            // The two would push it back and forth for ever; so each way is gone only once.
+            if (goal == at || !gone.add(Triple(at, goal, place.tops))) return@collect
             place.to(goal, still)
-            tried = if (place.scroll.value == goal) null else goal to place.tops
         }
     }
     CompositionLocalProvider(LocalPlace provides place) {

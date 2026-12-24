@@ -38,7 +38,7 @@ class LoadService : Service() {
     private fun note(): Notification {
         val i = Downloads.current
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "load").setSmallIcon(R.drawable.icon_front).setContentTitle(i?.game?.title ?: "Downloads").setContentText(i?.says ?: i?.let { "${(it.part * 100).toInt()} %" })
+        return Notification.Builder(this, "load").setSmallIcon(R.drawable.icon_small).setContentTitle(i?.game?.title ?: "Downloads").setContentText(i?.says ?: i?.let { "${(it.part * 100).toInt()} %" })
             .setProgress(1000, ((i?.part ?: 0f) * 1000).toInt(), i == null || i.total == 0L).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build()
     }
 

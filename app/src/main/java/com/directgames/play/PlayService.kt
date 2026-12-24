@@ -23,7 +23,7 @@ class PlayService : Service() {
     companion object {
         private fun notice(context: Context, name: String, paused: Boolean): Notification {
             val open = PendingIntent.getActivity(context, 0, Intent(context, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(context, "play").setSmallIcon(R.drawable.icon_front).setContentTitle(name).setContentText(if (paused) "Paused" else null).setContentIntent(open).setOngoing(true).build()
+            return Notification.Builder(context, "play").setSmallIcon(R.drawable.icon_small).setContentTitle(name).setContentText(if (paused) "Paused" else null).setContentIntent(open).setOngoing(true).build()
         }
 
         fun paused(context: Context, name: String, paused: Boolean) = context.getSystemService(NotificationManager::class.java).notify(1, notice(context, name, paused))
