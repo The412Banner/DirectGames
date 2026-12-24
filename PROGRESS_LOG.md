@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 6:35 PM EST — GOG games go online without GOG Galaxy (feat/galaxy 30eace83, build 51686288196 running)
+- Galaxy itself worked in the end (needs Microsoft's own C++ files beside it, because an exception inside another one breaks Wine's) and DOOM played online with it, but it took about 2.8 GB of memory and 20 seconds. User: "find a way to launch the games with online gog galaxy without the huge client and memory use".
+- Tried by hand: comet 0.4.1 (imLinguin, Apache-2.0) with the store's sign-in answers on port 9977. DOOM: "Successfully signed in", cooperative match with three others at 120 fps, stats and achievements sent, 26 MB. User-proven.
+- Built: native/comet (comet as a library, see its CHANGES.md) inside libdgstores, Gog::more("galaxy"/"ended"), stores/Galaxy.kt (one copy of GOG's libraries for playing together, 27 MB loaded once; a service of the name games look for, wine/galaxy/service.c, 4 KB), "GOG online" in a GOG game's Store page, on by default. The option to install Galaxy is out again, so is lending the sign-in (GOG keeps a refresh token good, checked).
+- Kept from the first try: the guard for shared Windows files, and missing ones come back (Sharing.mend).
+- Odin cleaned: Galaxy, its data, registry entries and Microsoft's installers gone from DOOM's Windows (registry from the copies made before).
+- Next: install, DOOM started from its picture with nothing by hand, second GOG game, size of the app.
+
 ## 2026-12-24 5:52 PM EST — GOG Galaxy beside a GOG game (feat/galaxy, build running)
 - Why: DOOM + DOOM II's online play signs in through GOG's own client ("Galaxy Service is not installed properly"). User: "add an option to install gog galaxy", "have it use the gog store login so users don't have to re login".
 - Found by hand in DOOM's desktop: Galaxy 2.1.13.83 installs and runs in our Wine; it needs mfc140u (our Visual C++ 2015-2022 part) and its own last step `GalaxyClient.exe /firstRun /installationSource=usedefault` (its service). Its sign-in is HKCU\Software\GOG.com\Galaxy, refreshToken, plain; proven with a made-up value (GOG answered "Invalid refresh token").
