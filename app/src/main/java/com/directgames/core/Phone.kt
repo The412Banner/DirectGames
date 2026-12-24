@@ -23,7 +23,10 @@ data class Phone(val gpu: String) {
     val wantsTurnip get() = family == Family.ADRENO && model >= 600
 
     companion object {
-        val current: Phone by lazy { Phone(readRenderer()) }
+        private val own: Phone by lazy { Phone(readRenderer()) }
+        /** For tests. */
+        internal var pretend: Phone? = null
+        val current: Phone get() = pretend ?: own
 
         private fun readRenderer(): String = runCatching {
             val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)

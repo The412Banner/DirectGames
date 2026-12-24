@@ -57,7 +57,9 @@ private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) 
     var open by remember { mutableStateOf<PartType?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addType by remember { mutableStateOf<PartType?>(null) }
-    version.let { for (t in PartType.entries - PartType.BOX64) if (t == PartType.FEX) Line(TRANSLATOR, Translation(null).says) { open = t } else Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
+    var mali by remember { mutableStateOf(false) }
+    version.let { for (t in PartType.entries - PartType.BOX64) if (t == PartType.FEX) Line(TRANSLATOR, Translation(null).says) { open = t } else Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t }; if (Mali.here) Line("Mali", maliSays(null)) { mali = true } }
+    if (mali) MaliSheet(null, { mali = false }) { version++ }
     Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
     open?.let { t ->
         if (t == PartType.FEX) TranslatorSheet(Translation(null), { open = null }, { k -> open = null; files { addType = k; adding = true } }) { version++ }
@@ -183,6 +185,28 @@ private fun DirectXSheet(game: GameEntry?, onClose: () -> Unit, onAdd: (() -> Un
     }
 }
 
+/** Only on phones with a Mali chip. */
+@Composable
+private fun MaliSheet(game: GameEntry?, onClose: () -> Unit, keep: ((GameEntry) -> GameEntry) -> Unit = {}, onChange: () -> Unit = {}) {
+    var version by remember { mutableIntStateOf(0) }
+    // What is the same as in general is not kept, so that it follows.
+    fun set(m: Mali, v: String) { if (game != null) keep { it.copy(mali = if (v == m.of(null)) it.mali - m else it.mali + (m to v)) } else Settings.setMali(m, v.takeIf { it != m.usual }); version++; onChange() }
+    Sheet("Mali", onClose) {
+        version.let {
+            for (m in Mali.with(Components.chosen(PartType.DRIVER, game?.parts?.get(PartType.DRIVER)))) {
+                val now = m.of(game)
+                if (m == Mali.HIDDEN) {
+                    val on = now.split(',').filter { it.isNotEmpty() }.toSet()
+                    PickSome(m.title, Mali.features.map { (n, v) -> Option(n, v) }, on) { v -> set(m, (if (v in on) on - v else on + v).joinToString(",")) }
+                } else if (m.isSwitch) Line(m.title, onOff(now == "on")) { set(m, if (now == "on") "off" else "on") }
+                else Pick(m.title, m.choices.map { Option(it.second, it.first) }, now) { set(m, it) }
+            }
+        }
+    }
+}
+
+private fun maliSays(game: GameEntry?) = Mali.entries.count { it.of(game) != it.usual }.let { if (it == 0) RECOMMENDED else "$it changed" }
+
 private const val TRANSLATOR = "PC code translator"
 
 /** What translates PC code for [game], or in general, and how to change it. */
@@ -218,7 +242,7 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
             val engine = what.part(type)?.engine ?: Engine.FEX
             // Beside FEXCore and its like it is only there for 32-bit programs.
             if (type == PartType.BOX64 && what.types.size > 1) Line("Use for 32-bit games", onOff(what.boxed)) { what.setBoxed(!what.boxed); changed() }
-            Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.all(engine).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
+            Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
             // Others than ours cannot run a whole Wine on Android yet (native/box64).
             if (what.wine?.kind == Kind.X86) Line(Box64.NAME, "Built in", chosen = true) {}
             else PartLines(type, what.own(type), "$RECOMMENDED (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
@@ -346,6 +370,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "name" -> TextSheet("Name", game.name, { open = "" }) { n -> if (n.isNotBlank()) save { it.copy(name = n.trim()) } else open = "" }
         open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { n -> save { it.copy(arguments = n.trim()) } }
         open == "directx" -> DirectXSheet(game, { open = "" }, keep = { how -> keep(how) })
+        open == "mali" -> MaliSheet(game, { open = "" }, keep = { how -> keep(how) })
         open == "translator" -> TranslatorSheet(Translation(game) { how -> keep(how) }, { open = "" })
         open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
         open == "remove" -> {
@@ -385,7 +410,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null, directX = emptyMap(), layout = null, controls = emptyMap()) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null, directX = emptyMap(), mali = emptyMap(), layout = null, controls = emptyMap()) } }
                     Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
                 }
                 "Controls" -> {
@@ -406,6 +431,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 }
                 "System" -> {
                     part(PartType.DRIVER)
+                    if (Mali.here) Line("Mali", maliSays(game)) { open = "mali" }
                     Line(PartType.DXVK.title, game.parts[PartType.DXVK] ?: RECOMMENDED) { open = "directx" }
                     part(PartType.VKD3D)
                     part(PartType.WINE)

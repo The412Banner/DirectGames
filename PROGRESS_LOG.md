@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 3:43 PM EST — A Mali sheet, only on Mali phones (feat/stores)
+- User: "I like the Mali menu though. adreno guys shouldn't see Mali stuff". `core/Mali.kt`, a line "Mali" under System of a game and under Components in the settings; on other chips neither the line nor the Box64 preset "Performance (Mali)" is shown, and stored choices do nothing.
+- For any driver, done by dgvk/DXVK: unpack textures in the app (DG_TEXTURES), graphics memory (DG_MEMORY, 512 MB-6 GB), graphics card games see (custom ids for DXVK), hidden driver features (DG_HIDE). Only shown with a PanVK driver: black triangles fix, geometry memory, tile memory, job size (variables of FristOneRR's v1 read-me, as in Bannerlator; his newest driver has dropped them).
+- Tried on the Odin in the test place, D3D11 and D3D9: every one keeps drawing, except hiding transform feedback, without which DXVK has no D3D10/11: left out. D3D12 cube does not run in the test place at all today, so not tried there. Not tried on a Mali phone.
+- CI: HomeTest needs 7-8 minutes, the 9-minute limit killed two runs of main; tests are now their own jobs (menus, home upright, home sideways, rest).
+
 ## 2026-12-24 3:36 PM EST — First Mali phone; slow graphics chips show more of their frames (feat/stores)
 - **Mali works:** Telegram tester Bilal Diarra, Xiaomi Redmi 22101316G (Dimensity, Mali-G68 MC4, Android 14, 7.4 GB): Assassin's Creed Brotherhood (D3D9, DXVK Sarek, PanVK faux123 v2.1.0-beta-13, 960x540) 170 s, 2714 frames, LSFG tried too, no crash. He says Dragon Quest Builders is smooth as well (log not here yet).
 - Found in his screen.log: the game draws 13-25 a second, the display gets a new picture only 10-12 times, also with frame generation off and nothing "left out late". Reading of the code: without vsync we always showed the newest frame, the one the chip had only just begun, and waited for it from the start each time. Now the older one that is done sooner stays in front while the chip lags behind (`replaced` in engine.rs, unit test). Not measured yet.

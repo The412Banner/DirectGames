@@ -57,6 +57,8 @@ object Presets {
     /** Cross86 knows these by itself. */
     private val cross86 = listOf("default" to "Default", "performance" to "Performance", "compat" to "Compatibility", "strict" to "Strict").map { (id, title) -> Preset(id, title, mapOf("CROSS86_PRESET" to id)) }
 
+    /** Those offered on this phone, and the one in use. */
+    fun offered(e: Engine, now: String?) = all(e).filter { it.id != "PERFORMANCE_MALI" || Mali.here || it.id == now }
     fun all(e: Engine) = when (e) { Engine.FEX -> fex; Engine.BOX64 -> box64; Engine.CROSS86 -> cross86 }
     fun usual(e: Engine) = all(e).first { it.id == when (e) { Engine.FEX -> "PERFORMANCE_TSO"; Engine.BOX64 -> "EXTREME"; Engine.CROSS86 -> "default" } }
 

@@ -107,7 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [MenuTest, HomeTest, rest]
+        group: [MenuTest, HomeTest-wide, HomeTest-tall, rest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -123,7 +123,7 @@ jobs:
       - name: Tests
         run: gradle --configuration-cache testReleaseUnitTest -Pgroup=${{ matrix.group }}
       - uses: actions/cache/save@v4
-        if: always() && matrix.group == 'HomeTest' && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
+        if: always() && matrix.group == 'HomeTest-wide' && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - uses: actions/upload-artifact@v4
         if: always()

@@ -87,6 +87,12 @@ fn window_extension(name: &CStr) -> bool {
             .iter().any(|w| n.windows(w.len()).any(|x| x == *w))
 }
 
+/// Driver features the user wants games not to see: DG_HIDE, their names with commas between them.
+fn hidden(name: &CStr) -> bool {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| std::env::var("DG_HIDE").unwrap_or_default().split(',').filter(|n| !n.is_empty()).map(String::from).collect()).iter().any(|n| n.as_bytes() == name.to_bytes())
+}
+
 const DEVICE_NEEDS: [&CStr; 4] = [
     c"VK_ANDROID_external_memory_android_hardware_buffer",
     c"VK_EXT_queue_family_foreign",
@@ -163,7 +169,7 @@ pub unsafe extern "system" fn device_extensions(gpu: vk::PhysicalDevice, layer: 
     let Some(i) = latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     match i.raw.enumerate_device_extension_properties(gpu) {
         Ok(mut list) => {
-            list.retain(|x| !x.extension_name_as_c_str().is_ok_and(window_extension));
+            list.retain(|x| !x.extension_name_as_c_str().is_ok_and(|n| window_extension(n) || hidden(n)));
             list.push(property(c"VK_KHR_swapchain", 70));
             // Our screen buffers can be seen in their plain and their sRGB form (swapchain.rs).
             list.push(property(c"VK_KHR_swapchain_mutable_format", 1));

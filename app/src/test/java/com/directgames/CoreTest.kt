@@ -940,4 +940,12 @@ class CoreTest {
         assertEquals(setOf(1, 2), s.pick(emptySet(), mapOf(1 to 0.9, 2 to 0.7, 3 to 0.65, 4 to 0.1)))
         assertEquals(setOf(3), s.pick(setOf(3), mapOf(1 to 0.5, 3 to 0.2)))
     }
+
+    @Test fun maliChoicesReachTheGame() {
+        val chosen = mapOf(Mali.TEXTURES to "on", Mali.MEMORY to "2048", Mali.CARD to "10de:2187", Mali.HIDDEN to "VK_EXT_descriptor_buffer", Mali.STENCIL to "on")
+        assertEquals(mapOf("DG_TEXTURES" to "1", "DG_MEMORY" to "2048", "DG_HIDE" to "VK_EXT_descriptor_buffer", "PANVK_STENCIL_LATE" to "1"), Mali.environment(Mali.entries) { chosen[it] ?: it.usual })
+        assertEquals(emptyMap<String, String>(), Mali.environment(Mali.entries) { it.usual })
+        assertEquals("dxgi.customVendorId = 10de; dxgi.customDeviceId = 2187; d3d9.customVendorId = 10de; d3d9.customDeviceId = 2187", Mali.card("10de:2187"))
+        assertNull(Mali.card(""))
+    }
 }

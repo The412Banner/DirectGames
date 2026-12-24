@@ -31,7 +31,7 @@ import java.io.File
 class HomeTest(private val name: String, private val screen: String) {
     companion object {
         @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun screens() = listOf(arrayOf("wide", "w832dp-h468dp-land-xhdpi"), arrayOf("tall", "w400dp-h860dp-port-xhdpi"))
+        fun screens() = listOf(arrayOf("wide", "w832dp-h468dp-land-xhdpi"), arrayOf("tall", "w400dp-h860dp-port-xhdpi")).filter { System.getProperty("screen") in setOf(null, it[0]) }
     }
 
     @get:Rule val rule = createEmptyComposeRule()
@@ -181,5 +181,23 @@ class HomeTest(private val name: String, private val screen: String) {
         rule.onNodeWithText("Use for 32-bit games").performClick(); rule.waitForIdle()
         assertEquals(true, Settings.boxed)
         Settings.boxed = false; Settings.setPart(PartType.FEX, null)
+    }
+
+    @Test fun `only a Mali phone has a Mali sheet`() {
+        rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("System").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("Mali").assertCountEquals(0)
+        assertEquals(false, Presets.offered(com.directgames.core.Engine.BOX64, null).any { "Mali" in it.title })
+        Phone.pretend = Phone("Mali-G68 MC4")
+        try {
+            rule.onNodeWithText("Game").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("System").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Mali").performScrollTo().performClick(); rule.waitForIdle(); shot("mali")
+            rule.onNodeWithText("Unpack textures in the app").performClick(); rule.waitForIdle()
+            assertEquals(mapOf(Mali.TEXTURES to "on"), Library.load().first { it.id == "g1" }.mali)
+            assertEquals(mapOf("DG_TEXTURES" to "1"), Mali.environment(Library.load().first { it.id == "g1" }, null))
+            // PanVK's own settings are for PanVK drivers.
+            rule.onAllNodesWithText("Tile memory").assertCountEquals(0)
+        } finally { Phone.pretend = null }
     }
 }

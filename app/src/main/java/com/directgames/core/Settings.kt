@@ -31,6 +31,8 @@ object Settings {
     fun setPreset(e: Engine, id: String?) = set("preset_${e.name}", id)
     fun directX(d: DirectX): String? = data.optString("dx_${d.name}").ifEmpty { null }
     fun setDirectX(d: DirectX, v: String?) = set("dx_${d.name}", v)
+    fun mali(m: Mali): String? = data.optString("mali_${m.name}").ifEmpty { null }
+    fun setMali(m: Mali, v: String?) = set("mali_${m.name}", v)
     var boxed: Boolean
         get() = data.optBoolean("boxed")
         set(v) = set("boxed", v)

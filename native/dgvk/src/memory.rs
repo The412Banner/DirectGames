@@ -355,6 +355,35 @@ pub unsafe extern "system" fn properties(gpu: vk::PhysicalDevice, out: *mut vk::
     }
 }
 
+/// The graphics memory games are told of: DG_MEMORY in MB, or what the driver says.
+fn told(list: &mut [vk::MemoryHeap], most: Option<u64>) {
+    let Some(most) = most else { return };
+    for h in list.iter_mut().filter(|h| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL)) { h.size = h.size.min(most); }
+}
+
+fn most() -> Option<u64> {
+    static MOST: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *MOST.get_or_init(|| std::env::var("DG_MEMORY").ok()?.parse::<u64>().ok().filter(|&m| m >= 256).map(|m| m << 20))
+}
+
+pub unsafe extern "system" fn sizes1(gpu: vk::PhysicalDevice, out: *mut vk::PhysicalDeviceMemoryProperties) {
+    let Some(i) = instance::latest() else { return };
+    (i.raw.fp_v1_0().get_physical_device_memory_properties)(gpu, out);
+    let out = &mut *out;
+    told(&mut out.memory_heaps[..out.memory_heap_count as usize], most());
+}
+
+pub unsafe extern "system" fn sizes2(gpu: vk::PhysicalDevice, out: *mut vk::PhysicalDeviceMemoryProperties2) {
+    let Some(i) = instance::latest() else { return };
+    (i.raw.fp_v1_1().get_physical_device_memory_properties2)(gpu, out);
+    let p = &mut (*out).memory_properties;
+    let n = p.memory_heap_count as usize;
+    told(&mut p.memory_heaps[..n], most());
+    if let Some(b) = find_mut::<vk::PhysicalDeviceMemoryBudgetPropertiesEXT>((*out).p_next, vk::StructureType::PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT) {
+        for (b, h) in b.heap_budget.iter_mut().zip(&p.memory_heaps[..n]) { *b = (*b).min(h.size); }
+    }
+}
+
 /// Takes the feature the driver does not know out of the list and says whether it was switched on.
 pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo) -> bool {
     let mut from = &mut info.p_next as *mut *const c_void;
@@ -373,6 +402,15 @@ pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn less_memory_is_told_when_asked() {
+        let mut h = [vk::MemoryHeap { size: 8 << 30, flags: vk::MemoryHeapFlags::DEVICE_LOCAL }, vk::MemoryHeap { size: 4 << 30, flags: vk::MemoryHeapFlags::empty() }];
+        told(&mut h, None);
+        assert_eq!(h[0].size, 8 << 30);
+        told(&mut h, Some(1 << 30));
+        assert_eq!((h[0].size, h[1].size), (1 << 30, 4 << 30));
+    }
 
     #[test]
     fn the_feature_leaves_the_list() {
