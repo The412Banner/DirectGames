@@ -36,9 +36,12 @@ object Engine {
 
     @JvmStatic private external fun open(door: Any, files: String, certificates: String)
     @JvmStatic private external fun stop(job: String)
+    @JvmStatic private external fun qr(text: String): String
     @JvmStatic private external fun ask(store: String, what: String, args: String, job: String): String?
 
     fun call(store: String, what: String, args: String, job: String): String? { ready; return ask(store, what, args, job) }
+    /** [text] as a QR code: rows of 0 and 1. */
+    fun code(text: String): String { ready; return qr(text) }
     fun halt(job: String) { ready; stop(job) }
     fun watch(job: String, w: Watcher?) { if (w == null) jobs.remove(job) else jobs[job] = w }
 }

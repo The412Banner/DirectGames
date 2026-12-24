@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-private fun Page(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+internal fun Page(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     CompositionLocalProvider(LocalPicks provides remember { Picks() }) { Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }
 }
 

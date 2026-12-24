@@ -8,6 +8,7 @@ pub mod door;
 pub mod epic;
 pub mod gog;
 pub mod http;
+pub mod qr;
 pub mod steam;
 pub mod sync;
 pub mod xbox;

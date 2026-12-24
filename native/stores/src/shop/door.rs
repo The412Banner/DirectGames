@@ -100,3 +100,11 @@ pub extern "system" fn Java_com_directgames_stores_Engine_ask(mut env: JNIEnv, _
     };
     env.new_string(answer.to_string()).map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
+
+/// A QR code as rows of 0 and 1.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_stores_Engine_qr(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
+    let text = env.get_string(&text).map(String::from).unwrap_or_default();
+    let rows = super::qr::code(&text).unwrap_or_default().iter().map(|r| r.iter().map(|&b| if b { '1' } else { '0' }).collect::<String>()).collect::<Vec<_>>().join("\n");
+    env.new_string(rows).map_or(std::ptr::null_mut(), |s| s.into_raw())
+}
