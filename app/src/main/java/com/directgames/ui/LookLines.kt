@@ -12,7 +12,7 @@ import com.directgames.stores.Shelf
 import com.directgames.stores.StoreId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import com.directgames.core.GameEntry
 import com.directgames.core.Look
 import com.directgames.core.Lossless
