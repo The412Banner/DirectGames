@@ -188,7 +188,7 @@ fun Backdrop(art: File?) {
 }
 
 @Composable
-fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = false, enabled: Boolean = true, focus: FocusRequester? = null, onClick: () -> Unit) {
+fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = false, enabled: Boolean = true, focus: FocusRequester? = null, /** The controller's button for it. */ sign: String? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     Box(
         modifier.choice(shape, 1.05f, focus, enabled = enabled, onClick = onClick)
@@ -196,7 +196,10 @@ fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = fals
             .heightIn(min = 48.dp).padding(horizontal = 22.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = (if (main) Color(0xFF00252C) else Color.White).copy(alpha = if (enabled) 1f else 0.4f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(text, Modifier.weight(1f, fill = false), color = (if (main) Color(0xFF00252C) else Color.White).copy(alpha = if (enabled) 1f else 0.4f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            if (sign != null && showsKeys()) KeySign(sign)
+        }
     }
 }
 

@@ -258,12 +258,15 @@ private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, new
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
             if (title) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Title(front, wide, logo, if (new) "Add your first game" else "No games found")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (front != null) { 
+                Row(
+                    Modifier.onPreviewKeyEvent { e -> if (e.key == Key.ButtonX && front != null) { if (e.type == KeyEventType.KeyUp) onOptions(front); true } else false },
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (front != null) {
                         val here = front.exe.isNotEmpty() || front.app != null
                         val load = if (here) null else Downloads.items.firstOrNull { it.id == front.id }
                         PillButton(if (here) "Play" else if (load != null) "Downloads" else "Install", main = true) { onPlay(front) }
-                        if (here) PillButton("Options") { onOptions(front) }
+                        if (here) PillButton("Options", sign = "X") { onOptions(front) }
                     }
                     else PillButton("Add game", main = true, onClick = onAdd)
                 }
