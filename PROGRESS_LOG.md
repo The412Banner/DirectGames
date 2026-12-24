@@ -4,6 +4,19 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 6:55 AM EST - HDR, frame times, clipboard, typing, pointer, drives (feat/stores 3fc3d503, winedirect run 51578038098 green, app run 51579077900)
+Owner's order 6:35 AM ("I want it all added") and what came during the work:
+- **Pointer** ("the cursor is not where it shows"): our arrow started in the middle, Windows' pointer at 0,0, and ours ignored that a game keeps the pointer in its window. Now both start at one place, every event says where the arrow is, and Windows answers when it disagrees; a press goes where the arrow is seen.
+- **HDR10**: dgvk offers it (`DG_HDR`), the game's layer gets the HDR colour space and the game's metadata, Windows gets an EDID with the display's nits and "HDR on", setupapi is loaded because DXVK 2.4 reads the EDID with it but does not load it. Switch Settings > Screen > HDR (only on HDR displays, off at first), the HUD adds "HDR". Effects, upscaling and frame generation are left out for an HDR picture.
+- **Frame times**: `VK_KHR_present_id` + `present_wait` (`dgvk/src/timing.rs`); DXVK and VKD3D use them by themselves. `DG_TIMING=0` switches it off for comparing.
+- **Clipboard** (text, both ways): the phone's text is only announced; it is read when a program pastes.
+- **Keyboard in text boxes**: comes up when a text box is touched and no keyboard is connected; Settings > Controls.
+- **Exact interface names** (`dgvk/src/api.rs`, Bannerlator's way): D3D8/9/10/11/12, DDraw, OpenGL, Vulkan; the newest moving picture counts (the owner's AIO picture said D3D11 for DirectDraw).
+- **Windows' edges**: can be taken 16 points beside the window (they are 4 thin).
+- **Drives for every game** (owner's order): D: Downloads, E: internal storage, F: SD card, G: the game's folder, H: and on others; named icons on the desktop.
+- Proven without a display (headless, Odin): Start menu by relative movement, resize beside the edge, paste + copy in Notepad, typing signal, D3D8/9/10/11 names, HDR10 screen buffers in AIO --hdr, DXVK with presentWait. NOT yet on the display.
+- In the works (branch feat/layout-images): pictures on on-screen buttons, "Get layouts" keeps its place.
+
 ## 2026-12-24 12:15 AM EST - Android's bars hidden everywhere (owner), cloud look after a quit proven
 - Owner: status and navigation bar must be hidden. Now in all pages and panels (`play/Whole.kt`), a swipe from the edge shows them for a moment.
 - Device-proven on aa6d51fd: after quitting Dead In Bermuda the cloud was compared (cloud.json 12:12 AM), Frames 33463, no personal data found in 30 log files. A real save going up is NOT proven yet (no new game was started).
