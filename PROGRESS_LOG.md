@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 12:15 AM EST - Android's bars hidden everywhere (owner), cloud look after a quit proven
+- Owner: status and navigation bar must be hidden. Now in all pages and panels (`play/Whole.kt`), a swipe from the edge shows them for a moment.
+- Device-proven on aa6d51fd: after quitting Dead In Bermuda the cloud was compared (cloud.json 12:12 AM), Frames 33463, no personal data found in 30 log files. A real save going up is NOT proven yet (no new game was started).
+- Steam's own `steam_autocloud.vdf` no longer counts as a save (87 shop tests pass).
+- Owner went to bed; testing goes on in the morning. Open: real save up/down, share zip, Lossless.dll from Steam, save import, friends list, portrait look; Epic/GOG answer; Amazon/Xbox sign-in; remove Dead In Bermuda after the save test.
+
 ## 2026-12-24 12:10 AM EST - aa6d51fd installed (sha ad4a322b), more proven on the device
 - Device-proven: Get layouts (shared list), layout editor (move, button sheet, Add, delete), install from the store list, Dead In Bermuda with SteamLite at 120 fps (German only because the game saved it at an earlier start; the owner changed it in the game's options).
 - "99 %" for 80 s = the SD card: 60 MB with fsync 42 MB/s, 250 MB 3.4 MB/s, also by plain dd. The list now says "Writing to the SD card" (next build).

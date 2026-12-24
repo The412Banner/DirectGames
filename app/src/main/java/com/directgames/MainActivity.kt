@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
 import com.directgames.core.Settings
+import com.directgames.play.whole
 import com.directgames.ui.AppTheme
 import com.directgames.ui.Home
 
@@ -38,8 +39,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         visits.intValue++
-        // Back from a sideways game: have Android place its buttons anew.
-        window.decorView.postDelayed({ window.attributes = window.attributes; window.decorView.requestApplyInsets() }, 300)
+    }
+
+    override fun onWindowFocusChanged(focus: Boolean) {
+        super.onWindowFocusChanged(focus)
+        if (focus) window.whole()
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {

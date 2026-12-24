@@ -30,6 +30,8 @@ pub fn matches(pattern: &str, name: &str) -> bool {
 
 fn belongs(place: &Place, below: &str) -> bool {
     if !place.deep && below.contains('/') { return false; }
+    // Steam's own note, new at every start; a save it is not.
+    if below.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case("steam_autocloud.vdf")) { return false; }
     place.patterns.is_empty() || place.patterns.iter().any(|p| *p == "*" || *p == "*.*" || matches(p, below.rsplit('/').next().unwrap_or(below)))
 }
 
@@ -177,6 +179,15 @@ mod tests {
         let p = [Place { name: "".into(), folder: "/saves".into(), patterns: vec![], deep: true }];
         assert_eq!(target(&p, "a\\b.sav"), Some("/saves/a/b.sav".into()));
         assert_eq!(target(&p, "../../etc/x"), None);
+    }
+
+    #[test]
+    fn the_note_of_steam_is_no_save() {
+        let d = folder("note");
+        for f in ["steam_autocloud.vdf", "one.sav"] { std::fs::write(d.join(f), "x").unwrap(); }
+        let p = Place { folder: d.clone(), name: "%A%".into(), patterns: vec!["*".into()], deep: true };
+        assert_eq!(local(&[p.clone()]).keys().collect::<Vec<_>>(), ["%A%one.sav"]);
+        assert!(target(&[p], "%A%7/steam_autocloud.vdf").is_none());
     }
 
     #[test]

@@ -15,8 +15,6 @@ import android.view.Display
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -467,12 +465,6 @@ class GameActivity : ComponentActivity() {
         }
     }
 
-    /** The system bars come back first; otherwise Android leaves its buttons where they were sideways. */
-    override fun finish() {
-        window.insetsController?.show(WindowInsets.Type.systemBars())
-        super.finish()
-    }
-
     override fun onDestroy() {
         ui.removeCallbacks(tick)
         Engine.listeners -= news
@@ -489,10 +481,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
-        if (focus) window.insetsController?.apply {
-            hide(WindowInsets.Type.systemBars())
-            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        if (focus) window.whole()
     }
 
     // ---- input

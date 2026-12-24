@@ -45,12 +45,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.directgames.play.whole
 import com.directgames.play.Pads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -250,6 +253,9 @@ fun shoulder(e: KeyEvent): Int = when (e.key) {
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { SameSize {
+        // A panel is a window of its own; without this it brings Android's bars back.
+        val view = LocalView.current
+        SideEffect { (view.parent as? DialogWindowProvider)?.window?.whole() }
         val start = remember { FocusRequester() }
         val picks = remember(tab) { Picks() }
         val place = remember(tab, title) { ListPlace() }
