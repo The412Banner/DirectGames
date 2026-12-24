@@ -450,7 +450,7 @@ class GameActivity : ComponentActivity() {
     private fun mouse(e: MotionEvent): Boolean {
         if (e.source and InputDevice.SOURCE_MOUSE != InputDevice.SOURCE_MOUSE) return false
         when (e.actionMasked) {
-            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_HOVER_ENTER -> to(e.x, e.y)
+            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_HOVER_ENTER -> Screen.pointer(Screen.MOVE or Screen.ABSOLUTE, e.x, e.y, 0)
             else -> buttons(e)
         }
         return true
