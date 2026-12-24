@@ -4,6 +4,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 3:14 PM EST — Pause and speed merged to main
+- User: "merge to main and build main". Tested build 338c42a3 (CI 51648850236 green, on the Odin since 2:04 PM); only this log after it. Backup: refs/backup/20261224/main-before-pause. No release.
+- Open: speed hints not yet seen at work, display off while playing, the menu's Pause line, sound during a pause heard by the user.
+
 ## 2026-12-24 2:10 PM EST — Pause proven on the Odin, memory measured (feat/stores)
 - Main CI 51647739124 (c4f7e7c) green. 338c42a3 installed 2:04 PM EST (4122a36b).
 - Pause (AIO, DiRT Showdown): on leaving, all 11 processes stand still, 0 % processor, GPU busy 3 %; notification "Paused"; Resume goes on; Quit game while paused leaves nothing behind (1 s). Sound: the game's stream is a shared one in audioserver and only runs dry (Avail below 0); by that it should be silent, not heard by anyone yet.
