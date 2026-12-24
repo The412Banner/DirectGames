@@ -217,11 +217,12 @@ class GameActivity : ComponentActivity() {
             ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
             if (!desktop) Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null) { t -> ui.post { step = t } }
+            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null) { t -> ui.post { step = t; fetching = t.isNotEmpty(); progress = 0f; startedAt = System.currentTimeMillis() } }
             runner = r
             Screen.log(r.record.screen.path)
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
+            val beside = com.directgames.stores.Galaxy.on(entry) && !desktop
             // Wine's desktop stays open when the game is gone, so the game itself is watched.
             var quiet = 0
             // Kept here: the count goes with the game's window.
@@ -232,7 +233,8 @@ class GameActivity : ComponentActivity() {
                 val s = Screen.stats()
                 frames = maxOf(frames, s.frames)
                 val early = System.currentTimeMillis() - began < 8_000
-                quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
+                // GOG Galaxy's window stays when the game is gone.
+                quiet = if (early || s.windows && !beside || r.gameRuns()) 0 else quiet + 1
             }
             val shown = frames > 0
             if (shown || ending) ui.post { closing() }
@@ -284,7 +286,8 @@ class GameActivity : ComponentActivity() {
             exchange(s)
             if (loading && !ending && !leaving) bar?.let { l ->
                 val now = System.currentTimeMillis()
-                val there = s.games > 0 || s.windows
+                // GOG Galaxy's own window is not the game yet.
+                val there = s.games > 0 || s.windows && (now - startedAt > 25_000 || desktop || game?.let { com.directgames.stores.Galaxy.on(it) } != true)
                 if (fetching || question != null) startedAt = now
                 else if (fullAt == 0L) {
                     progress = l.at(now - startedAt, there, s.built)
