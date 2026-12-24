@@ -1,6 +1,8 @@
 # Progress log
 
-## 2026-12-23 8:38 PM EST — v0.8.1 (f645c999, building): drop-down lists
+## 2026-12-23 8:38 PM EST — v0.8.1 (f645c999, INSTALLED 8:38 PM EST): drop-down lists
+- v0.8.0 PROVEN ON SCREEN by the owner's video (DiRT Showdown, 8:24-8:27 PM): without frame generation 127 FPS at 99 % graphics load; LSFG 30 ×4 = 120 at 48 %, LSFG 60 ×2 = 120 at 81-89 %, WFG ×2 = 119-120; Lossless.dll import, limits and refresh rate work, no errors seen. He says it seemed to work well.
+- Seen in the video: the suggestion took a game held at 30 for one that can do no more and offered 30 ×4. v0.8.2 remembers what the game did without the limit.
 - Owner after v0.8.0: choices should drop down instead of stepping through; a list shows three and a half rows, the half one being the hint that more follows; menus stay uncrowded; the in-game menu opens where it was closed; Lossless.dll belongs to LSFG only.
 - MISTAKE in v0.8.0: frame generation stepped Off -> LSFG -> WFG and LSFG asked for its file first, so WFG could not be chosen without a Lossless.dll.
 - `ui/Picks.kt`: `Pick` (one choice, closes), `PickSome` (several, stays open), `Fold` (seldom used lines). One list open at a time, B closes the list first, lists rest on whole rows. Used in the in-game menu, a game's options and the settings.

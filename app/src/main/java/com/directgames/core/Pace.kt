@@ -32,6 +32,16 @@ object Pace {
     /** The slowest refresh rate that [shown] pictures a second fit evenly; without one, or without a limit, the fastest. */
     fun refresh(shown: Int, rates: List<Float>): Float = rates.filter { shown > 0 && even(it, shown) }.minOrNull() ?: rates.maxOrNull() ?: 60f
 
+    /**
+     * What a game can do, after seeing it at [fps]: slow to follow, so that one slow scene changes
+     * little. A game held at its [limit] (0 = none) may well be able to do more, as it did before.
+     */
+    fun reached(before: Float, fps: Float, limit: Int): Float = when {
+        limit > 0 && fps >= limit * 0.97f -> maxOf(before, limit.toFloat())
+        before == 0f -> fps
+        else -> before + (fps - before) * 0.02f
+    }
+
     /** The best step for a game that reaches [fps]: as many frames of its own as it can hold, then as many shown as possible. */
     fun suggest(fps: Float, rates: List<Float>): Step? = (2..4).flatMap { steps(it, rates) }.filter { it.fps <= fps * 1.03f }
         .maxWithOrNull(compareBy<Step> { it.fps }.thenBy { it.hz })

@@ -177,8 +177,7 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
-            // Slow to follow, so that one slow scene is no reason to suggest something else.
-            if (s.fps > 0) reached = if (reached == 0f) s.fps else reached + (s.fps - reached) * 0.02f
+            if (s.fps > 0) reached = Pace.reached(reached, s.fps, allowed)
             if (openGl != s.openGl) { openGl = s.openGl; engine = null }
             if (loading && !ending) bar?.let { l ->
                 val now = System.currentTimeMillis()
@@ -256,6 +255,7 @@ class GameActivity : ComponentActivity() {
         val step = if (making) Pace.step(limit, g.look.times, usable) else null
         val fps = step?.fps ?: limit
         val shown = if (step != null) fps * step.times else fps
+        allowed = fps
         Screen.limit(fps.toFloat())
         val want = Pace.refresh(shown, usable)
         window.attributes = window.attributes.apply { preferredDisplayModeId = modes.firstOrNull { it.refreshRate == want }?.modeId ?: 0 }
@@ -264,6 +264,8 @@ class GameActivity : ComponentActivity() {
     }
 
     private var shown = 0
+    /** The frame limit in force, 0 = none. */
+    private var allowed = 0
     private val watcher = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
         override fun onDisplayRemoved(id: Int) {}

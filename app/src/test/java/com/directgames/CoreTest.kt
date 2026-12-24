@@ -385,6 +385,16 @@ class CoreTest {
         assertNull(Pace.suggest(12f, odin))
     }
 
+    @Test fun `a frame limit does not make a game look slow`() {
+        var r = 0f
+        repeat(300) { r = Pace.reached(r, 127f, 0) }
+        repeat(300) { r = Pace.reached(r, 30f, 30) }
+        assertEquals("60 ×2 → 120", Pace.suggest(r, listOf(120f, 60f))?.full)
+        // Really too slow for its limit.
+        repeat(300) { r = Pace.reached(r, 45f, 60) }
+        assertEquals("40 ×3 → 120", Pace.suggest(r, listOf(120f, 60f))?.full)
+    }
+
     @Test fun `picture choices are kept`() {
         val l = Look(scaling = 4, sharpness = 75, fxaa = true, gamma = 120, made = Look.LSFG, times = 3, model = 2)
         assertEquals(l, Look.from(org.json.JSONObject(l.toJson().toString())))
