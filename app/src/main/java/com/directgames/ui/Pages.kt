@@ -148,6 +148,12 @@ private val syncs = listOf<Pair<String, String?>>(RECOMMENDED to null) + Sync.en
 private fun limitName(v: Int) = if (v == 0) "Off" else "$v FPS"
 
 private val arts = listOf("3D" to "3d", "Flat" to "flat", "Off" to "off")
+/** The refresh rates of the display at its present size. */
+private fun rates(activity: MainActivity): List<Float> {
+    val d = activity.display ?: return listOf(60f)
+    return d.supportedModes.filter { it.physicalWidth == d.mode.physicalWidth && it.physicalHeight == d.mode.physicalHeight }.map { it.refreshRate }
+}
+
 fun onOff(v: Boolean) = if (v) "On" else "Off"
 
 @Composable
@@ -211,6 +217,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
     var game by remember { mutableStateOf(start) }
     var open by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     fun keep(how: (GameEntry) -> GameEntry) { Library.change(game.id, how)?.let { game = it } }
     fun save(how: (GameEntry) -> GameEntry) { keep(how); open = "" }
 
@@ -219,6 +226,14 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
     when {
         type != null -> PartChooser(type, game.parts[type], RECOMMENDED, { open = "" }) { n -> save { it.copy(parts = if (n == null) it.parts - type else it.parts + (type to n)) } }
         slot != null -> ArtChooser(game, slot, { open = "" }) { game = it }
+        open == "lookDriver" -> PartChooser(PartType.DRIVER, game.lookDriver, RECOMMENDED, { open = "" }) { n -> save { it.copy(lookDriver = n) } }
+        open == "lossless" -> LosslessPicker({ open = "" }) { f ->
+            open = ""
+            scope.launch {
+                val wrong = withContext(Dispatchers.IO) { Lossless.add(f) }
+                if (wrong == null) keep { it.copy(look = it.look.copy(made = Look.LSFG)) } else Toast.makeText(activity, wrong, Toast.LENGTH_LONG).show()
+            }
+        }
         open == "match" -> MatchChooser(game, { open = "" }) { game = it }
         open == "clip" -> ClipChooser(game, { open = "" }) { c -> save { it.copy(clip = c) } }
         open == "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, game.size, { open = "" }) { v -> save { it.copy(size = v) } }
@@ -237,7 +252,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 PillButton("Remove", main = true) { Library.remove(game, saves); onClose() }
             }) { Line("Delete its saves too", chosen = saves) { saves = !saves } }
         }
-        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Picture", "System", "Art"), tab = tab, onTab = { tab = it }) {
+        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Picture", "Effects", "System", "Art"), tab = tab, onTab = { tab = it }) {
             fun part(t: PartType) = game.parts[t] ?: RECOMMENDED
             when (tab) {
                 0 -> {
@@ -245,17 +260,23 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, vsync = 0, shape = 0, graph = false, parts = emptyMap(), sync = null, windowsParts = null) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
                     Line("Remove", warn = true) { open = "remove" }
                 }
                 1 -> {
                     Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
                     Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
+                    RefreshLine(game.hz, remember { rates(activity) }) { v -> keep { it.copy(hz = v) } }
                     Line("Vsync", GameEntry.VSYNC[game.vsync]) { keep { it.copy(vsync = (it.vsync + 1) % 3) } }
                     Line("Shape", GameEntry.SHAPES[game.shape]) { keep { it.copy(shape = (it.shape + 1) % 3) } }
+                    FrameLines(game.look, { open = "lossless" }) { l -> if (l.made == Look.LSFG && !Lossless.there) open = "lossless" else keep { it.copy(look = l) } }
                     for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D)) Line(t.title, part(t)) { open = t.name }
                 }
                 2 -> {
+                    EffectLines(game.look) { l -> keep { it.copy(look = l) } }
+                    Line("Effects driver", game.lookDriver ?: RECOMMENDED) { open = "lookDriver" }
+                }
+                3 -> {
                     for (t in listOf(PartType.WINE, PartType.FEX)) Line(t.title, part(t)) { open = t.name }
                     Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
                     Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }

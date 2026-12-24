@@ -369,7 +369,8 @@ impl Gpu {
 
         // An upscaler works at the size on the display; everything else at the game's own size, and
         // the display enlarges it for nothing.
-        let large = self.fx.settings().spatial_mode() && job.shown.0 as u32 * job.shown.1 as u32 > 0;
+        let s = self.fx.settings();
+        let large = (s.spatial_mode() || s.scaling as i32 == PIXELS) && job.shown.0 as u32 * job.shown.1 as u32 > 0;
         let out_size = if large { (job.shown.0.clamp(1, 4096) as u32, job.shown.1.clamp(1, 4096) as u32) } else { size };
         if out_size != self.out_size {
             let _ = self.dev.device_wait_idle();
@@ -481,6 +482,9 @@ pub fn next_vsync(seen: u64, period: u64, from: u64) -> u64 {
     seen + (from - seen).div_ceil(period) * period
 }
 
+/// Enlarges without smoothing.
+const PIXELS: i32 = 2;
+
 /// Everything the user can choose, as it comes from the app (see Screen.kt).
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Look {
@@ -506,6 +510,13 @@ pub struct Look {
 }
 
 impl Look {
+    pub fn from(v: &[f32; 17]) -> Look {
+        Look {
+            scaling: v[0] as i32, sharpness: v[1] as i32, cas: v[2] as i32, deband: v[3] as i32, hdr: v[4] > 0.0, fxaa: v[5] > 0.0, toon: v[6] > 0.0, crt: v[7] > 0.0, ntsc: v[8] > 0.0,
+            brightness: v[9], contrast: v[10], gamma: v[11], saturation: v[12], made: v[13] as i32, times: v[14] as i32, flow: v[15], model: v[16] as i32,
+        }
+    }
+
     /// Hands the choices to the effects and the frame generation; true when there is something to do.
     pub fn apply(&self, hz: f32, shaders: Option<&str>) -> bool {
         let c = EffectsControl::global();
@@ -522,12 +533,12 @@ impl Look {
         f::set_lsfg_model(self.model, 0);
         let on = self.made != 0 && (self.made != 1 || shaders.is_some());
         f::set_armed(on, self.times);
-        on || c.snapshot().active()
+        on || self.scaling == PIXELS || c.snapshot().active()
     }
 }
 
-/// For the counter: pictures made for each of the game's, 0 while none are made.
-pub fn made_per_frame() -> i32 { bwl_framegen::controls::stats()[1] as i32 }
+/// True while pictures are being made in between.
+pub fn making() -> bool { bwl_framegen::controls::running().1 > 0 }
 
 /// What stands in the way of frame generation, in Bannerlator's words; None when nothing does.
 pub fn problem() -> Option<String> {

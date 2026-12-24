@@ -2,6 +2,7 @@ package com.directgames.play
 
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -9,6 +10,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
+import android.view.Display
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.ComposeView
 import com.directgames.core.*
 import com.directgames.ui.GameOverlay
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 import kotlin.math.abs
 
 /** One running game, full screen. */
@@ -90,12 +93,16 @@ class GameActivity : ComponentActivity() {
         view.requestFocus()
 
         val (w, h) = Runner.size(entry).split('x').map { it.toInt() }
-        val hz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
+        val now = display?.mode
+        modes = display?.supportedModes.orEmpty().filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now.physicalHeight }
+        val hz = rates.max()
         if (!Screen.start(Runner.SOCKET, w, h, hz)) { problem = "The screen could not be started"; loading = false; return }
         limit = entry.limit ?: Settings.limit
-        Screen.limit(limit.toFloat())
+        getSystemService(DisplayManager::class.java).registerDisplayListener(watcher, ui)
+        pace()
         Screen.shape(entry.shape)
         Screen.options(entry.vsync, entry.graph)
+        applyLook(entry)
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
         thread(name = "game") { play(entry) }
         ui.post(tick)
@@ -162,6 +169,8 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
+            // Slow to follow, so that one slow scene is no reason to suggest something else.
+            if (s.fps > 0) reached = if (reached == 0f) s.fps else reached + (s.fps - reached) * 0.02f
             if (openGl != s.openGl) { openGl = s.openGl; engine = null }
             if (loading && !ending) bar?.let { l ->
                 val now = System.currentTimeMillis()
@@ -171,7 +180,10 @@ class GameActivity : ComponentActivity() {
                     if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
                 } else if (now - fullAt >= 250) { loading = false; hud?.holder?.visibility = View.VISIBLE }
             }
-            engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
+            engine?.let { e ->
+                val label = if (s.made) "$e + ${Look.MADE[game?.look?.made ?: 0]}" else e
+                if (label != shownEngine) { shownEngine = label; hud?.engine(label) }
+            }
             if (relative != s.relative) {
                 relative = s.relative
                 if (relative && hasMouse()) view.requestPointerCapture() else view.releasePointerCapture()
@@ -210,9 +222,63 @@ class GameActivity : ComponentActivity() {
         writer.execute { Library.change(now.id, how) }
     }
 
-    fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()); keep { it.copy(limit = fps) } }
+    fun choose(fps: Int) { limit = fps; keep { it.copy(limit = fps) }; pace() }
+    fun hz(v: Int) { keep { it.copy(hz = v) }; pace() }
+
+    /** The suggestion, taken as a whole. */
+    fun take(s: Pace.Step) {
+        limit = s.fps
+        keep { it.copy(limit = s.fps, look = it.look.copy(times = s.times)) }
+        pace()
+        game?.let(::applyLook)
+    }
+
+    private var modes = emptyList<Display.Mode>()
+    val rates get() = modes.map { it.refreshRate }.ifEmpty { listOf(60f) }
+
+    /** Frames the game reaches, seen over a while; for the suggestion. */
+    var reached by mutableStateOf(0f); private set
+
+    /** The frame limit, the pictures made in between and the refresh rate, made to fit each other. */
+    private fun pace() {
+        val g = game ?: return
+        val fixed = modes.filter { it.refreshRate.roundToInt() == g.hz }
+        val usable = fixed.map { it.refreshRate }.ifEmpty { rates }
+        val making = g.look.made != 0
+        val step = if (making) Pace.step(limit, g.look.times, usable) else null
+        val fps = step?.fps ?: limit
+        val shown = if (step != null) fps * step.times else fps
+        Screen.limit(fps.toFloat())
+        val want = Pace.refresh(shown, usable)
+        window.attributes = window.attributes.apply { preferredDisplayModeId = modes.firstOrNull { it.refreshRate == want }?.modeId ?: 0 }
+        this.shown = shown
+        Screen.refresh(display?.refreshRate ?: want, shown.toFloat())
+    }
+
+    private var shown = 0
+    private val watcher = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { this@GameActivity.getDisplay()?.takeIf { it.displayId == id }?.let { Screen.refresh(it.refreshRate, shown.toFloat()) } }
+    }
     fun vsync(v: Int) { keep { it.copy(vsync = v) }; game?.let { Screen.options(it.vsync, it.graph) } }
     fun graph(on: Boolean) { keep { it.copy(graph = on) }; game?.let { Screen.options(it.vsync, it.graph) } }
+    /** Upscaling, effects and frame generation, changed at once. */
+    fun look(l: Look) { keep { it.copy(look = l) }; pace(); game?.let(::applyLook) }
+
+    private fun applyLook(g: GameEntry) = writer.execute {
+        val shaders = if (g.look.made == Look.LSFG) runCatching { Lossless.ready() }.getOrNull() else null
+        val made = if (g.look.made == Look.LSFG && shaders == null) 0 else g.look.made
+        val driver = Components.chosen(PartType.DRIVER, g.lookDriver ?: g.parts[PartType.DRIVER])
+        Screen.look(g.look.values(made), shaders?.path, driver?.let { Components.driverFile(it.dir) }?.path)
+    }
+
+    /** Takes the user's Lossless.dll in and goes on with LSFG. */
+    fun lossless(file: java.io.File, then: (String?) -> Unit) = writer.execute {
+        val wrong = Lossless.add(file)
+        ui.post { then(wrong); if (wrong == null) game?.let { look(it.look.copy(made = Look.LSFG)) } }
+    }
+
     fun shape(v: Int) { keep { it.copy(shape = v) }; Screen.shape(v) }
 
     /** The running game draws with OpenGL. */
@@ -265,6 +331,7 @@ class GameActivity : ComponentActivity() {
         pads?.close()
         ending = true
         runner?.let { r -> thread { r.stop() } }
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(watcher)
         if (game != null) Screen.stop()
         stopService(Intent(this, PlayService::class.java))
         super.onDestroy()

@@ -1,5 +1,6 @@
 package com.directgames.ui
 
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -25,6 +26,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.directgames.core.GameEntry
 import com.directgames.core.Logs
+import com.directgames.core.Look
+import com.directgames.core.Lossless
+import com.directgames.core.Pace
 import com.directgames.core.Settings
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
@@ -66,11 +70,14 @@ fun GameOverlay(a: GameActivity) = AppTheme {
             // same lines, so the controller keeps its place.
             var version by remember { mutableIntStateOf(0) }
             val list = remember { FocusRequester() }
-            val names = listOf("Game", "Picture", "HUD", "Controls")
+            val names = listOf("Game", "Picture", "Effects", "HUD", "Controls")
+            val look = game?.look ?: Look()
+            var picking by remember { mutableStateOf(false) }
+            if (picking) LosslessPicker({ picking = false }) { f -> picking = false; a.lossless(f) { it?.let { w -> Toast.makeText(a, w, Toast.LENGTH_LONG).show() } } }
             FocusFirst(list, tab to a.lost)
             DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
             Column(
-                Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 380.dp).fillMaxWidth()
+                Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 420.dp).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
                         val step = shoulder(e)
                         if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) tab = (tab + step + names.size) % names.size
@@ -95,12 +102,18 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     Line("Quit game", warn = true) { a.quit() }
                                 }
                                 1 -> {
-                                    Line("Frame limit", if (a.limit == 0) "Off" else "${a.limit}") { a.choose(next(a.limit, 0, 30, 40, 60, 90, 120)) }
+                                    LimitLine(a.limit, look, game?.hz ?: 0, a.rates) { a.choose(it) }
+                                    if (look.made != 0) Pace.suggest(a.reached, a.rates)?.let { s ->
+                                        if (a.reached > 0f && s != Pace.step(a.limit, look.times, a.rates)) Line("Suggested", s.full) { a.take(s) }
+                                    }
+                                    RefreshLine(game?.hz ?: 0, a.rates) { a.hz(it) }
                                     Line("Vsync", GameEntry.VSYNC[game?.vsync ?: 0]) { a.vsync(((game?.vsync ?: 0) + 1) % 3) }
                                     Line("Shape", GameEntry.SHAPES[game?.shape ?: 0]) { a.shape(((game?.shape ?: 0) + 1) % 3) }
+                                    FrameLines(look, { picking = true }) { l -> if (l.made == Look.LSFG && !Lossless.there) picking = true else a.look(l) }
                                     if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
                                 }
-                                2 -> {
+                                2 -> EffectLines(look) { a.look(it) }
+                                3 -> {
                                     Line("Style", Hud.name(a.hudSize)) { a.nextHud() }
                                     if (a.hudSize != Hud.OFF) {
                                         fun changed() { a.redrawHud(); version++ }
@@ -125,6 +138,3 @@ fun GameOverlay(a: GameActivity) = AppTheme {
         }
     }
 }
-
-/** The value after [now], starting over after the last. */
-private fun next(now: Int, vararg steps: Int) = steps[(steps.indexOf(now) + 1) % steps.size]

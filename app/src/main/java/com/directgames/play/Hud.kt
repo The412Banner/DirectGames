@@ -41,7 +41,7 @@ class Hud(context: Context, gpu: String, wine: String, private val place: Pair<F
         apply()
     }
 
-    fun read(s: Screen.Stats) = times.set(s.fps, s.frames, s.slowMs, s.slow01Ms, s.slow001Ms)
+    fun read(s: Screen.Stats) = times.set(if (s.made) s.shown else s.fps, s.frames, s.slowMs, s.slow01Ms, s.slow001Ms)
 
     fun engine(label: String) = view.setEngineLabel(label)
 

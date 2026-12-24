@@ -37,6 +37,12 @@ data class GameEntry(
     val graph: Boolean = false,
     /** Where the HUD was put in this game. */
     val hudPlace: Pair<Float, Float>? = null,
+    /** Upscaling, frame generation and effects. */
+    val look: Look = Look(),
+    /** The driver that does them; null = the game's. */
+    val lookDriver: String? = null,
+    /** The display's refresh rate; 0 = the one that fits the frame rate. */
+    val hz: Int = 0,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
@@ -78,6 +84,7 @@ object Library {
             if (o.has("clip")) o.getString("clip") else null,
             o.optInt("vsync").coerceIn(0, 2), o.optInt("shape").coerceIn(0, 2), o.optBoolean("graph"),
             if (o.has("hudX")) o.optDouble("hudX", 0.0).toFloat() to o.optDouble("hudY", 0.0).toFloat() else null,
+            Look.from(o.optJSONObject("look")), o.optString("lookDriver").ifEmpty { null }, o.optInt("hz"),
         )
     }
 
@@ -89,6 +96,7 @@ object Library {
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
                 .apply { if (g.vsync != 0) put("vsync", g.vsync); if (g.shape != 0) put("shape", g.shape); if (g.graph) put("graph", true); g.hudPlace?.let { (x, y) -> put("hudX", x.toDouble()); put("hudY", y.toDouble()) } }
+                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz) }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )

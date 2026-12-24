@@ -22,6 +22,8 @@ pub enum Event {
     /// Frames per second, 0 = no limit.
     Limit(f32),
     Shape(Shape),
+    /// The display's refresh rate, and the pictures a second that will be shown (0 = any number).
+    Refresh { hz: f32, shown: f32 },
     /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
     Options([i32; 2]),
     /// Effects, enlargement and frame generation, where LSFG's shaders are, and the driver file
@@ -61,6 +63,8 @@ pub struct Stats {
     pub built: i32,
     /// What the shown game draws with: 0 Vulkan, 1 OpenGL, 2 DirectX 8 to 11, 3 DirectX 12.
     pub api: i32,
+    /// Pictures are made in between.
+    pub made: bool,
 }
 
 #[derive(Clone)]
@@ -111,6 +115,8 @@ struct Chain {
     /// may draw more than the display can show.
     times: VecDeque<u64>,
     last_vsync: u64,
+    /// The time between two pictures of the display, as measured (nanoseconds).
+    beat: f64,
     made: VecDeque<u64>,
     began: Instant,
     /// Frames handed over whose time on screen is not known yet, oldest first.
@@ -143,6 +149,7 @@ struct Engine {
     events: mpsc::Receiver<Event>,
     me: Handle,
     hz: f32,
+    shown: f32,
     started: Instant,
     surface: Option<(Window, i32, i32)>,
     epoch: u32,
@@ -186,7 +193,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
         // SAFETY: raises only this thread's priority; refused quietly where not allowed.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8) };
         Engine {
-            listener, events, me, hz, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None,
+            listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
@@ -251,6 +258,17 @@ impl Engine {
             Event::Options(o) => {
                 self.options = o;
                 for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
+            }
+            Event::Refresh { hz, shown } => {
+                self.shown = shown;
+                if (hz - self.hz).abs() > 0.5 && hz > 1.0 {
+                    log(&format!("the display now runs at {hz:.1} Hz"));
+                    self.hz = hz;
+                    // The frame generation plans with it.
+                    if self.looking { self.look.apply(self.hz, self.shaders.as_deref()); }
+                }
+                for c in self.chains.values_mut() { (c.placed, c.beat) = (None, 1e9 / self.hz as f64); }
+                self.set_limit();
             }
             Event::Look(look, shaders, driver) => {
                 (self.look, self.shaders, self.failures) = (look, shaders, 0);
@@ -404,7 +422,7 @@ impl Engine {
                         self.chains.insert(id, Chain {
                             window: v[3], api: v[4], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
                             pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), working: 0, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
+                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
                         if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
                     }
@@ -570,7 +588,8 @@ impl Engine {
     fn set_limit(&mut self) {
         let share = if self.looking && self.look.made != 0 { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
         let f = match (self.asked > 0.0, share > 0.0) { (true, true) => self.asked.min(share), (_, true) => share, _ => self.asked };
-        self.limit = (f > 0.0).then(|| Duration::from_secs_f32(1.0 / f));
+        let beat = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).map_or(1e9 / self.hz as f64, |(_, c)| c.beat);
+        self.limit = (f > 0.0).then(|| Duration::from_nanos(on_the_beat(1e9 / f as f64, beat) as u64));
     }
 
     fn finished(&mut self, m: Made) {
@@ -600,7 +619,7 @@ impl Engine {
         let place = self.place_of(c);
         // Only the newest game picture is worked on; a launcher behind it stays as it is.
         let looking = self.looking && self.post.is_some() && self.chains.iter().all(|(&k, c)| k <= id || !c.live);
-        let (epoch, hz) = (self.epoch, self.hz);
+        let (epoch, hz, shown) = (self.epoch, self.hz, self.shown);
         let Some(c) = self.chains.get_mut(&id) else { return };
         let Some(place) = place else {
             // Nothing to show it on: keep the game running at an easy pace.
@@ -608,7 +627,7 @@ impl Engine {
             if let Some(p) = &self.post { for x in std::mem::take(&mut c.out) { p.work(Work::Back { buffer: x.number, fence: x.ready }); } }
             return;
         };
-        let period = (1e9 / hz.max(1.0)) as u64;
+        let period = c.beat as u64;
         // One frame ahead of the display, so that the next picture is ready when it is wanted.
         if let Some(post) = self.post.as_ref().filter(|_| looking && c.working == 0 && c.out.len() <= (self.look.made != 0) as usize) {
             if let Some(f) = c.pending.pop_front() {
@@ -649,7 +668,7 @@ impl Engine {
         if c.placed != Some((place.0, place.1, source)) {
             t.opaque(layer, true);
             t.visible(layer, true);
-            t.rate(layer, hz);
+            t.rate(layer, if shown > 0.0 { shown } else { hz });
             put(&mut t, layer, source, place.0, place.1);
             c.placed = Some((place.0, place.1, source));
         }
@@ -765,17 +784,19 @@ impl Engine {
         let now = Instant::now();
         if now < self.stats_due { return; }
         self.stats_due = now + Duration::from_millis(250);
+        for c in self.chains.values_mut() { c.read_times(); }
+        self.set_limit();
         let mut s = self.me.stats.lock().unwrap();
         s.processes = self.connections.iter().filter(|c| c.role == dglink::ROLE_WINDOWS).count() as i32;
         s.games = self.chains.values().filter(|c| c.live).count() as i32;
         s.windows = self.windows.shown;
         s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
-        for c in self.chains.values_mut() { c.read_times(); }
         if let Some(c) = self.chains.values().max_by_key(|c| (c.live, c.times.back().copied(), c.frames)) {
             (s.fps, s.slow_ms) = pace(&c.made);
             s.shown = pace(&c.times).0;
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
             s.api = c.api;
+            s.made = self.looking && self.look.made != 0 && post::making();
         }
         if s.games == 0 && (self.windows.shown || self.chains.is_empty()) {
             // No 3D picture: the game paints its window. Nothing painted for a second is 0.
@@ -826,7 +847,11 @@ impl Chain {
     fn read_times(&mut self) {
         while let Some(f) = self.unread.front() {
             match ndk::fence_time(f) {
-                Some(t) => { self.times.push_back(t); self.last_vsync = t; }
+                Some(t) => {
+                    self.beat = measured(self.beat, t.saturating_sub(self.last_vsync));
+                    self.times.push_back(t);
+                    self.last_vsync = t;
+                }
                 None if self.unread.len() < 16 => break,
                 None => {}
             }
@@ -834,6 +859,20 @@ impl Chain {
         }
         while self.times.len() > 10_000 { self.times.pop_front(); }
     }
+}
+
+/// The display's rhythm after two pictures `gap` apart. Only gaps of a few whole beats tell something.
+fn measured(beat: f64, gap: u64) -> f64 {
+    let n = (gap as f64 / beat).round();
+    if !(1.0..=4.0).contains(&n) || (gap as f64 / n - beat).abs() > beat * 0.02 { return beat; }
+    beat + (gap as f64 / n - beat) * 0.02
+}
+
+/// The time between two frames, in step with the display when it is meant to be: a limit of 60 on a
+/// display that really runs at 59.9 would otherwise show a frame twice every few seconds.
+fn on_the_beat(wanted: f64, beat: f64) -> f64 {
+    let n = (wanted / beat).round().max(1.0);
+    if (wanted - n * beat).abs() < wanted * 0.01 { n * beat } else { wanted }
 }
 
 /// Frames per second over the last second, and the averages of the slowest 1 %, 0.1 % and 0.01 % of
@@ -857,6 +896,18 @@ fn pace(times: &VecDeque<u64>) -> (f32, [f32; 3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_limit_follows_the_display() {
+        let real = 1e9 / 119.6;
+        let mut beat = 1e9 / 120.0;
+        for _ in 0..500 { beat = measured(beat, (real * 2.0) as u64); }
+        assert!((beat - real).abs() < 1000.0, "{beat}");
+        assert_eq!(measured(beat, 0), beat);
+        assert_eq!(measured(beat, (real * 1.5) as u64), beat);
+        assert!((on_the_beat(1e9 / 60.0, beat) - 2.0 * beat).abs() < 1.0);
+        assert_eq!(on_the_beat(1e9 / 50.0, beat), 1e9 / 50.0);
+    }
 
     #[test]
     fn pace_of_even_and_uneven_frames() {

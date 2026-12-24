@@ -86,13 +86,30 @@ pub extern "system" fn Java_com_directgames_play_Screen_options(_: JNIEnv, _: JC
     post(Event::Options([vsync, graph as i32]));
 }
 
+/// The display's refresh rate and the pictures a second that will be shown (0 = any number).
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_refresh(_: JNIEnv, _: JClass, hz: jfloat, shown: jfloat) {
+    post(Event::Refresh { hz, shown });
+}
+
+/// The user's choices in the order of Look.kt, LSFG's shaders and the driver file (both may be null).
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_look(mut env: JNIEnv, _: JClass, values: JFloatArray, shaders: JString, driver: JString) {
+    let mut v = [0f32; 17];
+    if env.get_float_array_region(&values, 0, &mut v).is_err() { return; }
+    let mut text = |s: &JString| if s.is_null() { None } else { env.get_string(s).ok().map(String::from) };
+    let (shaders, driver) = (text(&shaders), text(&driver));
+    post(Event::Look(post::Look::from(&v), shaders, driver));
+}
+
 /// Fills: processes, games, frames per second, slowest 1 % in ms, frames, width, height, relative
 /// pointer (0/1), ms to the first picture, ordinary windows on screen
 /// (0/1), slowest 0.1 % and 0.01 % in ms, frames per second
-/// that reached the display, shaders being built, shaders built, what the game draws with.
+/// that reached the display, shaders being built, shaders built, what the game draws with,
+/// pictures are made in between (0/1).
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
     let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };
-    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32, s.api as f32];
+    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32, s.api as f32, s.made as i32 as f32];
     let _ = env.set_float_array_region(&out, 0, &v);
 }

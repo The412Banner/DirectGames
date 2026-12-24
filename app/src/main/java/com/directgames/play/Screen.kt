@@ -18,6 +18,10 @@ object Screen {
     @JvmStatic external fun shape(shape: Int)
     /** Vsync: 0 = as the game wants, 1 = on, 2 = off. [graph]: OpenGL's own frame graph. */
     @JvmStatic external fun options(vsync: Int, graph: Boolean)
+    /** Upscaling, effects and frame generation (Look.values); LSFG's shaders; the driver file, null = the phone's own. */
+    @JvmStatic external fun look(values: FloatArray, shaders: String?, driver: String?)
+    /** The display's refresh rate, and how many pictures a second will be shown (0 = any number). */
+    @JvmStatic external fun refresh(hz: Float, shown: Float)
     @JvmStatic external fun stats(out: FloatArray)
 
     /** Windows' own numbers for mouse and keyboard events. */
@@ -50,7 +54,9 @@ object Screen {
         val building get() = v[13].toInt()
         val built get() = v[14].toInt()
         val openGl get() = v[15] == 1f
+        /** Pictures are being made in between. */
+        val made get() = v[16] != 0f
     }
 
-    fun stats() = Stats(FloatArray(16).also { stats(it) })
+    fun stats() = Stats(FloatArray(17).also { stats(it) })
 }

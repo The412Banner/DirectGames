@@ -1,0 +1,66 @@
+package com.directgames.core
+
+import org.json.JSONObject
+
+/** What is done with a game's picture before it is shown. Nothing of it runs while all is off. */
+data class Look(
+    val scaling: Int = 0,
+    val sharpness: Int = 50,
+    val sharpen: Int = 0,
+    val deband: Int = 0,
+    val hdr: Boolean = false,
+    val fxaa: Boolean = false,
+    val toon: Boolean = false,
+    val crt: Boolean = false,
+    val ntsc: Boolean = false,
+    val brightness: Int = 0,
+    val contrast: Int = 0,
+    val gamma: Int = 100,
+    val saturation: Int = 100,
+    /** Pictures made in between: 0 = none, 1 = LSFG, 2 = WFG. */
+    val made: Int = 0,
+    val times: Int = 2,
+    /** How finely movement is looked at, in percent. */
+    val detail: Int = 80,
+    /** LSFG: 0 = automatic, 1 = 3.1, 2 = 4. */
+    val model: Int = 0,
+) {
+    /** In the order native/dgscreen reads them. */
+    fun values(made: Int = this.made) = floatArrayOf(
+        scaling.toFloat(), sharpness.toFloat(), sharpen.toFloat(), deband.toFloat(), on(hdr), on(fxaa), on(toon), on(crt), on(ntsc),
+        brightness.toFloat(), contrast.toFloat(), gamma / 100f, saturation.toFloat(), made.toFloat(), times.toFloat(), detail / 100f, model.toFloat(),
+    )
+
+    private fun on(b: Boolean) = if (b) 1f else 0f
+
+    /** Only what differs from the start values, so the library stays small. */
+    fun toJson() = JSONObject().apply {
+        val d = Look()
+        fun n(key: String, v: Int, usual: Int) { if (v != usual) put(key, v) }
+        fun b(key: String, v: Boolean) { if (v) put(key, true) }
+        n("scaling", scaling, d.scaling); n("sharpness", sharpness, d.sharpness); n("sharpen", sharpen, d.sharpen); n("deband", deband, d.deband)
+        b("hdr", hdr); b("fxaa", fxaa); b("toon", toon); b("crt", crt); b("ntsc", ntsc)
+        n("brightness", brightness, d.brightness); n("contrast", contrast, d.contrast); n("gamma", gamma, d.gamma); n("saturation", saturation, d.saturation)
+        n("made", made, d.made); n("times", times, d.times); n("detail", detail, d.detail); n("model", model, d.model)
+    }
+
+    companion object {
+        const val LSFG = 1
+        const val WFG = 2
+        /** The upscalers by the numbers the native part knows them by. */
+        val SCALING = linkedMapOf(0 to "Off", 3 to "SGSR", 8 to "SGSR HQ", 4 to "FSR", 7 to "NIS", 2 to "Sharp pixels")
+        val MADE = listOf("Off", "LSFG", "WFG")
+        val MODELS = listOf("Automatic", "LSFG 3.1", "LSFG 4")
+
+        fun from(o: JSONObject?): Look {
+            val d = Look()
+            if (o == null) return d
+            return Look(
+                o.optInt("scaling").takeIf { it in SCALING } ?: 0, o.optInt("sharpness", d.sharpness), o.optInt("sharpen"), o.optInt("deband"),
+                o.optBoolean("hdr"), o.optBoolean("fxaa"), o.optBoolean("toon"), o.optBoolean("crt"), o.optBoolean("ntsc"),
+                o.optInt("brightness"), o.optInt("contrast"), o.optInt("gamma", d.gamma), o.optInt("saturation", d.saturation),
+                o.optInt("made").coerceIn(0, 2), o.optInt("times", d.times).coerceIn(2, 4), o.optInt("detail", d.detail).coerceIn(25, 100), o.optInt("model").coerceIn(0, 2),
+            )
+        }
+    }
+}

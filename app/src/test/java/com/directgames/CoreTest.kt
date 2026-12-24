@@ -340,4 +340,45 @@ class CoreTest {
         assertEquals(-1004f, com.directgames.play.Hud.seen(-3000f, 1920, 1100), 0f)
         assertEquals(-30f, com.directgames.play.Hud.seen(-50f, 1080, 60), 0f)
     }
+
+    @Test fun `frame limits fit the display evenly`() {
+        val odin = listOf(120f, 60f)
+        assertEquals(listOf(60, 30), Pace.steps(2, odin).map { it.fps })
+        assertEquals(listOf(40, 20), Pace.steps(3, odin).map { it.fps })
+        assertEquals(listOf(30), Pace.steps(4, odin).map { it.fps })
+        assertEquals(listOf(72, 45, 30), Pace.steps(2, listOf(60.000004f, 90f, 144.0001f)).map { it.fps })
+        // A limit chosen without frame generation goes to the next even one below.
+        assertEquals(60, Pace.step(0, 2, odin)?.fps)
+        assertEquals(30, Pace.step(40, 2, odin)?.fps)
+        assertEquals(60, Pace.step(90, 2, odin)?.fps)
+        assertEquals("40 → 120", Pace.step(40, 3, odin)?.name)
+    }
+
+    @Test fun `the refresh rate follows what is shown`() {
+        val odin = listOf(120.00001f, 60.000004f)
+        assertEquals(60.000004f, Pace.refresh(60, odin), 0f)
+        assertEquals(60.000004f, Pace.refresh(30, odin), 0f)
+        assertEquals(120.00001f, Pace.refresh(40, odin), 0f)
+        assertEquals(120.00001f, Pace.refresh(0, odin), 0f)
+        assertEquals(120.00001f, Pace.refresh(90, odin), 0f)
+        assertEquals(59.94f, Pace.refresh(60, listOf(59.94f, 119.88f)), 0f)
+    }
+
+    @Test fun `the suggestion is what the game can hold`() {
+        val odin = listOf(120f, 60f)
+        assertEquals("40 ×3 → 120", Pace.suggest(50f, odin)?.full)
+        assertEquals("60 ×2 → 120", Pace.suggest(59.2f, odin)?.full)
+        assertEquals("60 ×2 → 120", Pace.suggest(200f, odin)?.full)
+        assertEquals("30 ×4 → 120", Pace.suggest(33f, odin)?.full)
+        assertNull(Pace.suggest(12f, odin))
+    }
+
+    @Test fun `picture choices are kept`() {
+        val l = Look(scaling = 4, sharpness = 75, fxaa = true, gamma = 120, made = Look.LSFG, times = 3, model = 2)
+        assertEquals(l, Look.from(org.json.JSONObject(l.toJson().toString())))
+        assertEquals(Look(), Look.from(null))
+        assertEquals(0, Look().toJson().length())
+        assertEquals(17, l.values().size)
+        assertEquals(0f, l.values(made = 0)[13], 0f)
+    }
 }
