@@ -1,15 +1,7 @@
-//! Chunk plan — the part of `EpicDownloadManager.install` between "manifest parsed" and "submit
-//! to the pool", ported 1:1: install-tag file selection (`resolveInstallFiles` /
-//! `getRequiredInstallFiles`), the unique-chunk list for a file set (`uniqueChunksForFiles`),
-//! the byte total (`Σ max(fileSize, 1)`), chunk cache paths and CDN URLs.
-//!
-//! At runtime the Java manager passes the INDICES of its `pendingFiles` (post delta/verify), so
-//! the file selection functions here are exercised by the unit tests (and available to a future
-//! caller) while the driver only runs `unique_chunks_for_files` on Java's pending set — the same
-//! function Java runs, on the same manifest, in the same order.
+//! Which files of a list are wanted (install tags) and which chunks they need, after
+//! `EpicDownloadManager.java` / GameNative's `ManifestUtils.kt` (GPL-3.0).
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 
 use super::manifest::{ChunkInfo, Manifest};
 
@@ -90,55 +82,10 @@ pub fn total_credit_bytes(m: &Manifest, chunk_indices: &[usize]) -> u64 {
         .sum()
 }
 
-/// `<installDir>/.chunks`.
-pub fn chunk_cache_dir(install_dir: &str) -> PathBuf {
-    Path::new(install_dir).join(super::CHUNK_CACHE_DIR)
-}
-
-/// Final cache file for a chunk: `new File(chunkCacheDir, chunk.guidStr())`.
-pub fn cached_chunk_path(cache_dir: &Path, chunk: &ChunkInfo) -> PathBuf {
-    cache_dir.join(chunk.guid_str())
-}
-
-/// The Java pool's skip rule: a chunk whose cache file EXISTS (any size) is not fetched.
-pub fn is_chunk_cached(cache_dir: &Path, chunk: &ChunkInfo) -> bool {
-    cached_chunk_path(cache_dir, chunk).exists()
-}
-
 /// One CDN entry as the Java manager passes it: `cdn.baseUrl + cdn.cloudDir` (auth params are
 /// never used on chunk URLs). Chunk URL = `prefix + "/" + chunk.getPath(chunkDir)`.
 pub fn chunk_url(cdn_prefix: &str, chunk_dir: &str, chunk: &ChunkInfo) -> String {
     format!("{}/{}", cdn_prefix, chunk.path(chunk_dir))
-}
-
-/// Undo the JSON string escaping the Java CDN scanner passes through. `EpicApiClient` re-serializes
-/// the manifest API response with Android's `org.json`, which escapes every `/` as `\/`, and
-/// `parseCdnUrls` takes the raw substrings — so a base URL arrives as `https:\/\/host\` and a cloud
-/// dir as `/Builds\/Org\/…\/default\`. Java's `HttpURLConnection` (OkHttp) treats `\` as `/` and
-/// only ever reached the first CDN, so it never noticed; reqwest's URL parser does the same
-/// mapping, which leaves empty `//` path segments that Fastly/Akamai tolerate but CloudFront
-/// rejects outright (immediate 4xx). Produce the URL Java intended: `\/` → `/`, any other `\`
-/// dropped, and no trailing slash (the chunk path is joined with one).
-pub fn normalize_prefix(raw: &str) -> String {
-    let unescaped = raw.replace("\\/", "/").replace('\\', "");
-    unescaped.trim_end_matches('/').to_string()
-}
-
-/// Distinct CDN prefixes in first-seen order, normalized (the fetch core wants one host key per
-/// distinct endpoint; Java would simply try an identical URL twice, which changes nothing).
-pub fn distinct_prefixes(cdn_prefixes: &[String]) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for p in cdn_prefixes {
-        let n = normalize_prefix(p);
-        if n.is_empty() {
-            continue;
-        }
-        if seen.insert(n.clone()) {
-            out.push(n);
-        }
-    }
-    out
 }
 
 /// Improvements round 1: split the window across the distinct CDNs so the whole ceiling is
@@ -220,44 +167,13 @@ mod tests {
     }
 
     #[test]
-    fn urls_and_cache_paths_match_java() {
+    fn urls_match_java() {
         let m = manifest();
         let c = &m.unique_chunks[0];
         assert_eq!(
             chunk_url("https://fastly-download.epicgames.com/Builds/Org/o-x/y/default", "ChunksV4", c),
             "https://fastly-download.epicgames.com/Builds/Org/o-x/y/default/ChunksV4/05/0123456789ABCDEF_00000001000000020000000300000004.chunk"
         );
-        let cache = chunk_cache_dir("/data/x/imagefs/epic_games/Game");
-        assert_eq!(cache, PathBuf::from("/data/x/imagefs/epic_games/Game/.chunks"));
-        assert_eq!(
-            cached_chunk_path(&cache, c),
-            PathBuf::from("/data/x/imagefs/epic_games/Game/.chunks/00000001000000020000000300000004")
-        );
-        let prefixes = vec!["a".to_string(), "b".to_string(), "a".to_string()];
-        assert_eq!(distinct_prefixes(&prefixes), vec!["a".to_string(), "b".to_string()]);
-    }
-
-    #[test]
-    fn prefixes_are_unescaped_from_the_java_json_scan() {
-        // Exactly what `bh_epic_debug.txt` shows Java extracting for a real title.
-        let raw = "https:\\/\\/egdownload.fastly-edge.com\\/Builds\\/Org\\/o-83e8\\/04b7\\/default\\";
-        assert_eq!(
-            normalize_prefix(raw),
-            "https://egdownload.fastly-edge.com/Builds/Org/o-83e8/04b7/default"
-        );
-        // Already-clean input is untouched (minus a trailing slash).
-        assert_eq!(
-            normalize_prefix("https://download.epicgames.com/Builds/x/default/"),
-            "https://download.epicgames.com/Builds/x/default"
-        );
-        let m = manifest();
-        let c = &m.unique_chunks[0];
-        assert_eq!(
-            chunk_url(&normalize_prefix(raw), "ChunksV4", c),
-            "https://egdownload.fastly-edge.com/Builds/Org/o-83e8/04b7/default/ChunksV4/05/0123456789ABCDEF_00000001000000020000000300000004.chunk"
-        );
-        let two = vec![raw.to_string(), "https://egdownload.fastly-edge.com/Builds/Org/o-83e8/04b7/default".to_string(), String::new()];
-        assert_eq!(distinct_prefixes(&two).len(), 1, "escaped and clean forms collapse; empty dropped");
     }
 
     #[test]

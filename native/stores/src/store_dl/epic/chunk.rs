@@ -1,22 +1,20 @@
-//! One chunk: header parse → (zlib inflate | copy) → SHA-1 → `.part` → rename into the cache.
-//!
-//! Port of `EpicDownloadManager.downloadChunkStreaming` minus the HTTP part (the fetch core
-//! hands us the whole response body). Java's protocol, kept exactly:
+//! One chunk: header, contents (zlib or plain), SHA-1.
 //!  - 41-byte header: magic(4) headerVersion(4) headerSize(4) compressedSize(4) GUID(16) hash(8)
-//!    storedAs(1); payload starts at `max(headerSize, 41)` (Java never seeks back);
-//!  - payload = the next `compressedSize` bytes, or whatever the body still has (a short body
-//!    is NOT an error — the SHA-1 check decides);
-//!  - `storedAs & 1` → zlib; corrupt zlib = failure; a stream that ends early = partial output;
-//!  - the decompressed bytes go to `<final>.part`; the SHA-1 (when the manifest has one) must
-//!    match or the `.part` is deleted; then an atomic rename publishes `<final>`.
-//! A cache file therefore exists under its final name ONLY if it fully downloaded and verified,
-//! on either engine.
+//!    storedAs(1); the contents start at `max(headerSize, 41)`;
+//!  - contents = the next `compressedSize` bytes, or whatever the body still has (a short body
+//!    is not an error here, the SHA-1 decides);
+//!  - `storedAs & 1` → zlib, `& 2` → encrypted (we have no key).
 
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
 
 use sha1::{Digest, Sha1};
+
+use super::manifest::ChunkInfo;
+
+/// What a chunk holds at most.
+pub const CHUNK_SIZE: usize = 1 << 20;
+/// The error of [`open`] no other server can help with.
+pub const ENCRYPTED: &str = "encrypted chunk";
 
 /// Chunk file magic (`0xB1FE3AA2`).
 pub const CHUNK_MAGIC: u32 = 0xB1FE_3AA2;
@@ -88,93 +86,59 @@ pub fn chunk_payload<'a>(body: &'a [u8], hdr: &ChunkHeader) -> Result<&'a [u8], 
     Ok(&body[start..start + take])
 }
 
-/// `Writer` that mirrors `fos.write(...)` + `sha.update(...)` on every block.
-struct HashingWriter<W: Write> {
-    inner: W,
-    sha: Option<Sha1>,
-    written: u64,
-}
-
-impl<W: Write> Write for HashingWriter<W> {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        let n = self.inner.write(buf)?;
-        if let Some(sha) = self.sha.as_mut() {
-            sha.update(&buf[..n]);
-        }
-        self.written += n as u64;
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        self.inner.flush()
-    }
-}
-
-/// `new File(outFile.getPath() + ".part")`.
-pub fn part_path(final_path: &Path) -> PathBuf {
-    let mut s = final_path.as_os_str().to_os_string();
-    s.push(".part");
-    PathBuf::from(s)
-}
-
-/// Process one downloaded body into `final_path`. Returns the number of DECOMPRESSED bytes
-/// written. `Err(reason)` = Java's "try the next CDN" outcome; the `.part` never survives an
-/// error and `final_path` is only ever created by the rename after verification.
-pub fn write_verified_chunk(
-    body: &[u8],
-    expected_sha1: Option<&[u8; 20]>,
-    final_path: &Path,
-) -> Result<u64, String> {
-    let tmp = part_path(final_path);
-    // `tmp.delete()` — clear any stale partial from a prior interrupted attempt.
-    let _ = fs::remove_file(&tmp);
-
-    let result = write_part(body, expected_sha1, &tmp, final_path);
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
-fn write_part(
-    body: &[u8],
-    expected_sha1: Option<&[u8; 20]>,
-    tmp: &Path,
-    final_path: &Path,
-) -> Result<u64, String> {
+/// One downloaded body → its contents, checked against the list's SHA-1. An error means "try the
+/// next server".
+pub fn open(body: &[u8], expected_sha1: Option<&[u8; 20]>) -> Result<Vec<u8>, String> {
     let hdr = parse_chunk_header(body)?;
+    if hdr.stored_as & 2 != 0 {
+        return Err(ENCRYPTED.to_string());
+    }
     let payload = chunk_payload(body, &hdr)?;
-
-    let file = File::create(tmp).map_err(|e| format!("open {}: {e}", tmp.display()))?;
-    let mut out = HashingWriter {
-        inner: BufWriter::with_capacity(128 * 1024, file),
-        sha: expected_sha1.map(|_| Sha1::new()),
-        written: 0,
-    };
-
-    if hdr.is_compressed() {
-        // Java: inflate until the stream finishes or the input runs out; a corrupt stream throws
-        // (DataFormatException) → this CDN attempt fails. flate2 behaves the same way: EOF on a
-        // truncated stream is a clean end (partial output), corruption is an error.
-        let mut dec = flate2::read::ZlibDecoder::new(payload);
-        io::copy(&mut dec, &mut out).map_err(|e| format!("inflate: {e}"))?;
+    let data = if hdr.is_compressed() {
+        // A stream that ends early is caught by the SHA-1 like any other wrong contents.
+        let mut out = Vec::with_capacity(CHUNK_SIZE);
+        flate2::read::ZlibDecoder::new(payload).read_to_end(&mut out).map_err(|e| format!("inflate: {e}"))?;
+        out
     } else {
-        out.write_all(payload).map_err(|e| format!("write: {e}"))?;
+        payload.to_vec()
+    };
+    match expected_sha1 {
+        Some(want) if Sha1::digest(&data).as_slice() != &want[..] => Err("Chunk SHA-1 mismatch".to_string()),
+        _ => Ok(data),
     }
-    out.flush().map_err(|e| format!("flush: {e}"))?;
-    let written = out.written;
-    let digest = out.sha.take().map(|s| s.finalize());
-    drop(out); // close the file before the rename
+}
 
-    if let (Some(expected), Some(actual)) = (expected_sha1, digest) {
-        if actual.as_slice() != &expected[..] {
-            return Err("Chunk SHA-1 mismatch (streaming)".to_string());
-        }
-    }
+pub fn deflate(data: &[u8]) -> Vec<u8> {
+    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    let _ = e.write_all(data);
+    e.finish().unwrap_or_default()
+}
 
-    // Verified → publish atomically (same directory → same filesystem).
-    fs::rename(tmp, final_path).map_err(|e| format!("Chunk rename failed: {e}"))?;
-    Ok(written)
+/// Epic's rolling hash (a relative of CRC-64-ECMA; from Legendary's `rolling_hash.py`, GPL-3.0).
+fn rolling_hash(data: &[u8]) -> u64 {
+    let table: Vec<u64> = (0..256u64).map(|i| (0..8).fold(i, |v, _| if v & 1 == 1 { (v >> 1) ^ 0xC96C_5795_D787_0F42 } else { v >> 1 })).collect();
+    data.iter().fold(0, |h: u64, b| h.rotate_left(1) ^ table[*b as usize])
+}
+
+/// Up to 1 MiB as a chunk file for the cloud, padded as Epic's launcher does it.
+pub fn pack(guid: [u32; 4], data: &[u8]) -> (ChunkInfo, Vec<u8>) {
+    let mut data = data.to_vec();
+    data.resize(CHUNK_SIZE, 0);
+    let ints: Vec<u8> = guid.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let sha1: [u8; 20] = Sha1::digest(&data).into();
+    let hash = rolling_hash(&data);
+    let packed = deflate(&data);
+    let mut out = CHUNK_MAGIC.to_le_bytes().to_vec();
+    for v in [3u32, 66, packed.len() as u32] { out.extend(v.to_le_bytes()); }
+    out.extend(&ints);
+    out.extend(hash.to_le_bytes());
+    out.push(1);
+    out.extend(sha1);
+    out.push(3); // both hashes are given
+    out.extend((CHUNK_SIZE as u32).to_le_bytes());
+    out.extend(packed);
+    let info = ChunkInfo { guid, hash, sha1: Some(sha1), group_num: (crc32fast::hash(&ints) % 100) as i32, window_size: CHUNK_SIZE as i32, file_size: out.len() as i64, secret: [0; 4] };
+    (info, out)
 }
 
 #[cfg(test)]
@@ -222,19 +186,6 @@ pub(crate) mod test_support {
         let mut out = [0u8; 20];
         out.copy_from_slice(&d);
         out
-    }
-
-    pub fn temp_dir(tag: &str) -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!(
-            "bl-epic-{tag}-{}-{nanos}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        dir
     }
 }
 
@@ -288,88 +239,30 @@ mod tests {
     }
 
     #[test]
-    fn compressed_chunk_is_inflated_verified_and_renamed() {
-        let dir = temp_dir("ok");
+    fn contents_are_opened_and_checked() {
         let data = sample_data();
-        let body = build_chunk_body(&data, true, 3, None);
-        let final_path = dir.join("00000001000000020000000300000004");
-        let n = write_verified_chunk(&body, Some(&sha1_of(&data)), &final_path).unwrap();
-        assert_eq!(n, data.len() as u64);
-        assert_eq!(fs::read(&final_path).unwrap(), data);
-        assert!(!part_path(&final_path).exists(), ".part renamed away");
-        let _ = fs::remove_dir_all(&dir);
+        let packed = build_chunk_body(&data, true, 3, None);
+        assert_eq!(open(&packed, Some(&sha1_of(&data))).unwrap(), data);
+        assert_eq!(open(&packed, None).unwrap(), data);
+        assert_eq!(open(&build_chunk_body(b"plain", false, 0, None), Some(&sha1_of(b"plain"))).unwrap(), b"plain");
+        assert!(open(&packed, Some(&[0x42; 20])).unwrap_err().contains("SHA-1"));
+        assert!(open(&packed[..packed.len() - 1000], Some(&sha1_of(&data))).is_err(), "cut off");
+        let mut broken = packed.clone();
+        for b in broken.iter_mut().skip(60).take(64) { *b ^= 0x55; }
+        assert!(open(&broken, Some(&sha1_of(&data))).is_err());
+        let mut secret = packed;
+        secret[40] |= 2;
+        assert_eq!(open(&secret, None).unwrap_err(), ENCRYPTED);
     }
 
     #[test]
-    fn stored_chunk_is_copied_as_is() {
-        let dir = temp_dir("stored");
-        let data = b"stored-as-is payload".to_vec();
-        let body = build_chunk_body(&data, false, 0, None);
-        let final_path = dir.join("chunk");
-        let n = write_verified_chunk(&body, Some(&sha1_of(&data)), &final_path).unwrap();
-        assert_eq!(n, data.len() as u64);
-        assert_eq!(fs::read(&final_path).unwrap(), data);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn sha1_mismatch_leaves_nothing_behind() {
-        let dir = temp_dir("sha");
-        let data = sample_data();
-        let body = build_chunk_body(&data, true, 0, None);
-        let final_path = dir.join("chunk");
-        let err = write_verified_chunk(&body, Some(&[0x42; 20]), &final_path).unwrap_err();
-        assert!(err.contains("SHA-1 mismatch"), "{err}");
-        assert!(!final_path.exists());
-        assert!(!part_path(&final_path).exists());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn unverifiable_chunk_is_accepted_without_a_hash() {
-        let dir = temp_dir("nosha");
-        let data = sample_data();
-        let body = build_chunk_body(&data, true, 0, None);
-        let final_path = dir.join("chunk");
-        assert_eq!(
-            write_verified_chunk(&body, None, &final_path).unwrap(),
-            data.len() as u64
-        );
-        assert_eq!(fs::read(&final_path).unwrap(), data);
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn corrupt_zlib_fails_and_truncated_zlib_fails_the_hash() {
-        let dir = temp_dir("zlib");
-        let data = sample_data();
-        let mut body = build_chunk_body(&data, true, 0, None);
-        let final_path = dir.join("chunk");
-        // Truncate the body: inflate ends early → partial output → SHA-1 mismatch.
-        let cut = body.len() - 1000;
-        let err = write_verified_chunk(&body[..cut], Some(&sha1_of(&data)), &final_path).unwrap_err();
-        assert!(err.contains("SHA-1 mismatch") || err.contains("inflate"), "{err}");
-        assert!(!final_path.exists());
-        // Corrupt the deflate stream itself.
-        for b in body.iter_mut().skip(60).take(64) {
-            *b ^= 0x55;
-        }
-        let err = write_verified_chunk(&body, Some(&sha1_of(&data)), &final_path).unwrap_err();
-        assert!(err.contains("SHA-1 mismatch") || err.contains("inflate"), "{err}");
-        assert!(!final_path.exists());
-        assert!(!part_path(&final_path).exists());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn stale_part_file_is_cleared_before_the_attempt() {
-        let dir = temp_dir("stale");
-        let final_path = dir.join("chunk");
-        fs::write(part_path(&final_path), b"stale").unwrap();
-        let body = [0u8; 10]; // too short → header failure
-        assert!(write_verified_chunk(&body, None, &final_path).is_err());
-        assert!(!part_path(&final_path).exists());
-        assert!(!final_path.exists());
-        let _ = fs::remove_dir_all(&dir);
+    fn a_packed_chunk_opens_again() {
+        let (info, body) = pack([1, 2, 3, 4], b"a save");
+        assert_eq!(info.file_size as usize, body.len());
+        let data = open(&body, info.sha1.as_ref()).unwrap();
+        assert_eq!((data.len(), &data[..6]), (CHUNK_SIZE, &b"a save"[..]));
+        // Python: zlib.crc32(struct.pack('<IIII', 1, 2, 3, 4)) % 100, and Legendary's get_hash.
+        assert_eq!(info.group_num, 91);
+        assert_eq!(rolling_hash(b"a save"), 0x344a1cedfe966de4);
     }
 }
