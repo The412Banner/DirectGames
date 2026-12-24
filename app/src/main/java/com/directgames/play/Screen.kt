@@ -75,7 +75,7 @@ object Screen {
 
         companion object {
             /** The name of what a game draws with. */
-            fun name(api: Int) = when (val d = api % 100) { 0 -> "Vulkan"; 1 -> "OpenGL"; 2 -> "DXVK"; 7 -> "DDraw"; else -> "D3D$d" }
+            fun name(api: Int) = when (val d = api % 100) { 0 -> "Vulkan"; 1 -> "OpenGL"; 2 -> "DXVK"; 7 -> if (api < 100) "D3D7" else "DDraw"; else -> "D3D$d" }
         }
         /** Pictures are being made in between. */
         val made get() = v[16] != 0f

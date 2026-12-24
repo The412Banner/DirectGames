@@ -52,13 +52,16 @@ impl Loaded {
     }
 }
 
-/// [`of`] made exact by the loaded libraries.
-fn refine(base: i32, l: Loaded) -> i32 {
+/// [`of`] made exact by the loaded libraries, and by `ten`: whether DirectX 10 is what is
+/// making the device, where that can be seen. Some games load 10 beside the 11 they draw with.
+fn refine(base: i32, l: Loaded, ten: Option<bool>) -> i32 {
     match base {
         // DXVK's DirectX 8 draws through its DirectX 9, its 10 through its 11.
         9 if l.d8 => 8,
-        11 if l.d10 && !l.program11 => 10,
-        D3D => if l.d11 || l.d10 { refine(11, l) } else if l.d9 || l.d8 { refine(9, l) } else { D3D },
+        // D7VK is made from it.
+        9 if l.ddraw && !l.d9 => DDRAW,
+        11 if l.d10 && ten.unwrap_or(!l.program11) => 10,
+        D3D => if l.d11 || l.d10 { refine(11, l, ten) } else if l.d9 || l.d8 { refine(9, l, ten) } else { D3D },
         OPENGL if l.wined3d => {
             // The newest first: 10 brings 11 along, 8 may bring 9.
             match l.wine { [_, _, true, _] => WINE + 10, [_, _, _, true] => WINE + 11, [true, ..] => WINE + 8, [_, true, ..] => WINE + 9, _ if l.ddraw => WINE + DDRAW, _ => OPENGL }
@@ -80,6 +83,8 @@ impl<F: Fn(u64, &mut [u8]) -> bool> Image<F> {
         let b: [u8; 24] = self.bytes(at as u64)?;
         Some(String::from_utf8_lossy(&b[..b.iter().position(|&c| c == 0).unwrap_or(24)]).into_owned())
     }
+
+    fn size(&self) -> Option<u32> { self.u32(self.u32(0x3c)? as u64 + 24 + 56) }
 
     fn look(&self, l: &mut Loaded) -> Option<()> {
         if &self.bytes::<2>(0)? != b"MZ" { return None; }
@@ -107,9 +112,11 @@ impl<F: Fn(u64, &mut [u8]) -> bool> Image<F> {
 
 /// Wine keeps Windows libraries in memory that has no name, so each piece is looked at. Takes a few
 /// milliseconds; done once for each device.
-fn loaded() -> Loaded {
+/// Also gives where DirectX 10's library lies.
+fn loaded() -> (Loaded, std::ops::Range<u64>) {
     let mut l = Loaded::default();
-    let (Ok(maps), Ok(memory)) = (std::fs::File::open("/proc/self/maps"), std::fs::File::open("/proc/self/mem")) else { return l };
+    let mut ten = 0..0;
+    let (Ok(maps), Ok(memory)) = (std::fs::File::open("/proc/self/maps"), std::fs::File::open("/proc/self/mem")) else { return (l, ten) };
     for line in BufReader::new(maps).lines().map_while(Result::ok) {
         let mut parts = line.split_ascii_whitespace();
         let (Some(range), Some(rights)) = (parts.next(), parts.next()) else { continue };
@@ -119,12 +126,40 @@ fn loaded() -> Loaded {
         if !path.is_empty() && !path.starts_with("[anon:") { continue; }
         let Some(base) = range.split('-').next().and_then(|b| u64::from_str_radix(b, 16).ok()) else { continue };
         Image { read: |at, b: &mut [u8]| memory.read_exact_at(b, at).is_ok(), base }.look(&mut l);
+        if l.d10 && ten.is_empty() { let size = Image { read: |at, b: &mut [u8]| memory.read_exact_at(b, at).is_ok(), base }.size().unwrap_or(0); ten = base..base + size as u64; }
     }
-    l
+    (l, ten)
 }
 
 /// The exact interface behind an instance that says it is `base`.
-pub fn exact(base: i32) -> i32 { if matches!(base, 9 | 11 | D3D | OPENGL) { refine(base, loaded()) } else { base } }
+pub fn exact(base: i32) -> i32 {
+    if !matches!(base, 9 | 11 | D3D | OPENGL) { return base; }
+    let (l, ten) = loaded();
+    let ten = if l.d10 && matches!(base, 11 | D3D) { callers().map(|words| words.iter().any(|w| ten.contains(w))) } else { None };
+    refine(base, l, ten)
+}
+
+/// The Windows side's stack of this thread, from where it called on us upwards: every function on
+/// the way is there with its way back. None where it cannot be found, as in 32-bit programs.
+fn callers() -> Option<Vec<u64>> {
+    // SAFETY: Wine's own function; without Wine it is not there.
+    let teb = unsafe {
+        let wine = libc::dlopen(c"ntdll.so".as_ptr(), libc::RTLD_NOW | libc::RTLD_NOLOAD);
+        if wine.is_null() { return None; }
+        let f = libc::dlsym(wine, c"NtCurrentTeb".as_ptr());
+        if f.is_null() { return None; }
+        std::mem::transmute::<*mut libc::c_void, extern "C" fn() -> u64>(f)()
+    };
+    let memory = std::fs::File::open("/proc/self/mem").ok()?;
+    let word = |at: u64| { let mut b = [0u8; 8]; memory.read_exact_at(&mut b, at).ok().map(|_| u64::from_le_bytes(b)) };
+    let (top, bottom) = (word(teb + 8)?, word(teb + 16)?);
+    // Wine keeps the registers of a call in a frame; 0x378 and 0xf8 are its places for the frame and the stack in it.
+    let at = word(word(teb + 0x378)? + 0xf8)?;
+    if at % 8 != 0 || !(bottom..top).contains(&at) { return None; }
+    let mut b = vec![0u8; (top - at).min(1 << 17) as usize];
+    memory.read_exact_at(&mut b, at).ok()?;
+    Some(b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect())
+}
 
 #[cfg(test)]
 mod tests {
@@ -141,17 +176,20 @@ mod tests {
     #[test]
     fn libraries_make_it_exact() {
         let l = |names: &[&str]| { let mut l = Loaded::default(); for n in names { l.library(n.trim_start_matches('~'), n.starts_with('~')); } l };
-        assert_eq!(refine(9, l(&["d3d9.dll"])), 9);
-        assert_eq!(refine(9, l(&["D3D8.dll", "d3d9.dll"])), 8);
-        assert_eq!(refine(11, l(&["d3d11.dll"])), 11);
-        assert_eq!(refine(11, l(&["~d3d10.dll", "d3d10core.dll", "d3d11.dll"])), 10);
-        assert_eq!(refine(11, Loaded { program11: true, ..l(&["d3d10core.dll", "d3d11.dll"]) }), 11);
-        assert_eq!(refine(D3D, l(&["d3d8.dll", "d3d9.dll"])), 8);
-        assert_eq!(refine(OPENGL, l(&["ddraw.dll"])), OPENGL);
+        let plain = |base, l| refine(base, l, None);
+        assert_eq!(plain(9, l(&["d3d9.dll"])), 9);
+        assert_eq!(plain(9, l(&["D3D8.dll", "d3d9.dll"])), 8);
+        assert_eq!([plain(9, l(&["ddraw.dll"])), plain(9, l(&["ddraw.dll", "d3d9.dll"]))], [7, 9]);
+        assert_eq!(plain(11, l(&["d3d11.dll"])), 11);
+        assert_eq!(plain(11, l(&["~d3d10.dll", "d3d10core.dll", "d3d11.dll"])), 10);
+        assert_eq!(plain(11, Loaded { program11: true, ..l(&["d3d10core.dll", "d3d11.dll"]) }), 11);
+        assert_eq!(refine(11, l(&["d3d10core.dll", "d3d11.dll"]), Some(false)), 11);
+        assert_eq!(plain(D3D, l(&["d3d8.dll", "d3d9.dll"])), 8);
+        assert_eq!(plain(OPENGL, l(&["ddraw.dll"])), OPENGL);
         let l = |own: [bool; 4], dxvk| Loaded { wined3d: true, ddraw: true, d9: dxvk, d11: dxvk, wine: own, ..Default::default() };
-        assert_eq!(refine(OPENGL, l([false; 4], true)), WINE + 7, "DXVK's libraries beside it do not count");
-        assert_eq!(refine(OPENGL, l([false, true, false, false], false)), WINE + 9);
-        assert_eq!(refine(OPENGL, l([false, false, true, true], false)), WINE + 10);
+        assert_eq!(plain(OPENGL, l([false; 4], true)), WINE + 7, "DXVK's libraries beside it do not count");
+        assert_eq!(plain(OPENGL, l([false, true, false, false], false)), WINE + 9);
+        assert_eq!(plain(OPENGL, l([false, false, true, true], false)), WINE + 10);
     }
 
     /// A Windows file as small as it can be: head, one table, names.
@@ -180,5 +218,5 @@ mod tests {
     }
 
     #[test]
-    fn our_own_process_can_be_looked_through() { assert_eq!(loaded(), Loaded::default()); }
+    fn our_own_process_can_be_looked_through() { assert_eq!(loaded().0, Loaded::default()); }
 }
