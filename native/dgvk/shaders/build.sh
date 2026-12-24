@@ -7,6 +7,7 @@ v() { n=$1; shift; glslangValidator -V --target-env vulkan1.1 "$@" -o ../spv/$n.
 for f in 1 2 3 4 5 6H 7; do v bc$(echo $f | tr -d H)_plain -DFMT_BC$f; done
 v bc1 -DFMT_BC1 -DENC_ASTC
 v bc2 -DFMT_BC2 -DENC_ASTC
+v bc1_tight -DFMT_BC1 -DENC_ETC2 -DBC_PALETTE -DBC_FAST
 v bc3 -DFMT_BC3 -DENC_ASTC
 v bc4 -DFMT_BC4 -DENC_EAC
 v bc5 -DFMT_BC5 -DENC_EAC

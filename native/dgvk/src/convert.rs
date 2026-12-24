@@ -18,11 +18,16 @@ struct Told { from: u32, row: u32, layer: u32, flags: u32, to: u32, pad: u32, w:
 
 pub const OPAQUE: u32 = 1;
 pub const SIGNED: u32 = 2;
+/// Points may be clear or solid (ETC2 RGB8A1).
+pub const HOLES: u32 = 4;
+/// The shader that keeps BC1 as small as it is.
+pub const TIGHT: usize = 14;
+const COUNT: usize = 15;
 
 /// One run of blocks to convert.
 #[derive(Clone, Copy)]
 pub struct Job {
-    /// Number of the shader: 0 to 6 for BC1 to BC7, and 7 more for plain points.
+    /// Number of the shader: 0 to 6 for BC1 to BC7, 7 more for plain points, and TIGHT.
     pub shader: usize,
     pub flags: u32,
     pub from: vk::Buffer,
@@ -39,15 +44,16 @@ pub struct Job {
 }
 
 macro_rules! shader { ($n:literal) => { include_bytes!(concat!("../spv/", $n, ".spv")) } }
-static SHADERS: [&[u8]; 14] = [
+static SHADERS: [&[u8]; COUNT] = [
     shader!("bc1"), shader!("bc2"), shader!("bc3"), shader!("bc4"), shader!("bc5"), shader!("bc6"), shader!("bc7"),
     shader!("bc1_plain"), shader!("bc2_plain"), shader!("bc3_plain"), shader!("bc4_plain"), shader!("bc5_plain"), shader!("bc6_plain"), shader!("bc7_plain"),
+    shader!("bc1_tight"),
 ];
 
 pub struct Convert {
     sets: vk::DescriptorSetLayout,
     layout: vk::PipelineLayout,
-    pipelines: [OnceLock<vk::Pipeline>; 14],
+    pipelines: [OnceLock<vk::Pipeline>; COUNT],
     /// Where a storage buffer may begin, and how much of one a shader sees.
     pub align: u64,
     pub most: u64,
@@ -191,7 +197,8 @@ mod tests {
     unsafe fn every_kind() {
         use ash::vk::Format as F;
         let e = ash::Entry::from_static_fn(ash::StaticFn { get_instance_proc_addr: crate::vkGetInstanceProcAddr });
-        let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3);
+        // DG_TIGHT: as DirectX 12 does.
+        let app = vk::ApplicationInfo::default().api_version(vk::API_VERSION_1_3).engine_name(if std::env::var_os("DG_TIGHT").is_some() { c"vkd3d" } else { c"none" });
         let i = e.create_instance(&vk::InstanceCreateInfo::default().application_info(&app), None).unwrap();
         let gpu = i.enumerate_physical_devices().unwrap()[0];
         let one = [1.0];

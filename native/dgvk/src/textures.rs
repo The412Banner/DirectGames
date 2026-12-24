@@ -62,6 +62,20 @@ fn shader(f: vk::Format) -> Option<(usize, u32)> {
 
 /// The packed format that stands in for one of a PC. Theirs and ours have blocks of 4x4 points.
 /// BC1 goes over almost as it is, two colours and a choice for each point, which takes no search.
+///
+/// Games with DirectX 12 lay their textures out themselves and know how much room BC1 takes, half
+/// of ASTC. For them it becomes ETC2 (`tight`), which is as small but takes a search.
+fn tight(f: vk::Format) -> Option<vk::Format> {
+    use vk::Format as F;
+    Some(match f {
+        F::BC1_RGB_UNORM_BLOCK => F::ETC2_R8G8B8_UNORM_BLOCK,
+        F::BC1_RGB_SRGB_BLOCK => F::ETC2_R8G8B8_SRGB_BLOCK,
+        F::BC1_RGBA_UNORM_BLOCK => F::ETC2_R8G8B8A1_UNORM_BLOCK,
+        F::BC1_RGBA_SRGB_BLOCK => F::ETC2_R8G8B8A1_SRGB_BLOCK,
+        _ => return None,
+    })
+}
+
 fn small(f: vk::Format, hdr: bool) -> Option<vk::Format> {
     use vk::Format as F;
     Some(match f {
@@ -76,13 +90,20 @@ fn small(f: vk::Format, hdr: bool) -> Option<vk::Format> {
     })
 }
 
-/// What stands in for `f` in an image of this kind, and whether it is packed.
-fn stand_in(h: Help, f: vk::Format, kind: vk::ImageType) -> Option<(vk::Format, bool)> {
+/// What an image is made of instead.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Made { Plain, Packed, Tight }
+
+/// What stands in for `f` in an image of this kind. `api` is what draws, see api.rs.
+fn stand_in(h: Help, api: i32, f: vk::Format, kind: vk::ImageType) -> Option<(vk::Format, Made)> {
     if let Help::Small { hdr } = h {
         // Packed formats of our own exist for flat pictures only.
-        if let Some(s) = small(f, hdr).filter(|_| kind == vk::ImageType::TYPE_2D) { return Some((s, true)); }
+        if kind == vk::ImageType::TYPE_2D {
+            if let Some(t) = tight(f).filter(|_| api % 100 == 12) { return Some((t, Made::Tight)); }
+            if let Some(s) = small(f, hdr) { return Some((s, Made::Packed)); }
+        }
     }
-    plain(f).map(|p| (p.0, false))
+    plain(f).map(|p| (p.0, Made::Plain))
 }
 
 /// The plain format that stands in for a packed one, and the bytes of a packed block of 4x4 points.
@@ -104,8 +125,10 @@ pub fn plain(f: vk::Format) -> Option<(vk::Format, usize)> {
 
 fn or_plain(f: vk::Format) -> vk::Format { plain(f).map_or(f, |p| p.0) }
 
-/// What a view of an image shows that has been made packed or plain.
-fn viewed(f: vk::Format, packed: bool) -> vk::Format { if packed { small(f, true).unwrap_or(f) } else { or_plain(f) } }
+/// What a view of an image shows that has been made in this way.
+fn viewed(f: vk::Format, made: Made) -> vk::Format {
+    match made { Made::Tight => tight(f).or_else(|| small(f, true)).unwrap_or(f), Made::Packed => small(f, true).unwrap_or(f), Made::Plain => or_plain(f) }
+}
 
 /// Bytes of one unpacked point.
 fn point(f: vk::Format) -> usize {
@@ -201,7 +224,7 @@ unsafe impl Send for Room {}
 
 /// An image the game believes to be packed in a PC's format.
 #[derive(Clone, Copy)]
-struct Image { format: vk::Format, packed: bool }
+struct Image { format: vk::Format, made: Made }
 
 #[derive(Default)]
 struct State {
@@ -311,9 +334,10 @@ pub fn warm(d: &std::sync::Arc<Device>) {
     let Some(c) = &d.convert else { return };
     let (d, first) = (d.clone(), if matches!(HELP.get(), Some(Help::Small { .. })) { 0 } else { 7 });
     // The usual ones first.
-    let t = std::thread::Builder::new().name("textures".into()).spawn(move || for n in [0, 2, 4, 6, 3, 5, 1] {
+    let order = [if first == 0 && d.instance.api % 100 == 12 { convert::TIGHT } else { first }, first + 2, first + 4, first + 6, first + 3, first + 5, first + 1];
+    let t = std::thread::Builder::new().name("textures".into()).spawn(move || for n in order {
         let Some(c) = d.convert.as_ref().filter(|c| !c.over.load(std::sync::atomic::Ordering::Relaxed)) else { break };
-        unsafe { c.pipeline(&d.raw, first + n); }
+        unsafe { c.pipeline(&d.raw, n); }
     });
     *c.ahead.lock().unwrap() = t.ok();
 }
@@ -338,7 +362,7 @@ fn only_uses(p: &mut vk::FormatProperties) {
 pub unsafe extern "system" fn format1(gpu: vk::PhysicalDevice, f: vk::Format, out: *mut vk::FormatProperties) {
     let Some(i) = instance::latest() else { return };
     let ask = i.raw.fp_v1_0().get_physical_device_format_properties;
-    match stand_in(help(&i, gpu), f, vk::ImageType::TYPE_2D).filter(|_| needed(&i, gpu)) {
+    match stand_in(help(&i, gpu), i.api, f, vk::ImageType::TYPE_2D).filter(|_| needed(&i, gpu)) {
         Some((p, _)) => { ask(gpu, p, out); only_uses(&mut *out); }
         None => ask(gpu, f, out),
     }
@@ -347,7 +371,7 @@ pub unsafe extern "system" fn format1(gpu: vk::PhysicalDevice, f: vk::Format, ou
 pub unsafe extern "system" fn format2(gpu: vk::PhysicalDevice, f: vk::Format, out: *mut vk::FormatProperties2) {
     let Some(i) = instance::latest() else { return };
     let ask = i.raw.fp_v1_1().get_physical_device_format_properties2;
-    let Some((p, _)) = stand_in(help(&i, gpu), f, vk::ImageType::TYPE_2D).filter(|_| needed(&i, gpu)) else { return ask(gpu, f, out) };
+    let Some((p, _)) = stand_in(help(&i, gpu), i.api, f, vk::ImageType::TYPE_2D).filter(|_| needed(&i, gpu)) else { return ask(gpu, f, out) };
     ask(gpu, p, out);
     only_uses(&mut (*out).format_properties);
     if let Some(l) = memory::find_mut::<vk::FormatProperties3>((*out).p_next, vk::StructureType::FORMAT_PROPERTIES_3) {
@@ -364,7 +388,7 @@ pub unsafe extern "system" fn image_format1(gpu: vk::PhysicalDevice, f: vk::Form
                                             flags: vk::ImageCreateFlags, out: *mut vk::ImageFormatProperties) -> vk::Result {
     let Some(i) = instance::latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let ask = i.raw.fp_v1_0().get_physical_device_image_format_properties;
-    match stand_in(help(&i, gpu), f, kind).filter(|_| needed(&i, gpu)) {
+    match stand_in(help(&i, gpu), i.api, f, kind).filter(|_| needed(&i, gpu)) {
         Some((p, _)) if tiling == vk::ImageTiling::OPTIMAL => ask(gpu, p, kind, tiling, usage, flags & !NOT_OURS, out),
         Some(_) => vk::Result::ERROR_FORMAT_NOT_SUPPORTED,
         None => ask(gpu, f, kind, tiling, usage, flags, out),
@@ -374,7 +398,7 @@ pub unsafe extern "system" fn image_format1(gpu: vk::PhysicalDevice, f: vk::Form
 pub unsafe extern "system" fn image_format2(gpu: vk::PhysicalDevice, info: *const vk::PhysicalDeviceImageFormatInfo2, out: *mut vk::ImageFormatProperties2) -> vk::Result {
     let Some(i) = instance::latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let ask = i.raw.fp_v1_1().get_physical_device_image_format_properties2;
-    let Some((p, _)) = stand_in(help(&i, gpu), (*info).format, (*info).ty).filter(|_| needed(&i, gpu)) else { return ask(gpu, info, out) };
+    let Some((p, _)) = stand_in(help(&i, gpu), i.api, (*info).format, (*info).ty).filter(|_| needed(&i, gpu)) else { return ask(gpu, info, out) };
     if (*info).tiling != vk::ImageTiling::OPTIMAL { return vk::Result::ERROR_FORMAT_NOT_SUPPORTED; }
     let mut copy = *info;
     copy.format = p;
@@ -406,20 +430,20 @@ pub unsafe fn take_feature(info: &mut vk::DeviceCreateInfo, own: &mut vk::Physic
 pub unsafe extern "system" fn create_image(device: vk::Device, info: *const vk::ImageCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::Image) -> vk::Result {
     let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
     let mut copy = *info;
-    let stand = stand_in(HELP.get().copied().unwrap_or(Help::Processor), copy.format, copy.image_type);
+    let stand = stand_in(HELP.get().copied().unwrap_or(Help::Processor), d.instance.api, copy.format, copy.image_type);
     let mut names: Vec<vk::Format> = Vec::new();
-    if let Some((p, packed)) = stand {
+    if let Some((p, made)) = stand {
         copy.format = p;
         copy.flags &= !NOT_OURS;
         // The list of formats it will be looked at with.
         if let Some(l) = memory::find_mut::<vk::ImageFormatListCreateInfo>(copy.p_next, vk::StructureType::IMAGE_FORMAT_LIST_CREATE_INFO) {
-            names.extend(std::slice::from_raw_parts(l.p_view_formats, l.view_format_count as usize).iter().map(|&f| viewed(f, packed)));
+            names.extend(std::slice::from_raw_parts(l.p_view_formats, l.view_format_count as usize).iter().map(|&f| viewed(f, made)));
             l.p_view_formats = names.as_ptr();
         }
     }
     match d.raw.create_image(&copy, None) {
         Ok(i) => {
-            if let Some((_, packed)) = stand { state(|s| s.images.insert(i.as_raw(), Image { format: (*info).format, packed })); }
+            if let Some((_, made)) = stand { state(|s| s.images.insert(i.as_raw(), Image { format: (*info).format, made })); }
             *out = i;
             vk::Result::SUCCESS
         }
@@ -436,7 +460,7 @@ pub unsafe extern "system" fn destroy_image(device: vk::Device, image: vk::Image
 pub unsafe extern "system" fn create_view(device: vk::Device, info: *const vk::ImageViewCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::ImageView) -> vk::Result {
     let Some(d) = instance::device(device) else { return vk::Result::ERROR_DEVICE_LOST };
     let mut copy = *info;
-    copy.format = viewed(copy.format, state(|s| s.images.get(&copy.image.as_raw()).is_some_and(|i| i.packed)));
+    copy.format = viewed(copy.format, state(|s| s.images.get(&copy.image.as_raw()).map_or(Made::Plain, |i| i.made)));
     match d.raw.create_image_view(&copy, None) { Ok(v) => { *out = v; vk::Result::SUCCESS } Err(e) => e }
 }
 
@@ -512,13 +536,20 @@ unsafe fn unpack_region(d: &Device, command: vk::CommandBuffer, source: vk::Buff
 
 /// Has the graphics chip convert what `r` would copy, and copies the result.
 unsafe fn convert_region(d: &Device, c: &Convert, command: vk::CommandBuffer, source: vk::Buffer, image: vk::Image, layout: vk::ImageLayout, i: Image, r: &vk::BufferImageCopy) -> Option<()> {
-    let ((n, flags), block) = (shader(i.format)?, plain(i.format)?.1 as u32);
+    let ((n, mut flags), block) = (shader(i.format)?, plain(i.format)?.1 as u32);
+    // Bytes that 4x4 points take afterwards.
+    let (n, result) = match i.made {
+        Made::Plain => (n + 7, 16 * point(i.format) as u64),
+        Made::Packed => (n, if n == 3 { 8 } else { 16 }),
+        Made::Tight => {
+            if flags & convert::OPAQUE == 0 { flags |= convert::HOLES; }
+            (convert::TIGHT, 8)
+        }
+    };
     let (w, h) = (r.image_extent.width, r.image_extent.height);
     let (across, down) = (w.div_ceil(4), h.div_ceil(4));
     let row = if r.buffer_row_length == 0 { across } else { r.buffer_row_length.div_ceil(4) };
     let layer = row * if r.buffer_image_height == 0 { down } else { r.buffer_image_height.div_ceil(4) };
-    // Bytes that 4x4 points take afterwards.
-    let result = if !i.packed { 16 * point(i.format) as u64 } else if matches!(n, 3) { 8 } else { 16 };
     let one = across as u64 * down as u64 * result;
     let all = r.image_subresource.layer_count * r.image_extent.depth;
     // As many layers at once as a shader can see.
@@ -529,10 +560,10 @@ unsafe fn convert_region(d: &Device, c: &Convert, command: vk::CommandBuffer, so
         let layers = step.min(all - done);
         let bytes = one * layers as u64;
         let (to, place, _) = room(d, command.as_raw(), bytes as usize, true)?;
-        let job = Job { shader: if i.packed { n } else { n + 7 }, flags, from: source, offset: r.buffer_offset + done as u64 * layer as u64 * block as u64, row, layer, block, size: (w, h), layers, to, place, bytes };
+        let job = Job { shader: n, flags, from: source, offset: r.buffer_offset + done as u64 * layer as u64 * block as u64, row, layer, block, size: (w, h), layers, to, place, bytes };
         state(|s| s.jobs.entry(command.as_raw()).or_default().push(job));
         let mut copy = vk::BufferImageCopy { buffer_offset: place, buffer_row_length: 0, buffer_image_height: 0, ..*r };
-        if !i.packed { (copy.buffer_row_length, copy.buffer_image_height) = (across * 4, down * 4); }
+        if i.made == Made::Plain { (copy.buffer_row_length, copy.buffer_image_height) = (across * 4, down * 4); }
         if r.image_extent.depth > 1 { copy.image_offset.z += done as i32; copy.image_extent.depth = layers; }
         else { copy.image_subresource.base_array_layer += done; copy.image_subresource.layer_count = layers; }
         d.raw.cmd_copy_buffer_to_image(command, to, image, layout, &[copy]);
@@ -549,7 +580,7 @@ unsafe fn copy_in(command: vk::CommandBuffer, source: vk::Buffer, image: vk::Ima
     for r in regions {
         if let Some(c) = chip { if convert_region(&d, c, command, source, image, layout, i, r).is_some() { continue; } }
         // The processor makes plain points only.
-        if i.packed { log!("a texture could not be converted"); continue; }
+        if i.made != Made::Plain { log!("a texture could not be converted"); continue; }
         match unpack_region(&d, command, source, f, r) {
             Some((buffer, r)) => d.raw.cmd_copy_buffer_to_image(command, buffer, image, layout, &[r]),
             None => {

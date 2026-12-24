@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 4:23 PM EST — Horizon with converted textures: right picture, then a crash; found (feat/stores)
+- 59bb8fb1 installed 4:20 PM EST. Horizon Zero Dawn with DG_TEXTURES=small on the Odin (variable set for the test only, taken out again): menu background looks right (user's screenshot), ~96 fps; then the game's own crash report.
+- Cause (its wine.log): "Heap too small for the texture": 2048x2048x36 BC1. BC1 became ASTC, twice its size, but DirectX 12 games lay out their heaps for the sizes they know. For vkd3d-proton BC1 now becomes ETC2 RGB8/RGB8A1, exactly as large (MaliBridge's quick variant, 38.7 dB, 19 ms for two 2048x2048 on the Odin); DirectX 8-11 keeps ASTC (61 dB, 7 ms). All other kinds have the PC's size already.
+- User: DXVK MaliBridge goes to the public Nightlies page. Prepared: /root/src/nl/Nightlies-mb branch tmp/dxvk-malibridge (workflow + text), not pushed; first the build of our own workflow is tried on the Odin.
+
 ## 2026-12-24 4:14 PM EST — All help for Mali: textures by the graphics chip, more drivers, DXML (feat/stores)
 - User: "I want all Mali help available in app".
 - Textures (native/dgvk/src/convert.rs, textures.rs): where a chip cannot read BC1-BC7, it now converts them itself. Kept packed: ASTC 4x4 for BC1/2/3/7, EAC for BC4/5, ASTC HDR for BC6H where the chip has it: a quarter of the memory of plain points (BC6H an eighth). Else plain points, made by the chip; the processor's old way stays for the rest. Shaders: MaliBridge's, unchanged. Ours run in command buffers of our own that are put before the game's in vkQueueSubmit/2: nothing of the game's state is touched, and data written after recording (DirectX 12) counts.
