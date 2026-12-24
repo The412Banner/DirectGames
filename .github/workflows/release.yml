@@ -1,0 +1,41 @@
+# Puts a finished build of the app and the packed parts together and publishes them.
+# The parts (Wine, drivers and so on, made by pack/pack.py) lie in the release pack/PARTS names.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: 'Number of the green app run', required: true }
+      tag: { description: 'Tag, v0.1 for example', required: true }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ inputs.tag }}', RUN: '${{ inputs.run }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Only a green run of this very commit
+        run: test "$(gh run view "$RUN" --json conclusion,headSha -q '.conclusion+" "+.headSha')" = "success $GITHUB_SHA"
+      - name: App and parts
+        run: |
+          read -r name sum < pack/PARTS
+          gh run download "$RUN" -n DirectGames-app-only -D "$RUNNER_TEMP/app"
+          gh release download "$name" -D "$RUNNER_TEMP/base"
+          echo "$sum  $RUNNER_TEMP/base/base.json" | sha256sum -c
+          python3 -c "
+          import hashlib, json, sys
+          b = sys.argv[1] + '/'
+          for p in json.load(open(b + 'base.json')):
+              d = open(b + p['file'], 'rb').read()
+              assert (len(d), hashlib.sha256(d).hexdigest()) == (p['bytes'], p['sha256']), p['file']
+              print('right', p['file'])" "$RUNNER_TEMP/base"
+      - name: Put together and publish
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); export PATH="$tools:$PATH"
+          f="$RUNNER_TEMP/DirectGames-${TAG#v}.apk"
+          sh pack/apk.sh "$RUNNER_TEMP/app/DirectGames.apk" "$RUNNER_TEMP/base" "$f"
+          aapt2 dump badging "$f" | head -1
+          aapt2 dump badging "$f" | grep -q "versionName='${TAG#v}'"
+          unzip -lv "$f" | awk '{print $7, $8}' | grep -v META-INF | sha256sum
+          gh release create "$TAG" "$f" --target "$GITHUB_SHA" --title "DirectGames ${TAG#v}" --notes-file "docs/releases/${TAG#v}.md"

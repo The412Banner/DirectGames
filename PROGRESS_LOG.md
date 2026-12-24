@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 5:09 PM EST — README rewritten, release 0.1 (main)
+- User: "so what is this project and what can it do, offer now? update the repo readme accordingly", then "make a 0.1 release on the repo as well".
+- README: what it is, what it does (games and stores, picture, playing, under the hood), Snapdragon and Mali side by side, where it stands, storage measured again (780 MB installed, Wine 480, x86-64 Wine 330).
+- 0.1: versionName 0.1, versionCode 24 (never below that from now on). The packed parts lie in the release named in pack/PARTS (uploaded once); `.github/workflows/release.yml` puts them and a green app run of the same commit together and publishes, so no release goes over the owner's Wi-Fi again. apk.sh gives the same file from the same parts every time.
+
 ## 2026-12-24 4:47 PM EST — Mali help, smaller app, doubled frames merged to main
 - User: "main and put the main build in my downloads folder". On the Odin since 4:31 PM EST as 5a2f5d97; after it only the log, a workflow taken out and test code. Backup: refs/backup/20261224/main-before-mali. No release.
 - Checks: everything was green for 59bb8fb1; for the commits after it all but one: the home tests held sideways sometimes never end ("a game has controls of its own": Compose keeps asking for frames after the Controls tab is opened). It is not new, it also ended the two main runs before. To find: whether the app itself keeps drawing there (battery); the test now writes down what is busy.
