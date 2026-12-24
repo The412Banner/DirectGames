@@ -44,7 +44,18 @@ class HomeTest(private val name: String, private val screen: String) {
         to.outputStream().use { p.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
+    private var watch: Thread? = null
+
+    /** Now and then a test never ends; then this says where it stands. */
+    private fun watch() {
+        watch = Thread {
+            try { Thread.sleep(60_000) } catch (_: InterruptedException) { return@Thread }
+            File("build/shots").apply { mkdirs() }.resolve("stuck-$name.txt").writeText(Thread.getAllStackTraces().entries.joinToString("\n\n") { (t, s) -> "${t.name} ${t.state}\n" + s.joinToString("\n") { "    $it" } })
+        }.apply { isDaemon = true; start() }
+    }
+
     @Before fun fill() {
+        watch()
         RuntimeEnvironment.setQualifiers(screen)
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
         app.applicationInfo.nativeLibraryDir = "/tmp"
@@ -67,7 +78,7 @@ class HomeTest(private val name: String, private val screen: String) {
         scene = ActivityScenario.launch(MainActivity::class.java)
         rule.waitForIdle()
     }
-    @After fun close() { scene.close(); Shelf.accounts.clear(); Shelf.owned.clear(); Downloads.items.clear() }
+    @After fun close() { watch?.interrupt(); scene.close(); Shelf.accounts.clear(); Shelf.owned.clear(); Downloads.items.clear() }
 
     private fun shot(what: String) = scene.onActivity { a ->
         // Sheets are windows of their own; the last one lies on top.
