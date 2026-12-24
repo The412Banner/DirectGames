@@ -272,7 +272,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                     2 -> {
                         // The editor may have been at work meanwhile.
                         val visits by activity.visits
-                        ControlLines(Settings.layout, false, version + visits, { version++ }, {}, { files { com.directgames.play.EditorActivity.open(activity, null) } }) { Settings.layout = it }
+                        ControlLines(Handling.app, Settings.layout, false, version + visits, { version++ }, {}, { files { com.directgames.play.EditorActivity.open(activity, null) } }) { Settings.layout = it }
                     }
                     3 -> ComponentLines(activity, files)
                     4 -> {
@@ -375,7 +375,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                 Line("Remove", warn = true) { open = "remove" }
             } else ArtLines(game) { open = it }
         }
-        else -> { val tabs = listOf("Game", "Store", "Frames", "Picture", "System", "Art").filter { it != "Store" || game.origin != null }
+        else -> { val tabs = listOf("Game", "Store", "Controls", "Frames", "Picture", "System", "Art").filter { it != "Store" || game.origin != null }
         Sheet(game.name, onClose, tabs = tabs, tab = tab, onTab = { tab = it }) {
             @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t]) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
             when (tabs[tab]) {
@@ -384,10 +384,15 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Saves") { open = "saves" }
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
-                    LayoutLines(game.layout, true, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null, directX = emptyMap()) } }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null, directX = emptyMap(), layout = null, controls = emptyMap()) } }
                     Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
+                }
+                "Controls" -> {
+                    var version by remember { mutableIntStateOf(0) }
+                    val how = remember(game.id) { Handling.of(game) }
+                    // The game as it is kept has changed; this sheet's copy follows.
+                    ControlLines(how, game.layout, true, version, { version++; keep { it } }, {}, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
                 }
                 "Frames" -> {
                     LimitPick(game.limit, Settings.limit, game.look, game.hz, rates) { v -> keep { it.copy(limit = v) } }

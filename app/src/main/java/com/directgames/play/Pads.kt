@@ -8,6 +8,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.directgames.core.Paths
+import com.directgames.core.Handling
 import com.directgames.core.Settings
 import com.winlator.star.inputcontrols.BannerinWriter
 import java.io.File
@@ -100,12 +101,12 @@ class Pads(private val context: Context) {
         val (lx, ly) = stick(0)
         val (rx, ry) = stick(2)
         val buttons = p.buttons or (t?.buttons ?: 0)
-        BannerinWriter.nativePublish(n, if (Settings.swapButtons) swapped(buttons) else buttons, lx, ly, rx, ry, maxOf(a[4], t?.axes?.get(4) ?: 0f), maxOf(a[5], t?.axes?.get(5) ?: 0f), p.keys or p.hat or (t?.cross ?: 0))
+        BannerinWriter.nativePublish(n, if (Handling.now.swapButtons) swapped(buttons) else buttons, lx, ly, rx, ry, maxOf(a[4], t?.axes?.get(4) ?: 0f), maxOf(a[5], t?.axes?.get(5) ?: 0f), p.keys or p.hat or (t?.cross ?: 0))
     }
 
     /** A stick near its middle counts as let go; beyond that it still reaches everything. */
     private fun calm(x: Float, y: Float): Pair<Float, Float> {
-        val zone = Settings.deadZone / 100f
+        val zone = Handling.now.deadZone / 100f
         val far = kotlin.math.hypot(x, y)
         if (zone <= 0f) return x to y
         if (far <= zone) return 0f to 0f
@@ -202,8 +203,8 @@ class Pads(private val context: Context) {
     private fun effect(power: Int, ms: Int) = VibrationEffect.createOneShot(ms.coerceIn(20, 10_000).toLong(), (power / 257).coerceIn(1, 255))
 
     private fun vibrate(n: Int, fullStrong: Int, fullWeak: Int, ms: Int) {
-        val strong = fullStrong * Settings.vibration / 100
-        val weak = fullWeak * Settings.vibration / 100
+        val strong = fullStrong * Handling.now.vibration / 100
+        val weak = fullWeak * Handling.now.vibration / 100
         val p = places[n]
         val device = p.device?.let { InputDevice.getDevice(it) }
         val stop = strong < 512 && weak < 512

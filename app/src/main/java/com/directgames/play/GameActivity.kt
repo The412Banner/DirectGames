@@ -84,6 +84,7 @@ class GameActivity : ComponentActivity() {
         val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }?.let { g -> val how = intent.getStringExtra("how"); if (how == null) g else g.copy(origin = g.origin?.copy(options = g.origin.options + ("start" to how))) }
         if (entry == null) { finish(); return }
         game = entry
+        Handling.now = Handling.of(entry)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
         view = GameView(this).apply {
@@ -101,7 +102,7 @@ class GameActivity : ComponentActivity() {
             setOnGenericMotionListener { _, e -> mouse(e) }
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
-        buttons = OnScreen(this, { s -> if (inGame && buttons.layout.pad) pads?.screen(s) }, finger, { relative || Settings.touchpad || !buttons.layout.pad }, { keyboard() }) { buttons.release(); menu = true }
+        buttons = OnScreen(this, { s -> if (inGame && buttons.layout.pad) pads?.screen(s) }, finger, { relative || Handling.now.touchpad || !buttons.layout.pad }, { keyboard() }) { buttons.release(); menu = true }
         buttons.layout = Layout.of(entry.layout)
         buttons.visibility = View.GONE
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
@@ -302,7 +303,7 @@ class GameActivity : ComponentActivity() {
     private fun exchange(s: Screen.Stats) {
         if (s.typing != typing) {
             typing = s.typing
-            if (typing > 0) { if (Settings.autoKeyboard && inGame && !view.typing && !hasKeys() && System.currentTimeMillis() - pressedAt < 1500) { keyboard(); called = true } }
+            if (typing > 0) { if (Handling.now.autoKeyboard && inGame && !view.typing && !hasKeys() && System.currentTimeMillis() - pressedAt < 1500) { keyboard(); called = true } }
             else if (called) { called = false; view.typing = false; getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0) }
         }
         if (s.wanted != wanted) { wanted = s.wanted; clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.let { Screen.paste(it.toString()) } }
@@ -437,7 +438,7 @@ class GameActivity : ComponentActivity() {
     var touching by mutableStateOf(false); private set
 
     private fun showButtons() {
-        val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Settings.touchButtons) {
+        val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Handling.now.touchButtons) {
             "on" -> true
             "off" -> false
             else -> InputDevice.getDeviceIds().none { Pads.isPad(InputDevice.getDevice(it)) } && !(hasMouse() && hasKeys())
@@ -446,7 +447,7 @@ class GameActivity : ComponentActivity() {
             if (!want) buttons.release()
             buttons.visibility = if (want) View.VISIBLE else View.GONE
         }
-        val used = want || menu && touching && Settings.touchButtons != "off"
+        val used = want || menu && touching && Handling.now.touchButtons != "off"
         if (used != touching) { touching = used; if (!used) pads?.screen(null) }
     }
 
@@ -603,7 +604,7 @@ class GameActivity : ComponentActivity() {
     private fun touch(e: MotionEvent) {
         pressedAt = System.currentTimeMillis()
         if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) { mouse(e); return }
-        finger.touch(e, relative || Settings.touchpad, minOf(view.width, view.height).toFloat())
+        finger.touch(e, relative || Handling.now.touchpad, minOf(view.width, view.height).toFloat())
     }
 
     private fun mouse(e: MotionEvent): Boolean {

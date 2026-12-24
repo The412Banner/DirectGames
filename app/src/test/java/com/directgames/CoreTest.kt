@@ -115,6 +115,40 @@ class CoreTest {
         assertEquals(listOf("version", "dinput8"), Runner.besideGame(d))
     }
 
+    /** A cabinet with one folder, packed as Microsoft does: blocks of 32 KB that refer to the one before. */
+    private fun cabinet(files: Map<String, ByteArray>): ByteArray {
+        val all = files.values.fold(ByteArray(0)) { x, y -> x + y }
+        val blocks = all.indices.step(32768).map { from ->
+            val d = java.util.zip.Deflater(9, true)
+            if (from > 0) d.setDictionary(all, from - 32768, 32768)
+            val n = minOf(32768, all.size - from)
+            d.setInput(all, from, n); d.finish()
+            val b = ByteArray(40000); val c = d.deflate(b); n to "CK".toByteArray() + b.copyOf(c)
+        }
+        fun le(size: Int, v: Int) = ByteArray(size) { (v shr (8 * it)).toByte() }
+        var table = ByteArray(0); var off = 0
+        for ((n, d) in files) { table += le(4, d.size) + le(4, off) + le(2, 0) + ByteArray(6) + n.toByteArray() + 0; off += d.size }
+        val data = 44 + table.size
+        val body = blocks.fold(ByteArray(0)) { x, (n, c) -> x + le(4, 0) + le(2, c.size) + le(2, n) + c }
+        return "MSCF".toByteArray() + le(4, 0) + le(4, data + body.size) + le(4, 0) + le(4, 44) + le(4, 0) + byteArrayOf(3, 1) + le(2, 1) + le(2, files.size) + le(2, 0) + le(4, 0) + le(4, data) + le(2, blocks.size) + le(2, 1) + table + body
+    }
+
+    @Test fun `libraries come out of Microsoft's installers`() {
+        val big = ByteArray(100_000) { (it * 31 / 7 % 90).toByte() }
+        val inner = cabinet(mapOf("mfc140.dll_arm64" to "arm".toByteArray(), "mfc140.dll_amd64" to big, "mfc140u.dll_amd64" to "u".toByteArray(), "mfc140enu.dll_amd64" to "e".toByteArray(), "mfc140deu.dll_amd64" to "d".toByteArray()))
+        val exe = ByteArray(5000) { 7 } + cabinet(mapOf("a0" to "a setup file".toByteArray(), "a3" to inner)) + ByteArray(99)
+        val to = File(temp.root, "vc")
+        WindowsPart.take(exe, "mfc140", to)
+        assertEquals(setOf("mfc140.dll", "mfc140u.dll", "mfc140enu.dll"), to.list()!!.toSet())
+        assertArrayEquals(big, File(to, "mfc140.dll").readBytes())
+        assertThrows(java.io.IOException::class.java) { WindowsPart.take(exe, "mfc120", File(temp.root, "none")) }
+        // The real ones, where they lie at hand.
+        val real = File("/tmp/vc/old")
+        for ((f, n, bytes) in listOf(Triple("22x64", "mfc140", 5629600), Triple("22x86", "mfc140", 4853888), Triple("12x64", "mfc120", 5608096), Triple("11x86", "mfc110", 4421192))) File(real, "$f.exe").takeIf { it.isFile }?.let {
+            val d = File(temp.root, f); WindowsPart.take(it.readBytes(), n, d); assertEquals(bytes.toLong(), File(d, "$n.dll").length()); assertEquals(3, d.list()!!.size)
+        }
+    }
+
     @Test fun `DXVK is told what was chosen`() {
         val usual = DirectX.environment({ it.usual }, 1280 to 720, 1920 to 1080)
         assertEquals(mapOf("DXVK_ASYNC" to "1", "DXVK_GPLASYNCCACHE" to "1"), usual)
@@ -213,6 +247,8 @@ class CoreTest {
         assertEquals(WindowsPart.DIRECT3D, WindowsPart.bringing("d3dx9_43.dll"))
         assertEquals(WindowsPart.XAUDIO, WindowsPart.bringing("XAudio2_7.dll"))
         assertEquals(WindowsPart.VCRUN2010, WindowsPart.bringing("MSVCR100.dll"))
+        assertEquals(WindowsPart.VCRUN2022, WindowsPart.bringing("MFC140.dll"))
+        assertEquals(WindowsPart.VCRUN2013, WindowsPart.bringing("mfc120u.dll"))
         assertNull(WindowsPart.bringing("OpenAL32.dll"))
     }
 

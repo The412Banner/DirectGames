@@ -7,6 +7,7 @@ import java.io.IOException
  * Microsoft's own versions of Windows parts some games insist on. Wine has its own version of nearly
  * all of them, so they are off until a game needs one, and downloaded only then.
  */
+/** [sha256]: the pack's sum, or for what comes from Microsoft's installers the library that is taken out. */
 enum class WindowsPart(val title: String, val id: String, val bytes: Long, val sha256: String) {
     DIRECT3D("DirectX helpers", "direct3d", 31207067L, "149d55436e050bfa3fe8caf650cb97ddb2bc9fa99cd96869bd2bc4977b708fb5"),
     XAUDIO("XAudio and XACT", "xaudio", 2329991L, "2f80fd6242136b543ee2e1c8fb7daa9c0bcd0c318886ca502f84f456c83bbc43"),
@@ -14,7 +15,26 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     DIRECTSOUND("DirectSound", "directsound", 434853L, "72f0e880eef1387a55602ac02b07ef26778d23c2f70d931bd2d13e92f8dc99d4"),
     DIRECTSHOW("DirectShow (videos)", "directshow", 2209278L, "aa682b7ee6e5903e4571bfe5a8dc9b05d0a9f05cd860cfdc810f2ddd3745e9b4"),
     DIRECTMUSIC("DirectMusic", "directmusic", 337109L, "eb906732d14766641edfae0b2d722c36f4632de7fa321a5844037115b513b77e"),
-    DIRECTPLAY("DirectPlay", "directplay", 429728L, "70eb81449230af66286f5b4d5922dca13057600c35d4cdfe91930e966c2386d9");
+    DIRECTPLAY("DirectPlay", "directplay", 429728L, "70eb81449230af66286f5b4d5922dca13057600c35d4cdfe91930e966c2386d9"),
+    // Of these only what Wine has nothing for: MFC, the windows of many launchers and some games.
+    VCRUN2012("Visual C++ 2012", "vcrun2012", 13741568L, "mfc110"),
+    VCRUN2013("Visual C++ 2013", "vcrun2013", 13710880L, "mfc120"),
+    VCRUN2022("Visual C++ 2015-2022", "vcrun2022", 39589160L, "mfc140");
+
+    /** One of Microsoft's own installers: the system folder its files are for, its address and sum. */
+    private class Installer(val folder: String, val url: String, val sha256: String)
+    private val installers get() = when (this) {
+        VCRUN2012 -> listOf(
+            Installer("system32", "https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe", "681be3e5ba9fd3da02c09d7e565adfa078640ed66a0d58583efad2c1e3cc4064"),
+            Installer("syswow64", "https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe", "b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386"))
+        VCRUN2013 -> listOf(
+            Installer("system32", "https://download.visualstudio.microsoft.com/download/pr/10912041/cee5d6bca2ddbcd039da727bf4acb48a/vcredist_x64.exe", "a4bba7701e355ae29c403431f871a537897c363e215cafe706615e270984f17c"),
+            Installer("syswow64", "https://download.visualstudio.microsoft.com/download/pr/10912113/5da66ddebb0ad32ebd4b922fd82e8e25/vcredist_x86.exe", "53b605d1100ab0a88b867447bbf9274b5938125024ba01f5105a9e178a3dcdbd"))
+        VCRUN2022 -> listOf(
+            Installer("system32", "https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe", "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b"),
+            Installer("syswow64", "https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64/VC_redist.x86.exe", "0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64"))
+        else -> emptyList()
+    }
 
     val dir get() = File(Paths.files, "windows-parts/$id")
     val installed get() = File(dir, "ready").isFile
@@ -28,15 +48,23 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     fun install(progress: (Float) -> Unit) {
         if (installed) return
         val file = File(Paths.files, "$id.part")
-        try {
-            Components.open("$SOURCE/$id.tzst").use { from -> file.outputStream().use { to ->
+        var done = 0L
+        fun get(url: String, sum: String) {
+            Components.open(url).use { from -> file.outputStream().use { to ->
                 val b = ByteArray(1 shl 16)
-                var done = 0L
-                while (true) { val n = from.read(b); if (n < 0) break; to.write(b, 0, n); done += n; progress(done.toFloat() / bytes) }
+                while (true) { val n = from.read(b); if (n < 0) break; to.write(b, 0, n); done += n; progress((done.toFloat() / bytes).coerceAtMost(1f)) }
             } }
-            if (Components.sha256(file) != sha256) throw IOException("The download is damaged")
-            Wipe.folder(dir)
-            file.inputStream().use { Archive.unpack(it, dir) }
+            if (Components.sha256(file) != sum) throw IOException("The download is damaged")
+        }
+        try {
+            if (installers.isEmpty()) {
+                get("$SOURCE/$id.tzst", sha256)
+                Wipe.folder(dir)
+                file.inputStream().use { Archive.unpack(it, dir) }
+            } else {
+                Wipe.folder(dir)
+                for (i in installers) { get(i.url, i.sha256); take(file.readBytes(), sha256, File(dir, i.folder)) }
+            }
             File(dir, "ready").writeText("1")
         } finally { file.delete() }
     }
@@ -59,6 +87,18 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
         /** A fixed state of the list, so that the checks above always match. */
         private const val SOURCE = "https://raw.githubusercontent.com/The412Banner/Bannerlator/2f5a352f7cb95f92ddb09180680c92b59c2ab5a8/app/src/main/assets/wincomponents"
 
+        /** From one of Microsoft's installers: the libraries whose names are [name], with a "u" or in English. */
+        internal fun take(installer: ByteArray, name: String, to: File) {
+            // "mfc140u.dll_amd64" in new ones, "F_CENTRAL_mfc120u_x64" in older ones.
+            val wanted = Regex("(?:F_CENTRAL_)?($name(?:u|enu)?)(?:\\.dll)?_(?:amd64|x64|x86)")
+            var found = 0
+            for (at in Cabinet.find(installer)) for (inner in Cabinet.read(installer, at).values) {
+                if (inner.size < 36 || String(inner, 0, 4, Charsets.ISO_8859_1) != "MSCF") continue
+                for ((n, data) in Cabinet.read(inner)) wanted.matchEntire(n)?.let { m -> to.mkdirs(); File(to, m.groupValues[1] + ".dll").writeBytes(data); found++ }
+            }
+            if (found < 3) throw IOException("The installer holds something else")
+        }
+
         /** The part that brings a missing file, if one of ours does. */
         fun bringing(dll: String): WindowsPart? {
             val n = dll.lowercase()
@@ -66,6 +106,9 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
                 n.startsWith("d3dx") || n.startsWith("d3dcompiler") || n.startsWith("d3dcsx") -> DIRECT3D
                 n.startsWith("xaudio") || n.startsWith("x3daudio") || n.startsWith("xactengine") || n.startsWith("xapofx") -> XAUDIO
                 n in setOf("msvcp100.dll", "msvcr100.dll", "vcomp100.dll", "atl100.dll") -> VCRUN2010
+                n in setOf("mfc110.dll", "mfc110u.dll") -> VCRUN2012
+                n in setOf("mfc120.dll", "mfc120u.dll") -> VCRUN2013
+                n in setOf("mfc140.dll", "mfc140u.dll") -> VCRUN2022
                 n.startsWith("dpl") || n.startsWith("dpn") -> DIRECTPLAY
                 n.startsWith("dm") || n == "dswave.dll" -> DIRECTMUSIC
                 else -> null

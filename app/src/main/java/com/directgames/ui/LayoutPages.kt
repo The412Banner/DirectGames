@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.directgames.core.Handling
 import com.directgames.core.Settings
 import com.directgames.play.*
 import com.directgames.play.Layout
@@ -47,19 +48,19 @@ import kotlin.math.roundToInt
 
 /** Everything about playing by touch and with a controller; in a [game] its layout may be its own. [version] redraws what is no state. */
 @Composable
-fun ControlLines(layout: String?, game: Boolean, version: Int, changed: () -> Unit, redraw: () -> Unit, onEdit: () -> Unit, onPick: (String?) -> Unit) = version.let {
-    Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; changed() }
+fun ControlLines(how: Handling, layout: String?, game: Boolean, version: Int, changed: () -> Unit, redraw: () -> Unit, onEdit: () -> Unit, onPick: (String?) -> Unit) = version.let {
+    Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), how.touchButtons) { how.touchButtons = it; changed() }
     LayoutLines(layout, game, onEdit) { onPick(it); changed() }
-    if (Settings.touchButtons != "off") {
-        Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; redraw(); changed() }
-        Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; redraw(); changed() }
+    if (how.touchButtons != "off") {
+        Pick("Button size", percents(70, 80, 90, 100, 110, 120), how.touchSize) { how.touchSize = it; redraw(); changed() }
+        Pick("Button opacity", percents(20, 40, 60, 80, 100), how.touchOpacity) { how.touchOpacity = it; redraw(); changed() }
     }
-    Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), Settings.touchpad) { Settings.touchpad = it; changed() }
-    Line("Keyboard in text boxes", onOff(Settings.autoKeyboard)) { Settings.autoKeyboard = !Settings.autoKeyboard; changed() }
-    Pick("Pointer speed", percents(60, 90, 120, 160, 200), Settings.pointerSpeed) { Settings.pointerSpeed = it; changed() }
-    Pick("Vibration", percents(0, 50, 75, 100, off = true), Settings.vibration) { Settings.vibration = it; changed() }
-    Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), Settings.deadZone) { Settings.deadZone = it; changed() }
-    Line("Swap A/B and X/Y", onOff(Settings.swapButtons)) { Settings.swapButtons = !Settings.swapButtons; changed() }
+    Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), how.touchpad) { how.touchpad = it; changed() }
+    Line("Keyboard in text boxes", onOff(how.autoKeyboard)) { how.autoKeyboard = !how.autoKeyboard; changed() }
+    Pick("Pointer speed", percents(60, 90, 120, 160, 200), how.pointerSpeed) { how.pointerSpeed = it; changed() }
+    Pick("Vibration", percents(0, 50, 75, 100, off = true), how.vibration) { how.vibration = it; changed() }
+    Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), how.deadZone) { how.deadZone = it; changed() }
+    Line("Swap A/B and X/Y", onOff(how.swapButtons)) { how.swapButtons = !how.swapButtons; changed() }
 }
 
 /** Choosing a layout, changing it, getting others. [game]: it may also follow the app's. */

@@ -145,6 +145,19 @@ class HomeTest(private val name: String, private val screen: String) {
         Paths.library.writeText(list)
     }
 
+    @Test fun `a game has controls of its own`() {
+        rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("Controls").onFirst().performClick(); rule.waitForIdle(); shot("options-controls")
+        rule.onNodeWithText("Swap A/B and X/Y").performScrollTo().performClick(); rule.waitForIdle()
+        val now = Library.load().first { it.id == "g1" }
+        assertEquals(mapOf<String, Any>("swapButtons" to true), now.controls)
+        assertEquals(true, Handling.of(now).swapButtons); assertEquals(false, Settings.swapButtons)
+        // What it has no choice for follows the app.
+        Settings.vibration = 50; assertEquals(50, Handling.of(now).vibration); Settings.vibration = 100
+        rule.onNodeWithText("Swap A/B and X/Y").performClick(); rule.waitForIdle()
+        assertEquals(emptyMap<String, Any>(), Library.load().first { it.id == "g1" }.controls)
+    }
+
     @Test fun `DXVK's settings have their own sheet`() {
         rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
         rule.onNodeWithText("System").performClick(); rule.waitForIdle(); shot("options-system")

@@ -19,6 +19,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import com.directgames.core.Handling
 import com.directgames.core.Settings
 import kotlin.math.hypot
 
@@ -75,7 +76,7 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
 
     private fun aim(dx: Float, dy: Float) {
         // Whole steps only; what is left counts next time.
-        restX += dx * dp * Settings.pointerSpeed / 100f; restY += dy * dp * Settings.pointerSpeed / 100f
+        restX += dx * dp * Handling.now.pointerSpeed / 100f; restY += dy * dp * Handling.now.pointerSpeed / 100f
         val x = restX.toInt(); val y = restY.toInt()
         restX -= x; restY -= y
         if (x != 0 || y != 0) Screen.pointer(Screen.MOVE, x.toFloat(), y.toFloat(), 0)
@@ -106,8 +107,8 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
     fun build() {
         if (width == 0 || height == 0) return
         removeAllViews(); faces.clear(); caps.clear()
-        fingers.controls = layout.controls(width / dp, height / dp, Settings.touchSize / 100f).filter { !editing || it.kind != Kind.MENU }
-        alpha = if (editing) 1f else Settings.touchOpacity / 100f
+        fingers.controls = layout.controls(width / dp, height / dp, Handling.now.touchSize / 100f).filter { !editing || it.kind != Kind.MENU }
+        alpha = if (editing) 1f else Handling.now.touchOpacity / 100f
         for (c in fingers.controls) {
             faces[c.id] = Face(context, c, dp, drawn(c.drawing.picture), layout.accent ?: c.colour).also { it.frame = editing; it.chosen = c.id == "$chosen"; put(it, c, c.wide) }
             if (c.kind == Kind.STICK) caps[c.id] = Cap(context, c, dp, drawn(c.drawing.knob), layout.accent ?: c.colour).also { put(it, c, 0f) }

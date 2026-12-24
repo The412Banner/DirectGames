@@ -52,6 +52,7 @@ class EditorActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val game = intent.getStringExtra("game")?.let { id -> Library.load().firstOrNull { it.id == id } ?: return finish() }
+        com.directgames.core.Handling.now = com.directgames.core.Handling.of(game)
         window.setDecorFitsSystemWindows(false)
         val view = OnScreen(this, {}, Touch({ _, _, _, _ -> }, { _, _ -> }), { false }) {}
         val panel = ComposeView(this)

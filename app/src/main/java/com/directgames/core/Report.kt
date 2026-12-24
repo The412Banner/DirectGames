@@ -63,13 +63,13 @@ object Report {
         put("Picture size", g.size); put("Frame limit", g.limit); put("Refresh rate", if (g.hz == 0) "matches the game" else "${g.hz}")
         put("Vsync", GameEntry.VSYNC[g.vsync]); put("Shape", GameEntry.SHAPES[g.shape]); put("Picture", g.look)
         put("Parts of its own", g.parts.entries.joinToString { "${it.key.title}: ${it.value}" }.ifEmpty { "none" })
-        put("Buttons", "${Layout.of(g.layout).name}, shown ${Settings.touchButtons}, touchpad ${Settings.touchpad}")
+        put("Buttons", "${Layout.of(g.layout).name}, shown ${Handling.now.touchButtons}, touchpad ${Handling.now.touchpad}")
     }
 
     /** The controllers, keyboards and mice as Android sees them. */
     fun inputs(): String = "== Input devices\n" + InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }.filter { !it.isVirtual }.joinToString("\n") { d ->
         "${d.name} (%04x:%04x)%s".format(d.vendorId, d.productId, if (Pads.isPad(d)) ", controller" else "") + ", sources 0x${Integer.toHexString(d.sources)}" + (if (d.motionRanges.isEmpty()) "" else "\n    axes " + d.motionRanges.joinToString(" ") { "${it.axis}[${it.min}..${it.max}]" })
-    } + "\n\nVibration ${Settings.vibration} %, dead zone ${Settings.deadZone} %, swapped ${Settings.swapButtons}\n"
+    } + "\n\nVibration ${Handling.now.vibration} %, dead zone ${Handling.now.deadZone} %, swapped ${Handling.now.swapButtons}\n"
 
     fun after(c: Context, began: Long, frames: Long, why: String): String =
         "== After the game\nPlayed: ${(System.currentTimeMillis() - began) / 1000} s\nFrames: $frames\nEnd: $why\n" + heat(c) + ActivityManager.MemoryInfo().also { c.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.let { "Memory free: ${gb(it.availMem)}\n" }

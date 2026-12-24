@@ -15,7 +15,7 @@ import kotlin.math.hypot
  * - far apart one rests and the other one drags what is under the pointer: a window by its title,
  *   an edge, a selection.
  */
-class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Unit, private val later: (Long, () -> Unit) -> Unit, private val speed: () -> Float = { Settings.pointerSpeed / 100f }, private val held: () -> Unit = {}) {
+class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Unit, private val later: (Long, () -> Unit) -> Unit, private val speed: () -> Float = { com.directgames.core.Handling.now.pointerSpeed / 100f }, private val held: () -> Unit = {}) {
     private class Finger(var x: Float, var y: Float, val at: Long) {
         val fromX = x; val fromY = y
         var far = 0f

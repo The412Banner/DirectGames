@@ -149,7 +149,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                         if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
                                     }
                                     4 -> {
-                                        ControlLines(a.layout, true, version, { version++ }, { a.redrawButtons() }, { a.editLayout() }) { a.layout(it) }
+                                        ControlLines(com.directgames.core.Handling.now, a.layout, true, version, { version++ }, { a.redrawButtons() }, { a.editLayout() }) { a.layout(it) }
                                     }
                                     else -> SteamLines(game?.origin?.app, a.steam)
                                 }
