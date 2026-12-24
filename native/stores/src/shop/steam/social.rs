@@ -59,7 +59,8 @@ impl Social {
         if m.mine { return; }
         *self.unread.lock().unwrap().entry(id).or_default() += 1;
         let name = self.list.lock().unwrap().iter().find(|f| f.id == id).map(|f| f.name.clone()).unwrap_or_default();
-        door::event("STEAM", "message", &json!({ "id": id.to_string(), "name": name, "text": m.text, "time": m.time }));
+        // From another thread: this one may be the one that brings Steam's answers.
+        std::thread::spawn(move || door::event("STEAM", "message", &json!({ "id": id.to_string(), "name": name, "text": m.text, "time": m.time })));
     }
     /// While this is set, `say` goes through it.
     pub fn set_relay(&self, r: Option<Relay>) { *self.relay.lock().unwrap() = r; }
@@ -73,7 +74,6 @@ impl Social {
         let wait = t.0.map_or(Duration::ZERO, |t| Duration::from_secs(1).saturating_sub(t.elapsed()));
         t.1 = true;
         let me = self.clone();
-        // From a thread of its own: this one brings Steam's messages.
         std::thread::spawn(move || { std::thread::sleep(wait); *me.told.lock().unwrap() = (Some(Instant::now()), false); door::event("STEAM", "friend", &json!({})); });
     }
 

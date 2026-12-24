@@ -1,41 +1,5 @@
 use crate::proto_wire::{Reader, Writer};
 
-pub struct CCloudGetUserQuotaRequest;
-
-impl CCloudGetUserQuotaRequest {
-    pub fn serialize(&self) -> Vec<u8> {
-        Vec::new()
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct CCloudGetUserQuotaResponse {
-    pub total_bytes: u64,
-    pub used_bytes: u64,
-}
-
-impl CCloudGetUserQuotaResponse {
-    pub fn deserialize(body: &[u8]) -> Option<Self> {
-        let mut r = Reader::new(body);
-        let mut m = Self::default();
-        while !r.eof() {
-            let Some(t) = r.next_tag() else {
-                return r.ok().then_some(m);
-            };
-            match t.field_number {
-                1 => m.total_bytes = r.u64()?,
-                2 => m.used_bytes = r.u64()?,
-                _ => {
-                    if !r.skip(t.wire_type) {
-                        return None;
-                    }
-                }
-            }
-        }
-        Some(m)
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CCloudGetAppFileChangelistRequest {
     pub appid: u32,
@@ -463,68 +427,6 @@ impl CCloudCompleteAppUploadBatchRequest {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct CCloudAppLaunchIntentRequest {
-    pub appid: u32,
-    pub client_id: u64,
-    pub machine_name: String,
-    pub ignore_pending_operations: bool,
-    pub os_type: i32,
-}
-
-impl CCloudAppLaunchIntentRequest {
-    pub fn serialize(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut w = Writer::new(&mut out);
-        w.uint32_field(1, self.appid);
-        w.uint64_field(2, self.client_id);
-        w.string_field(3, &self.machine_name);
-        w.bool_field(4, self.ignore_pending_operations);
-        w.int32_field(5, self.os_type);
-        out
-    }
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct CCloudAppLaunchIntentResponse {
-    pub pending_operation_codes: Vec<i32>,
-}
-
-impl CCloudAppLaunchIntentResponse {
-    pub fn deserialize(body: &[u8]) -> Option<Self> {
-        let mut r = Reader::new(body);
-        let mut m = Self::default();
-        while !r.eof() {
-            let Some(t) = r.next_tag() else {
-                return r.ok().then_some(m);
-            };
-            if t.field_number == 1 {
-                m.pending_operation_codes
-                    .push(parse_pending_operation(r.bytes()?)?);
-            } else if !r.skip(t.wire_type) {
-                return None;
-            }
-        }
-        Some(m)
-    }
-}
-
-fn parse_pending_operation(body: &[u8]) -> Option<i32> {
-    let mut r = Reader::new(body);
-    let mut op = 0;
-    while !r.eof() {
-        let Some(t) = r.next_tag() else {
-            return r.ok().then_some(op);
-        };
-        if t.field_number == 1 {
-            op = r.u64()? as u32 as i32;
-        } else if !r.skip(t.wire_type) {
-            return None;
-        }
-    }
-    Some(op)
-}
-
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CCloudAppExitSyncDoneNotification {
     pub appid: u32,
@@ -624,13 +526,4 @@ mod tests {
         assert_eq!(&body[..4], &[8, 0, 16, 224]);
     }
 
-    #[test]
-    fn parses_launch_pending_operations() {
-        let mut op = Vec::new();
-        Writer::new(&mut op).uint32_field(1, 4);
-        let mut body = Vec::new();
-        Writer::new(&mut body).submessage_field(1, &op);
-        let parsed = CCloudAppLaunchIntentResponse::deserialize(&body).unwrap();
-        assert_eq!(parsed.pending_operation_codes, [4]);
-    }
 }

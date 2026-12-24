@@ -1,8 +1,3 @@
-use crate::crypto::{
-    aes256_cbc_decrypt, aes256_cbc_encrypt, aes256_ecb_decrypt_block, aes256_ecb_encrypt_block,
-    hmac_sha1, secure_random_bytes, AesBlock, SecureSessionKey, SessionKey, AES_BLOCK_BYTES,
-    HMAC_KEY_LENGTH,
-};
 use crate::transport::{Transport, TransportDisconnectReason};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -236,112 +231,12 @@ impl EncryptedChannelInner {
     }
 }
 
-#[derive(Clone)]
-pub struct EncryptedEnvelope {
-    session_key: SecureSessionKey,
-    hmac_key: [u8; HMAC_KEY_LENGTH],
-}
-
-impl EncryptedEnvelope {
-    pub fn new(session_key: SessionKey) -> Self {
-        let mut hmac_key = [0u8; HMAC_KEY_LENGTH];
-        hmac_key.copy_from_slice(&session_key[..HMAC_KEY_LENGTH]);
-        Self {
-            session_key: SecureSessionKey::new(session_key),
-            hmac_key,
-        }
-    }
-
-    pub fn encrypt(&self, plaintext: &[u8]) -> Option<Vec<u8>> {
-        let mut random_iv = [0u8; AES_BLOCK_BYTES - 4];
-        if !secure_random_bytes(&mut random_iv) {
-            return None;
-        }
-        self.encrypt_with_random_iv(plaintext, random_iv)
-    }
-
-    fn encrypt_with_random_iv(
-        &self,
-        plaintext: &[u8],
-        random_iv: [u8; AES_BLOCK_BYTES - 4],
-    ) -> Option<Vec<u8>> {
-        let mut hmac_input = Vec::with_capacity(random_iv.len() + plaintext.len());
-        hmac_input.extend_from_slice(&random_iv);
-        hmac_input.extend_from_slice(plaintext);
-        let hmac = hmac_sha1(&self.hmac_key, &hmac_input)?;
-
-        let mut iv_plaintext = [0u8; AES_BLOCK_BYTES];
-        iv_plaintext[..4].copy_from_slice(&hmac[..4]);
-        iv_plaintext[4..].copy_from_slice(&random_iv);
-
-        let iv_ciphertext = aes256_ecb_encrypt_block(&self.session_key.bytes, &iv_plaintext)?;
-        let body = aes256_cbc_encrypt(&self.session_key.bytes, &iv_plaintext, plaintext)?;
-
-        let mut out = Vec::with_capacity(AES_BLOCK_BYTES + body.len());
-        out.extend_from_slice(&iv_ciphertext);
-        out.extend_from_slice(&body);
-        Some(out)
-    }
-
-    pub fn decrypt(&self, wire: &[u8]) -> Option<Vec<u8>> {
-        if wire.len() < AES_BLOCK_BYTES * 2 {
-            return None;
-        }
-        let iv_ciphertext: AesBlock = wire[..AES_BLOCK_BYTES].try_into().ok()?;
-        let iv_plaintext = aes256_ecb_decrypt_block(&self.session_key.bytes, &iv_ciphertext)?;
-        let plaintext = aes256_cbc_decrypt(
-            &self.session_key.bytes,
-            &iv_plaintext,
-            &wire[AES_BLOCK_BYTES..],
-        )?;
-
-        let mut hmac_input = Vec::with_capacity((AES_BLOCK_BYTES - 4) + plaintext.len());
-        hmac_input.extend_from_slice(&iv_plaintext[4..]);
-        hmac_input.extend_from_slice(&plaintext);
-        let expected = hmac_sha1(&self.hmac_key, &hmac_input)?;
-        ct_equal(&iv_plaintext[..4], &expected[..4]).then_some(plaintext)
-    }
-}
-
-fn ct_equal(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::transport::TransportState;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
-
-    #[test]
-    fn envelope_roundtrips_with_fixed_iv() {
-        let key = [7u8; 32];
-        let env = EncryptedEnvelope::new(key);
-        let encrypted = env
-            .encrypt_with_random_iv(b"hello steam", [3u8; AES_BLOCK_BYTES - 4])
-            .unwrap();
-        assert_ne!(encrypted, b"hello steam");
-        assert_eq!(env.decrypt(&encrypted).unwrap(), b"hello steam");
-    }
-
-    #[test]
-    fn envelope_rejects_hmac_mismatch() {
-        let env = EncryptedEnvelope::new([7u8; 32]);
-        let mut encrypted = env
-            .encrypt_with_random_iv(b"hello steam", [3u8; AES_BLOCK_BYTES - 4])
-            .unwrap();
-        let last = encrypted.last_mut().unwrap();
-        *last ^= 0x55;
-        assert!(env.decrypt(&encrypted).is_none());
-    }
 
     #[test]
     fn websocket_channel_skips_app_layer_handshake() {

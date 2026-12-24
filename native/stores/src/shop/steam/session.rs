@@ -249,3 +249,21 @@ pub fn refused(result: i32) -> Wrong {
 pub fn claims(token: &str) -> Value {
     crate::base64::decode(token.split('.').nth(1).unwrap_or("")).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null)
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_token_tells_its_account() {
+        assert_eq!(super::claims("a.eyJzdWIiOiI3NiIsImV4cCI6NX0.b"), serde_json::json!({ "sub": "76", "exp": 5 }));
+        assert!(super::claims("nonsense").is_null() && super::claims("").is_null());
+    }
+
+    /// Reads Steam's public list of servers: `cargo test --lib live_servers -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_servers() {
+        let s = super::servers(0);
+        println!("{s:?}");
+        assert!(s.len() >= 5 && s.iter().all(|u| u.starts_with("wss://")));
+    }
+}

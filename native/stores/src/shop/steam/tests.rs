@@ -45,6 +45,7 @@ struct World {
     code_given: Mutex<bool>,
     code_wrong: AtomicU32,
     polls: AtomicU32,
+    begun: AtomicU32,
     logons: AtomicU32,
     refuse: AtomicU32,
     status: Mutex<Vec<u64>>,
@@ -57,7 +58,7 @@ type Reply = (EMsg, i32, Vec<u8>);
 impl World {
     fn new() -> Arc<World> {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let w = Arc::new(World { web: l.local_addr().unwrap().to_string(), files: Default::default(), loads: Default::default(), apps: Default::default(), cloud: Default::default(), batches: Default::default(), stored: Default::default(), code_given: Default::default(), code_wrong: Default::default(), polls: Default::default(), logons: Default::default(), refuse: Default::default(), status: Default::default(), key: rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 1024).unwrap(), push: Default::default() });
+        let w = Arc::new(World { web: l.local_addr().unwrap().to_string(), files: Default::default(), loads: Default::default(), apps: Default::default(), cloud: Default::default(), batches: Default::default(), stored: Default::default(), code_given: Default::default(), code_wrong: Default::default(), polls: Default::default(), begun: Default::default(), logons: Default::default(), refuse: Default::default(), status: Default::default(), key: rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 1024).unwrap(), push: Default::default() });
         let me = w.clone();
         std::thread::spawn(move || for c in l.incoming().flatten() { let me = me.clone(); std::thread::spawn(move || me.serve(c)); });
         w
@@ -135,6 +136,7 @@ impl World {
             "Authentication.BeginAuthSessionViaCredentials" => {
                 let text = f.values().filter_map(|v| crate::base64::decode(std::str::from_utf8(v).ok()?)).find_map(|v| self.key.decrypt(rsa::Pkcs1v15Encrypt, &v).ok()).unwrap_or_default();
                 if text != b"right" { return (5, vec![]); }
+                self.begun.fetch_add(1, Ordering::Relaxed);
                 good(pb(|w| { w.uint64_field(1, 55); w.bytes_field(2, b"rq"); w.tag(3, WireType::Fixed32); w.raw_bytes(&0.2f32.to_le_bytes()); w.submessage_field(4, &pb(|w| { w.int32_field(1, 2); w.string_field(2, "a.b"); })); w.uint64_field(5, ME); }))
             }
             "Authentication.UpdateAuthSessionWithSteamGuardCode" => if word(f, 3) == "GOOD1" { *self.code_given.lock().unwrap() = true; good(vec![]) } else { self.code_wrong.fetch_add(1, Ordering::Relaxed); (65, vec![]) },
@@ -156,8 +158,6 @@ impl World {
             "Cloud.ClientFileDownload" => { let n = word(f, 2); let c = self.cloud.lock().unwrap(); let Some((b, t)) = c.get(&n) else { return (9, vec![]) }; self.files.lock().unwrap().insert("/save".into(), b.clone()); good(pb(|w| { w.uint32_field(2, b.len() as u32); w.uint32_field(3, b.len() as u32); w.bytes_field(4, &Sha1::digest(b)); w.uint64_field(5, *t); w.string_field(7, &self.web); w.string_field(8, "/save"); })) }
             "Cloud.BeginAppUploadBatch" => { assert!(!f.contains_key(&4), "nothing is deleted"); self.batches.lock().unwrap().push(format!("begin {}", word(f, 3))); good(pb(|w| w.uint64_field(1, 71))) }
             "Cloud.ClientBeginFileUpload" => {
-                let q = crate::pb::ccloud::CCloudClientBeginFileUploadRequest { ..Default::default() };
-                let _ = q;
                 self.batches.lock().unwrap().push("file".into());
                 let size = num(f, 2) as u32;
                 *self.push_name() = (name_in(body), size);
@@ -270,7 +270,7 @@ fn signing_in_with_a_code_from_the_mail() {
     assert_eq!(s.owned().err(), Some(Wrong::SignedOut));
     assert_eq!(call(&s, "login", &json!({ "name": "login", "password": "wrong" }), &t).err(), Some(says("The name or the password is wrong")));
     let done = std::thread::scope(|x| {
-        x.spawn(|| for c in ["bad", "good1"] { std::thread::sleep(std::time::Duration::from_millis(500)); call(&s, "guard", &json!({ "code": c }), &t).unwrap(); });
+        x.spawn(|| for (n, c) in ["bad", "good1"].into_iter().enumerate() { while w.begun.load(Ordering::Relaxed) == 0 || w.code_wrong.load(Ordering::Relaxed) < n as u32 { std::thread::sleep(std::time::Duration::from_millis(20)); } call(&s, "guard", &json!({ "code": c }), &t).unwrap(); });
         call(&s, "login", &json!({ "name": "login", "password": "right" }), &t)
     });
     assert_eq!(done.unwrap()["account"], "login");

@@ -1,99 +1,5 @@
 use crate::proto_wire::{Reader, WireType, Writer};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CMsgClientPICSChangesSinceRequest {
-    pub since_change_number: u32,
-    pub send_app_info_changes: bool,
-    pub send_package_info_changes: bool,
-}
-
-impl Default for CMsgClientPICSChangesSinceRequest {
-    fn default() -> Self {
-        Self {
-            since_change_number: 0,
-            send_app_info_changes: true,
-            send_package_info_changes: true,
-        }
-    }
-}
-
-impl CMsgClientPICSChangesSinceRequest {
-    pub fn serialize(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut w = Writer::new(&mut out);
-        w.uint32_field_force(1, self.since_change_number);
-        w.bool_field_force(2, self.send_app_info_changes);
-        w.bool_field_force(3, self.send_package_info_changes);
-        out
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct PicsAppChange {
-    pub appid: u32,
-    pub change_number: u32,
-    pub needs_token: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct PicsPackageChange {
-    pub packageid: u32,
-    pub change_number: u32,
-    pub needs_token: bool,
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct CMsgClientPICSChangesSinceResponse {
-    pub current_change_number: u32,
-    pub since_change_number: u32,
-    pub force_full_update: bool,
-    pub package_changes: Vec<PicsPackageChange>,
-    pub app_changes: Vec<PicsAppChange>,
-    pub force_full_app_update: bool,
-    pub force_full_package_update: bool,
-}
-
-impl CMsgClientPICSChangesSinceResponse {
-    pub fn deserialize(body: &[u8]) -> Option<Self> {
-        let mut reader = Reader::new(body);
-        let mut msg = Self::default();
-        while !reader.eof() {
-            let Some(tag) = reader.next_tag() else {
-                return reader.ok().then_some(msg);
-            };
-            match tag.field_number {
-                1 => msg.current_change_number = reader.u32()?,
-                2 => msg.since_change_number = reader.u32()?,
-                3 => msg.force_full_update = reader.boolean()?,
-                4 => {
-                    let c = parse_pics_change(reader.bytes()?)?;
-                    msg.package_changes.push(PicsPackageChange {
-                        packageid: c.id,
-                        change_number: c.change_number,
-                        needs_token: c.needs_token,
-                    });
-                }
-                5 => {
-                    let c = parse_pics_change(reader.bytes()?)?;
-                    msg.app_changes.push(PicsAppChange {
-                        appid: c.id,
-                        change_number: c.change_number,
-                        needs_token: c.needs_token,
-                    });
-                }
-                6 => msg.force_full_app_update = reader.boolean()?,
-                7 => msg.force_full_package_update = reader.boolean()?,
-                _ => {
-                    if !reader.skip(tag.wire_type) {
-                        return None;
-                    }
-                }
-            }
-        }
-        Some(msg)
-    }
-}
-
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CMsgClientPICSAccessTokenRequest {
     pub packageids: Vec<u32>,
@@ -301,34 +207,6 @@ impl CMsgClientPICSProductInfoResponse {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct PicsChangeRaw {
-    id: u32,
-    change_number: u32,
-    needs_token: bool,
-}
-
-fn parse_pics_change(body: &[u8]) -> Option<PicsChangeRaw> {
-    let mut reader = Reader::new(body);
-    let mut msg = PicsChangeRaw::default();
-    while !reader.eof() {
-        let Some(tag) = reader.next_tag() else {
-            return reader.ok().then_some(msg);
-        };
-        match tag.field_number {
-            1 => msg.id = reader.u32()?,
-            2 => msg.change_number = reader.u32()?,
-            3 => msg.needs_token = reader.boolean()?,
-            _ => {
-                if !reader.skip(tag.wire_type) {
-                    return None;
-                }
-            }
-        }
-    }
-    Some(msg)
-}
-
 fn parse_package_token(body: &[u8]) -> Option<PicsPackageToken> {
     let raw = parse_token(body)?;
     Some(PicsPackageToken {
@@ -477,14 +355,6 @@ mod tests {
         w.uint32_field(1, id);
         w.uint64_field(2, token);
         body
-    }
-
-    #[test]
-    fn changes_since_request_force_emits_zero_and_bools() {
-        assert_eq!(
-            CMsgClientPICSChangesSinceRequest::default().serialize(),
-            [8, 0, 16, 1, 24, 1]
-        );
     }
 
     #[test]

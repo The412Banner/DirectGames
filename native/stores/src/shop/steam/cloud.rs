@@ -18,6 +18,9 @@ use std::time::{Duration, UNIX_EPOCH};
 pub struct Sky { pub session: Arc<Session>, pub library: Arc<Library>, /// By app: the places of the last look, and Steam's own spelling of each name.
     pub seen: Mutex<HashMap<String, (Vec<Place>, HashMap<String, String>)>> }
 
+/// Some games keep hundreds of megabytes.
+const LONG: Duration = Duration::from_secs(900);
+
 /// The one user of the game's Windows.
 fn user(start: &Start) -> Option<PathBuf> {
     let mut all: Vec<PathBuf> = std::fs::read_dir(start.drive_c().join("users")).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !["public", "default", "all users"].contains(&e.file_name().to_string_lossy().to_lowercase().as_str())).map(|e| e.path()).collect();
@@ -152,7 +155,7 @@ impl Cloud for Sky {
         let a = pb::CCloudClientFileDownloadResponse::deserialize(&self.session.service("Cloud.ClientFileDownload#1", ask.serialize())?).filter(|a| !a.url_host.is_empty() && !a.encrypted).ok_or_else(|| says("Steam does not give a save"))?;
         for go in 0..3 {
             if go > 0 { std::thread::sleep(Duration::from_millis(500 * go)); }
-            let mut r = http::client().get(address(&a.url_host, &a.url_path, a.use_https)).header("Accept-Encoding", "identity");
+            let mut r = http::client().get(address(&a.url_host, &a.url_path, a.use_https)).header("Accept-Encoding", "identity").timeout(LONG);
             for h in &a.request_headers { if fits(&h.name) { r = r.header(&h.name, &h.value); } }
             let Ok(Ok(b)) = http::send(r) else { continue };
             let Some(b) = b.bytes().ok().and_then(|b| unpack(b.to_vec(), a.raw_file_size as usize)) else { continue };
@@ -202,7 +205,7 @@ impl Sky {
                 let to = address(&b.url_host, &b.url_path, b.use_https);
                 let mut r = if b.http_method == 3 { http::client().post(to) } else { http::client().put(to) };
                 for h in &b.request_headers { if fits(&h.name) { r = r.header(&h.name, &h.value); } }
-                matches!(http::send(r.body(part.clone())), Ok(Ok(_)))
+                matches!(http::send(r.timeout(LONG).body(part.clone())), Ok(Ok(_)))
             })
         });
         let end = pb::CCloudClientCommitFileUploadRequest { transfer_succeeded: good, appid, file_sha: sha, filename: name.into() };

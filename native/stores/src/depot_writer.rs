@@ -15,11 +15,7 @@ use tokio::sync::Semaphore;
 
 pub const DEPOT_FILE_FLAG_EXECUTABLE: u32 = 32;
 pub const DEPOT_FILE_FLAG_DIRECTORY: u32 = 64;
-pub const DEPOT_FILE_FLAG_SYMLINK: u32 = 512;
 pub const MAX_CHUNK_ATTEMPTS: u32 = 5;
-pub const SLOW_CHUNK_ROTATE_THRESHOLD_SECS: u64 = 8;
-pub const SLOW_CHUNK_ROTATE_CONSECUTIVE_LIMIT: u32 = 3;
-
 /// Floor for the in-flight byte budget — the pre-r4 fixed value, so no depot ever gets *less*
 /// buffered memory than it had before the budget started scaling. See [`inflight_budget_bytes`].
 pub const FETCH_INFLIGHT_BUDGET_FLOOR_BYTES: u64 = 24 * 1024 * 1024;
@@ -268,10 +264,6 @@ pub fn chunk_attempt_server_indices(
         out.push(server_index);
     }
     out
-}
-
-pub fn should_rotate_after_slow_chunks(consecutive_slow_chunks: u32, server_count: usize) -> bool {
-    server_count > 1 && consecutive_slow_chunks >= SLOW_CHUNK_ROTATE_CONSECUTIVE_LIMIT
 }
 
 /// Byte-budget admission test for the fetch→process channel. Always admits when nothing is in
@@ -1904,79 +1896,6 @@ fn record_first_error(slot: &Mutex<Option<String>>, err: String) {
     }
 }
 
-/// Fetch ONE raw (still-encrypted, still-compressed) chunk from the CDN — the network half of
-/// [`fetch_process_write_chunk`], split out for the decoupled two-pool writer. Same retry/rotation
-/// as the fused path: [`MAX_CHUNK_ATTEMPTS`] tries, server rotation via
-/// [`chunk_attempt_server_indices`], [`retry_backoff_millis`] backoff, and a fresh connection on
-/// each retry. On success the winning server's byte count is recorded to the bandwidth meter.
-#[allow(clippy::too_many_arguments)]
-pub fn fetch_raw_chunk(
-    cdn: &CdnClient,
-    mut conn: Option<&mut CdnConnection>,
-    servers: &[CContentServerDirectoryServerInfo],
-    manifest: &ContentManifest,
-    file_idx: usize,
-    chunk_idx: usize,
-    cdn_auth_token: &str,
-    start_server_index: usize,
-    timeout: Duration,
-    meter: Option<&BandwidthMeter>,
-) -> Result<Vec<u8>, String> {
-    if servers.is_empty() {
-        return Err("write_depot: no CDN servers".to_string());
-    }
-    let file = manifest
-        .files
-        .get(file_idx)
-        .ok_or_else(|| "write_depot: bad file index".to_string())?;
-    let chunk = file
-        .chunks
-        .get(chunk_idx)
-        .ok_or_else(|| "write_depot: bad chunk index".to_string())?;
-    let mut last_error = String::new();
-    for (attempt, server_idx) in
-        chunk_attempt_server_indices(start_server_index, servers.len(), MAX_CHUNK_ATTEMPTS)
-            .into_iter()
-            .enumerate()
-    {
-        if attempt > 0 {
-            thread::sleep(Duration::from_millis(retry_backoff_millis(attempt as u32)));
-            if let Some(connection) = conn.as_deref_mut() {
-                *connection = cdn.open_connection();
-            }
-        }
-        let fetched = match conn.as_deref_mut() {
-            Some(connection) => cdn.fetch_chunk_with_connection(
-                connection,
-                &servers[server_idx],
-                manifest.metadata.depot_id,
-                &chunk.sha,
-                cdn_auth_token,
-                timeout,
-            ),
-            None => cdn.fetch_chunk(
-                &servers[server_idx],
-                manifest.metadata.depot_id,
-                &chunk.sha,
-                cdn_auth_token,
-                timeout,
-            ),
-        };
-        if !fetched.ok() {
-            last_error = fetched.error;
-            continue;
-        }
-        if let Some(meter) = meter {
-            meter.record(server_idx, fetched.data.len() as u64);
-        }
-        return Ok(fetched.data);
-    }
-    Err(format!(
-        "write_depot: chunk for '{}' failed after {} attempts: {}",
-        file.filename, MAX_CHUNK_ATTEMPTS, last_error
-    ))
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn fetch_process_write_chunk(
     cdn: &CdnClient,
@@ -2066,27 +1985,6 @@ pub fn existing_chunk_matches(file: &File, chunk: &ChunkData) -> bool {
         return false;
     }
     depot_adler_hash(&buf) == chunk.crc
-}
-
-pub fn sync_file(path: impl AsRef<Path>) -> bool {
-    OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)
-        .and_then(|file| file.sync_all())
-        .is_ok()
-}
-
-pub fn finalize_regular_file(path: impl AsRef<Path>, size: u64) -> Result<(), String> {
-    let path = path.as_ref();
-    let file = OpenOptions::new()
-        .write(true)
-        .open(path)
-        .map_err(|err| format!("write_depot: final open '{}': {err}", path.display()))?;
-    file.set_len(size)
-        .map_err(|err| format!("write_depot: final truncate '{}': {err}", path.display()))?;
-    file.sync_all()
-        .map_err(|err| format!("write_depot: final sync '{}': {err}", path.display()))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -2311,26 +2209,6 @@ mod tests {
     }
 
     #[test]
-    fn retry_backoff_matches_cpp_caps() {
-        assert_eq!(retry_backoff_millis(1), 300);
-        assert_eq!(retry_backoff_millis(2), 600);
-        assert_eq!(retry_backoff_millis(5), 4000);
-        assert_eq!(MAX_CHUNK_ATTEMPTS, 5);
-        assert_eq!(SLOW_CHUNK_ROTATE_THRESHOLD_SECS, 8);
-    }
-
-    #[test]
-    fn chunk_retry_rotates_across_servers_like_cpp_worker() {
-        assert_eq!(chunk_attempt_server_indices(0, 3, 5), [0, 1, 2, 0, 1]);
-        assert_eq!(chunk_attempt_server_indices(2, 3, 5), [2, 0, 1, 2, 0]);
-        assert_eq!(chunk_attempt_server_indices(0, 1, 5), [0, 0, 0, 0, 0]);
-        assert!(chunk_attempt_server_indices(0, 0, 5).is_empty());
-        assert!(!should_rotate_after_slow_chunks(2, 3));
-        assert!(should_rotate_after_slow_chunks(3, 3));
-        assert!(!should_rotate_after_slow_chunks(3, 1));
-    }
-
-    #[test]
     fn byte_budget_always_admits_at_least_one_chunk() {
         // Deadlock guard: a chunk larger than the whole budget still admits when nothing is queued.
         assert!(budget_admits(0, 100 * 1024 * 1024, 24 * 1024 * 1024));
@@ -2445,63 +2323,6 @@ mod tests {
         assert_eq!(clamp_worker_count(128, 100), 64);
         assert_eq!(clamp_worker_count(8, 3), 3);
         assert_eq!(clamp_worker_count(8, 0), 0);
-    }
-
-    #[test]
-    fn creates_layout_and_writes_chunks_at_offsets() {
-        let dir = temp_dir("depot_writer_layout");
-        let manifest = ContentManifest {
-            metadata: crate::content_manifest::Metadata {
-                filenames_encrypted: false,
-                ..Default::default()
-            },
-            files: vec![
-                crate::content_manifest::FileMapping {
-                    filename: "bin".into(),
-                    flags: DEPOT_FILE_FLAG_DIRECTORY,
-                    ..Default::default()
-                },
-                crate::content_manifest::FileMapping {
-                    filename: "bin/game.dat".into(),
-                    size: 6,
-                    chunks: vec![ChunkData {
-                        offset: 2,
-                        cb_original: 3,
-                        crc: depot_adler_hash(b"abc"),
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                },
-            ],
-            signature: Vec::new(),
-        };
-        let plan = plan_depot_write(&manifest, &[1u8; 32], 1, dir.to_str().unwrap(), 4).unwrap();
-        let result = create_depot_layout(&plan);
-        assert!(result.ok(), "{}", result.error);
-        let path = dir.join("bin/game.dat");
-        assert!(path.exists());
-
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&path)
-            .unwrap();
-        assert_eq!(write_chunk_at(&file, 2, b"abc").unwrap(), 3);
-        assert!(existing_chunk_matches(&file, &manifest.files[1].chunks[0]));
-        assert!(!existing_chunk_matches(
-            &file,
-            &ChunkData {
-                offset: 2,
-                cb_original: 3,
-                crc: 1,
-                ..Default::default()
-            }
-        ));
-        drop(file);
-        assert!(sync_file(&path));
-        finalize_regular_file(&path, 6).unwrap();
-        assert_eq!(fs::metadata(&path).unwrap().len(), 6);
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3156,6 +2977,68 @@ mod tests {
         drop(p1);
         drop(p2);
         assert!(sched.eligible(0, now));
+    }
+
+    #[test]
+    fn creates_layout_and_writes_chunks_at_offsets() {
+        let dir = temp_dir("depot_writer_layout");
+        let manifest = ContentManifest {
+            metadata: crate::content_manifest::Metadata {
+                filenames_encrypted: false,
+                ..Default::default()
+            },
+            files: vec![
+                crate::content_manifest::FileMapping {
+                    filename: "bin".into(),
+                    flags: DEPOT_FILE_FLAG_DIRECTORY,
+                    ..Default::default()
+                },
+                crate::content_manifest::FileMapping {
+                    filename: "bin/game.dat".into(),
+                    size: 6,
+                    chunks: vec![ChunkData {
+                        offset: 2,
+                        cb_original: 3,
+                        crc: depot_adler_hash(b"abc"),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ],
+            signature: Vec::new(),
+        };
+        let plan = plan_depot_write(&manifest, &[1u8; 32], 1, dir.to_str().unwrap(), 4).unwrap();
+        let result = create_depot_layout(&plan);
+        assert!(result.ok(), "{}", result.error);
+        let path = dir.join("bin/game.dat");
+        assert!(path.exists());
+
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        assert_eq!(write_chunk_at(&file, 2, b"abc").unwrap(), 3);
+        assert!(existing_chunk_matches(&file, &manifest.files[1].chunks[0]));
+        assert!(!existing_chunk_matches(
+            &file,
+            &ChunkData {
+                offset: 2,
+                cb_original: 3,
+                crc: 1,
+                ..Default::default()
+            }
+        ));
+        drop(file);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chunk_retry_rotates_across_servers_like_cpp_worker() {
+        assert_eq!(chunk_attempt_server_indices(0, 3, 5), [0, 1, 2, 0, 1]);
+        assert_eq!(chunk_attempt_server_indices(2, 3, 5), [2, 0, 1, 2, 0]);
+        assert_eq!(chunk_attempt_server_indices(0, 1, 5), [0, 0, 0, 0, 0]);
+        assert!(chunk_attempt_server_indices(0, 0, 5).is_empty());
     }
 
     #[test]

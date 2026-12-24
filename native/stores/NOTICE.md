@@ -39,3 +39,10 @@ Date of first modification: 2026-09-01.
   `WnLibraryStore`, `AvatarFetcher`) were not ported.
 
 No functional Steam-protocol changes were made in this revision.
+
+## Modifications made in DirectGames
+
+- 2026-12-23: the JNI layer, the C exports for Wine, lobbies, profiles, workshop, chat pictures,
+  library cache and the depot downloader's own book-keeping were removed; `src/shop/steam/` drives
+  the rest directly. Answers to "store user stats" now reach the job that asked. A content server
+  may name its own port.
