@@ -13,7 +13,7 @@ index 6f84c52..9702e19 100644
         *
         *    eglCreatePlatformWindowSurface fails when called with a <display>
 diff --git a/src/gallium/auxiliary/hud/hud_context.c b/src/gallium/auxiliary/hud/hud_context.c
-index 14315ae..24029e9 100644
+index 14315ae..f157c9c 100644
 --- a/src/gallium/auxiliary/hud/hud_context.c
 +++ b/src/gallium/auxiliary/hud/hud_context.c
 @@ -34,6 +34,7 @@
@@ -24,7 +24,17 @@ index 14315ae..24029e9 100644
  #include <signal.h>
  #include <stdio.h>
  
-@@ -479,6 +480,23 @@ hud_prepare_vertices(struct hud_context *hud, struct vertex_queue *v,
+@@ -359,7 +360,8 @@ hud_pane_accumulate_vertices(struct hud_context *hud,
+    float *line_verts = hud->whitelines.vertices + hud->whitelines.num_vertices*2;
+    unsigned i, num = 0;
+    char str[32];
+-   const unsigned last_line = pane->last_line;
++   /* DirectGames: a small graph has room for its highest and lowest number only. */
++   const unsigned last_line = pane->inner_height < 60 ? 1 : pane->last_line;
+ 
+    /* draw background */
+    hud_draw_background_quad(hud,
+@@ -479,6 +481,23 @@ hud_prepare_vertices(struct hud_context *hud, struct vertex_queue *v,
     v->buffer_size = stride * num_vertices;
  }
  
@@ -48,7 +58,7 @@ index 14315ae..24029e9 100644
  /**
   * Draw the HUD to the texture \p tex.
   * The texture is usually the back buffer being displayed.
-@@ -767,6 +785,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
+@@ -767,6 +786,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
  {
     struct pipe_context *pipe = cso ? cso->pipe : NULL;
  
@@ -58,7 +68,7 @@ index 14315ae..24029e9 100644
     /* If "cso" is the recording or drawing context or NULL, execute
      * the operation. Otherwise, don't do anything.
      */
-@@ -796,6 +817,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
+@@ -796,6 +818,9 @@ hud_run(struct hud_context *hud, struct cso_context *cso,
  void
  hud_record_only(struct hud_context *hud, struct pipe_context *pipe)
  {

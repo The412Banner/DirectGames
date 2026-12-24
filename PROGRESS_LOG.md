@@ -1,6 +1,6 @@
 # Progress log
 
-## 2026-12-23 7:34 PM EST — v0.7.6 (branch feat/opengl, building): the in-game menu keeps its selection
+## 2026-12-23 7:34 PM EST — v0.7.6 (049b79e0, INSTALLED 7:36 PM EST): the in-game menu keeps its selection
 - Owner confirms on screen (v0.7.5): Balatro with its controller and right name, the menu with tabs, vsync off (about 570-600 FPS at the title), OpenGL's graph.
 - Bug he found: after a screenshot, or after changing Touch in Controls, nothing was selected and the controller could not get back in. Two causes: the lines were made anew after each change (also on the app's Settings and Components pages), and Android gave the buttons to the game's view behind the menu.
 - Now the lines stay, the game's view takes no buttons while the menu is open, and a button that finds nothing selected brings back the last line.
