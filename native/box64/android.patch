@@ -259,14 +259,17 @@ index af0729b..5ba1864 100644
          void* base_i = ((char*)base) + i * size;
          void* base_j = ((char*)base) + j * size;
 diff --git a/src/wrapped/wrappedlibc_private.h b/src/wrapped/wrappedlibc_private.h
-index 4ae8ab6..33b9908 100644
+index 4ae8ab6..7cbb9cb 100644
 --- a/src/wrapped/wrappedlibc_private.h
 +++ b/src/wrapped/wrappedlibc_private.h
-@@ -206,6 +206,7 @@ GO(ctermid, pFp)
+@@ -206,8 +206,10 @@ GO(ctermid, pFp)
  GO(ctime, pFp)
  GO(ctime_r, pFpp)
  #ifdef ANDROID
 +GO(__system_property_get, iFpp)
  DATA(_ctype_, 8)
  #else
++//GO(__system_property_get, iFpp)
  //DATA(_ctype_, 8) //is it even used on Linux?
+ #endif
+ //DATA(__ctype32_b, 
