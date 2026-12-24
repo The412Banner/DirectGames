@@ -32,8 +32,14 @@ class LayoutEditor(private val view: OnScreen, private val onDone: () -> Unit) {
     fun remove(n: Int) { picked = null; items(layout.items.filterIndexed { i, _ -> i != n }, null) }
     fun add(t: Item) { items(layout.items + t, layout.items.size); picked = layout.items.size - 1 }
     fun again(n: Int) = add(layout.items[n].let { it.copy(x = (it.x + 0.05f).coerceAtMost(0.95f), y = (it.y + 0.05f).coerceAtMost(0.95f)) })
-    fun name(n: String) { layout = layout.with(layout.items, n); layout.save() }
-    fun done() { view.editing = false; onDone() }
+    fun name(n: String) { layout = layout.with(name = n); layout.save() }
+    /** The number [p] has in this layout from now on; null when it is full. */
+    fun number(p: Picture): Int? {
+        val have = layout.pictures.filterKeys { it in layout.shown }
+        have.entries.firstOrNull { it.value == p }?.let { return it.key }
+        return Layout.OWN.firstOrNull { it !in have }?.also { layout = layout.with(pictures = have + (it to p)) }
+    }
+    fun done() { view.editing = false; Layout.sweep(); onDone() }
 }
 
 /** The editor on its own, for a game that is not running. */

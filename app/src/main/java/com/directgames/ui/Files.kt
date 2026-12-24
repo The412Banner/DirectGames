@@ -10,7 +10,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -104,21 +103,21 @@ fun FilePicker(title: String, onClose: () -> Unit, folder: Boolean, accept: (Fil
     val context = LocalContext.current
     val roots = remember { storages(context) }
     var at by remember { mutableStateOf(start?.takeIf { it.isDirectory }) }
-    var list by remember { mutableStateOf<List<File>>(emptyList()) }
+    var list by remember(at) { mutableStateOf<List<File>?>(null) }
     LaunchedEffect(at) {
         val dir = at
-        list = if (dir == null) emptyList() else withContext(Dispatchers.IO) {
+        list = if (dir == null) null else withContext(Dispatchers.IO) {
             dir.listFiles().orEmpty().filter { !it.name.startsWith(".") && (it.isDirectory || !folder && accept(it)) }.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
         }
     }
     fun up() { val d = at; at = if (d == null || roots.any { it.dir == d }) null else d.parentFile }
     val here = at
-    Sheet(roots.firstOrNull { it.dir == here }?.name ?: here?.name ?: title, { if (at == null) onClose() else up() }, scroll = false, bottom = { val d = at; if (folder && d != null) PillButton("Use this folder", main = true) { onPick(d) } }) {
+    Sheet(roots.firstOrNull { it.dir == here }?.name ?: here?.name ?: title, { if (at == null) onClose() else up() }, scroll = false, part = here?.path to (list != null), bottom = { val d = at; if (folder && d != null) PillButton("Use this folder", main = true) { onPick(d) } }) {
         if (here == null) for (row in roots.chunked(2)) Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (s in row) StorageTile(s, Modifier.weight(1f)) { at = s.dir }
-        } else LazyColumn(Modifier.heightIn(min = 200.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        } else SheetList(Modifier.heightIn(min = 200.dp)) {
             item { Line("↑ Back") { up() } }
-            items(list, key = { it.path }) { f -> Line(f.name, icon = { FileIcon(f) }) { if (f.isDirectory) at = f else onPick(f) } }
+            items(list.orEmpty(), key = { it.path }) { f -> Line(f.name, icon = { FileIcon(f) }) { if (f.isDirectory) at = f else onPick(f) } }
         }
     }
 }

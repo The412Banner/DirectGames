@@ -4,7 +4,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -94,7 +93,7 @@ fun MatchChooser(start: GameEntry, onClose: () -> Unit, onChange: (GameEntry) ->
     Sheet("Game", { if (!busy) onClose() }, scroll = false) {
         if (busy) { Wait(); return@Sheet }
         if (problem) Note("No connection")
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SheetList {
             val l = list
             if (l == null) item { Wait() } else if (l.isFailure) item { Note("No connection") } else {
                 if (l.getOrThrow().isEmpty()) item { Note("Nothing found") }

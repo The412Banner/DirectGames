@@ -3,7 +3,6 @@ package com.directgames.ui
 import android.widget.Toast
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -111,7 +110,7 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
                     problem -> Text("No connection", Modifier.padding(12.dp), color = Color.White)
                     list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
                     list.isEmpty() -> Text("Nothing for this phone yet", Modifier.padding(12.dp), color = Color.White)
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    else -> SheetList {
                         items(list, key = { it.url }) { o -> Line(o.name, have.firstOrNull { it.name == o.name || t == PartType.WINE && Components.sameWine(it.name, o.name) }?.let { if (it.ours) "Built in" else "Added" }) { install(o.name) { Components.download(o) { progress = it } } } }
                     }
                 }
