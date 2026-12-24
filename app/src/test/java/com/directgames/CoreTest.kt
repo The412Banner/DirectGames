@@ -108,6 +108,13 @@ class CoreTest {
         assertFalse(File(game, "move.zip").exists())
     }
 
+    @Test fun `mod loaders beside a game are found`() {
+        val d = temp.newFolder("mods")
+        assertEquals(emptyList<String>(), Runner.besideGame(d)); assertEquals(emptyList<String>(), Runner.besideGame(null))
+        for (n in listOf("DINPUT8.dll", "Version.DLL", "d3d9.dll", "game.exe")) File(d, n).writeText("x")
+        assertEquals(listOf("version", "dinput8"), Runner.besideGame(d))
+    }
+
     @Test fun `DXVK is told what was chosen`() {
         val usual = DirectX.environment({ it.usual }, 1280 to 720, 1920 to 1080)
         assertEquals(mapOf("DXVK_ASYNC" to "1", "DXVK_GPLASYNCCACHE" to "1"), usual)
