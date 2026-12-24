@@ -26,7 +26,7 @@ fn client() -> reqwest::Result<Client> {
 fn libraries(rt: &tokio::runtime::Runtime, c: &Client) -> Result<(), String> {
     use api::gog::components::{Component, Platform, get_component};
     // A slow connection does not hold up a game that has them already.
-    let wait = Duration::from_secs(if paths::REDISTS_STORAGE.join("peer").is_dir() { 5 } else { 180 });
+    let wait = Duration::from_secs(if paths::REDISTS_STORAGE.join("peer").is_dir() { 5 } else { 60 });
     rt.block_on(async { tokio::time::timeout(wait, get_component(c, paths::REDISTS_STORAGE.clone(), Platform::Windows, Component::Peer)).await }).map_err(|_| "GOG does not answer".to_string())?.map_err(|e| e.to_string())
 }
 

@@ -157,7 +157,7 @@ class Runner private constructor(private val process: Process, private val env: 
             // The store of the game has its say as soon as the game's Windows is there.
             val store = ready?.invoke()
             // Without a connection or a sign-in the game starts all the same.
-            if (Galaxy.on(game) && program == null) runCatching { Galaxy.start(context, prefix) }.onFailure { android.util.Log.w("DirectGames", "gog", it) }
+            if (Galaxy.on(game) && program == null && com.directgames.stores.Launch.online(context)) runCatching { Galaxy.start(context, prefix) }.onFailure { android.util.Log.w("DirectGames", "gog", it) }
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
             val caches = caches(game).apply { mkdirs() }
