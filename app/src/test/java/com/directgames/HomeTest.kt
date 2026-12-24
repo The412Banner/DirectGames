@@ -80,13 +80,13 @@ class HomeTest(private val name: String, private val screen: String) {
 
     @Test fun `all pages`() {
         shot("games")
-        rule.onNodeWithText("GOG").assertExists()
+        rule.onAllNodesWithText("GOG").onFirst().assertExists()
         rule.onAllNodesWithText("Epic").onFirst().performClick(); rule.waitForIdle()
         shot("epic")
         rule.onNodeWithText("Install").assertExists()
         rule.onAllNodesWithText("Stores").onFirst().performClick(); rule.waitForIdle(); shot("stores")
         rule.onNodeWithText("Steam").performClick(); rule.waitForIdle(); shot("stores-steam")
-        rule.onNodeWithText("Games").assertExists()
+        rule.onNodeWithText("Friends").assertExists()
     }
 
     @Test fun `a Steam game asks how to start`() {

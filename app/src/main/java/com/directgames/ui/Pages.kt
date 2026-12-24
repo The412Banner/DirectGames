@@ -154,7 +154,7 @@ private fun PartPick(title: String, type: PartType, now: String?, set: (String?)
 
 /** The refresh rates of the display at its present size. */
 private fun rates(activity: MainActivity): List<Float> {
-    val d = activity.display ?: return listOf(60f)
+    val d = runCatching { activity.display }.getOrNull() ?: return listOf(60f)
     return d.supportedModes.filter { it.physicalWidth == d.mode.physicalWidth && it.physicalHeight == d.mode.physicalHeight }.map { it.refreshRate }
 }
 

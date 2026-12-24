@@ -52,13 +52,13 @@ fun Tags(game: GameEntry, modifier: Modifier = Modifier) {
     val card = remember(game.exe) { game.exe.startsWith("/storage/") && !game.exe.startsWith("/storage/emulated/") }
     if (game.origin == null && game.app == null && !card) return
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        @Composable fun tag(text: String, picture: Int?) = Row(Modifier.background(Color(0xD90B0F1A), RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        @Composable fun tag(text: String, picture: Int?) = Row(Modifier.background(Color(0xD90B0F1A), RoundedCornerShape(7.dp)).padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             if (picture != null) Image(painterResource(picture), null, Modifier.size(11.dp))
             Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
         }
         game.origin?.let { tag(it.store.tag, it.store.picture) }
         if (game.app != null) tag("ANDROID", null)
-        if (card) tag("SD", R.drawable.sdcard)
+        if (card) tag("SD", null)
     }
 }
 
@@ -80,7 +80,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
                 Image(painterResource(s.picture), null, Modifier.size(34.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    val line = when { account == null -> null; Shelf.reading[s] == true -> "Looking…"; Shelf.problems[s] != null -> Shelf.problems[s]; else -> "${Shelf.owned[s]?.size ?: 0} games" }
+                    val line = when { account == null -> null; Shelf.reading[s] == true -> "Looking…"; Shelf.problems[s] != null -> Shelf.problems[s]; else -> (Shelf.owned[s]?.size ?: 0).let { if (it == 1) "1 game" else "$it games" } }
                     if (line != null) Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (account == null) Text("Sign in", color = Cyan, fontWeight = FontWeight.SemiBold) else Text(account, Modifier.widthIn(max = 150.dp), color = Color(0xFF34D399), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
