@@ -4,6 +4,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 12:46 PM EST — GTA 4 freed of the Floxif virus on the Odin, user tests it now
+- User's order: back up, repair, see whether the game still works. 5 files repaired, backups + list in /storage/7B7F-E3AA/Virus-backup-20261224 (.vir), symsrv.dll(.000) and pagefile.pif removed. Other 41 files NOT repaired yet (list /root/scratch/virus/infected.txt, tool clean.py).
+- Run before: ARM Wine, 120 fps. Build cce274c0 (mod loaders beside a game) staged, not installed until the test is over.
+
 ## 2026-12-24 12:26 PM EST — x86-64 Wine runs inside the app (feat/stores eec11e3a, installed, not on main)
 - Installed 12:24 PM (sha fd9bec85, WipeCheck SAFE). Added 11.0-19.1-x86_64 through Settings > Components on the Odin (about 25 s with download), AIO D3D11 on it: 120 fps (display limit), HUD fine, closed by the user normally, logs name Box64 0.4.5 Extreme.
 - Found and fixed: the first start failed (ENXIO) because a socket of wineserver in the pattern was copied; an added x86-64 Wine no longer becomes the choice for all games. The general Wine on the Odin was set back to Recommended.
