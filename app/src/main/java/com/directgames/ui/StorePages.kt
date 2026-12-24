@@ -54,7 +54,7 @@ fun Tags(game: GameEntry, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         @Composable fun tag(text: String, picture: Int?) = Row(Modifier.background(Color(0xD90B0F1A), RoundedCornerShape(7.dp)).padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             if (picture != null) Image(painterResource(picture), null, Modifier.size(11.dp))
-            Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+            Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
         }
         game.origin?.let { tag(it.store.tag, it.store.picture) }
         if (game.app != null) tag("ANDROID", null)
@@ -376,13 +376,13 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
     fun on(name: String, usual: Boolean) = o.options[name]?.let { it == "on" } ?: usual
     fun flip(name: String, usual: Boolean) = set(o.options + (name to if (on(name, usual)) "off" else "on"))
     var steam by remember { mutableStateOf<SteamPlace?>(null) }
-    steam?.let { p -> Sheet(game.name, { steam = null }) { LaunchedEffect(p.at) { if (p.at.isEmpty()) steam = null }; SteamLines(o.app, p) } }
+    steam?.let { p -> Sheet(game.name, { steam = null }) { SteamLines(o.app, p) } }
     when (o.store) {
         StoreId.STEAM -> {
             Pick("Start with", listOf(Option("Ask", ""), Option("SteamLite", "lite"), Option("Goldberg", "goldberg"), Option("Game .exe", "exe")), o.options["start"] ?: "") { set(o.options + ("start" to it)) }
             Pick("Goldberg", listOf(Option("Regular", "regular"), Option("Experimental", "experimental"), Option("ColdClient", "coldclient")), o.options["goldberg"] ?: "regular") { set(o.options + ("goldberg" to it)) }
-            Line("Achievements") { steam = SteamPlace().apply { at = "achievements" } }
-            Line("Guides") { steam = SteamPlace().apply { at = "guides" } }
+            Line("Achievements") { steam = SteamPlace("achievements") }
+            Line("Guides") { steam = SteamPlace("guides") }
         }
         StoreId.EPIC -> {
             Line("Epic sign-in (EOS)", onOff(on("eos", true))) { flip("eos", true) }

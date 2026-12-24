@@ -33,9 +33,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** A page of lines. [top] stays where it is, only the lines move; always whole ones, as in the menus. */
 @Composable
-internal fun Page(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    CompositionLocalProvider(LocalPicks provides remember { Picks() }) { Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) }
+internal fun Page(key: Any? = null, focus: FocusRequester? = null, top: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val place = remember(key) { ListPlace() }
+    CompositionLocalProvider(LocalPicks provides remember(key) { Picks() }) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(4.dp))
+            top?.invoke()
+            Lines(place, Modifier.weight(1f).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).focusGroup(), content)
+        }
+    }
 }
 
 @Composable
@@ -172,9 +180,8 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
     val first = remember { FocusRequester() }
     FocusFirst(first, tab)
-    Page {
-        TabRow(names, tab, keys = 2) { tab = it }
-        Column(Modifier.focusRequester(first).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Page(tab, first, { TabRow(names, tab, keys = 2) { tab = it } }) {
+        run {
             version.let {
                 when (tab) {
                     0 -> {
@@ -385,9 +392,8 @@ fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { if (kinds.isNotEmpty()) tab = Math.floorMod(tab + turn - seen, kinds.size); seen = turn } }
     val kind = kinds.getOrNull(tab.coerceIn(0, maxOf(0, kinds.size - 1)))
-    Page {
+    Page(kind, top = if (games.isEmpty()) null else ({ TabRow(kinds.map { it?.short ?: "Added" }, kinds.indexOf(kind), keys = 2) { tab = it } })) {
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
-        else TabRow(kinds.map { it?.short ?: "Added" }, kinds.indexOf(kind), keys = 2) { tab = it }
         version.let { for (g in games.filter { it.origin?.store == kind }) Line(g.name, CloudSaves.state(g)?.takeIf { CloudSaves.on(g) }?.let(::cloud) ?: Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None", icon = g.origin?.let { o -> { Drawn(o.store.picture, 22) } }) { files { open = g } } }
     }
     open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }

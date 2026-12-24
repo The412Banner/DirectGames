@@ -72,7 +72,7 @@ private fun Waiting(list: JSONArray?, wrong: String?, none: String): Boolean {
 private fun JSONObject.text(k: String) = if (isNull(k)) "" else optString(k)
 
 /** Where one is on the Steam page: "" is its beginning. */
-class SteamPlace { var at by mutableStateOf(""); var name by mutableStateOf("") }
+class SteamPlace(/** Where it begins; there is no way back from there. */ val root: String = "") { var at by mutableStateOf(root); var name by mutableStateOf("") }
 
 /** Steam beside a game: friends and chat, achievements, guides. The same lines in the game's menu and in the app. */
 @Composable
@@ -84,7 +84,7 @@ fun SteamLines(app: String?, place: SteamPlace) {
         Engine.listeners += l
         onDispose { Engine.listeners -= l }
     }
-    if (at.isNotEmpty()) Line("‹  " + when { at.startsWith("chat") -> place.name; at == "achievements" -> "Achievements"; at == "guides" -> "Guides"; else -> "Friends" }) { place.at = if (at.startsWith("chat")) "friends" else "" }
+    if (at != place.root) Line("‹  " + when { at.startsWith("chat") -> place.name; at == "achievements" -> "Achievements"; at == "guides" -> "Guides"; else -> "Friends" }) { place.at = if (at.startsWith("chat")) "friends" else "" }
     when {
         at == "" -> {
             Line("Friends") { place.at = "friends" }
@@ -101,8 +101,8 @@ fun SteamLines(app: String?, place: SteamPlace) {
 /** The friends on their own, outside a game. */
 @Composable
 fun FriendsSheet(onClose: () -> Unit) {
-    val place = remember { SteamPlace().apply { at = "friends" } }
-    Sheet("Steam", onClose) { LaunchedEffect(place.at) { if (place.at.isEmpty()) onClose() }; SteamLines(null, place) }
+    val place = remember { SteamPlace("friends") }
+    Sheet("Steam friends", onClose) { SteamLines(null, place) }
 }
 
 @Composable
@@ -110,7 +110,6 @@ private fun Friends(news: Int, onOpen: (String, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var online by remember { mutableStateOf(Settings.steamOnline) }
     Line("Show me online", onOff(online)) { online = !online; Settings.steamOnline = online; scope.launch(Dispatchers.IO) { runCatching { steam("social", JSONObject().put("on", online)) } } }
-    if (!online) return
     val (list, wrong) = answer("friends", JSONObject(), news)
     if (!Waiting(list, wrong, "No friends yet")) return
     for (f in list.objects().take(150)) Entry(f.text("avatar"), f.text("name"), when (f.text("state")) { "game" -> f.text("game").ifEmpty { "In a game" }; "online" -> "Online"; "away" -> "Away"; else -> "Offline" },

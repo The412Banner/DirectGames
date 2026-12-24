@@ -42,6 +42,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -65,8 +67,25 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
         primary = Cyan, onPrimary = Color(0xFF00252C), secondary = Indigo, onSecondary = Color.White, background = Night, onBackground = Color.White,
         surface = Color(0xFF131A2A), onSurface = Color.White, onSurfaceVariant = Color(0xFFB6C2D9), outline = Color(0x40FFFFFF), error = Color(0xFFFF8A8A),
     ),
-    content = content,
-)
+) { SameSize(content) }
+
+/** Points to an inch of real screen, and the size of letters against Android's usual one, for everybody. */
+private const val POINTS = 162f
+private const val LETTERS = 0.86f
+
+/**
+ * Everything is equally large on every screen, whatever sizes are chosen in Android's settings: it
+ * goes by the screen's real size, kept within what fits a small phone and a television.
+ */
+@Composable
+fun SameSize(content: @Composable () -> Unit) {
+    val m = LocalContext.current.resources.displayMetrics
+    LocalConfiguration.current
+    val short = minOf(m.widthPixels, m.heightPixels).toFloat()
+    val inch = minOf(m.xdpi, m.ydpi).takeIf { it in 90f..900f } ?: m.densityDpi.toFloat()
+    val points = (short / inch * POINTS).coerceIn(430f, 560f)
+    CompositionLocalProvider(LocalDensity provides remember(short, points) { Density(short / points, LETTERS) }, content = content)
+}
 
 /** True unless Android's animations are switched off. */
 @Composable
@@ -230,7 +249,7 @@ fun shoulder(e: KeyEvent): Int = when (e.key) {
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
 fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { SameSize {
         val start = remember { FocusRequester() }
         val picks = remember(tab) { Picks() }
         val place = remember(tab, title) { ListPlace() }
@@ -259,5 +278,5 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }
         }
-    }
+    } }
 }
