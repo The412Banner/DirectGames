@@ -1,5 +1,13 @@
 # Progress log
 
+## 2026-12-23 8:38 PM EST — v0.8.1 (f645c999, building): drop-down lists
+- Owner after v0.8.0: choices should drop down instead of stepping through; a list shows three and a half rows, the half one being the hint that more follows; menus stay uncrowded; the in-game menu opens where it was closed; Lossless.dll belongs to LSFG only.
+- MISTAKE in v0.8.0: frame generation stepped Off -> LSFG -> WFG and LSFG asked for its file first, so WFG could not be chosen without a Lossless.dll.
+- `ui/Picks.kt`: `Pick` (one choice, closes), `PickSome` (several, stays open), `Fold` (seldom used lines). One list open at a time, B closes the list first, lists rest on whole rows. Used in the in-game menu, a game's options and the settings.
+- In-game tabs: Game, Frames, Picture, HUD, Controls. Tab, line and scroll position are kept.
+- While Lossless.dll is taken in (about 10 s) its line says so.
+- The phone drops the app's log messages, so the engine writes into the game's log now, every ten seconds with how many refreshes each picture stood.
+
 ## 2026-12-23 8:11 PM EST — v0.8.0 (74cfbe79, run 51480736872 green, sha 75f67380, INSTALLED 8:22 PM EST): upscaling, screen effects, LSFG and WFG
 - Owner's order: screen effects, upscaling, LSFG (asks for Lossless.dll until there is a Steam store) and WFG; then: use Turnip for it as Bannerlator can, match the refresh rate, offer only frame limits that fit the display, suggest a step.
 - `native/dgscreen/src/post.rs`: one more thread with its own Vulkan device in the app. It reads the game's buffers without a copy into the processor, makes pictures in between, enlarges, adds effects, and gives finished buffers with their time to the display. With everything off it does not exist and frames go out untouched as before.
