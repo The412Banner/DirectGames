@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-23 11:32 PM EST - user feedback build (feat/stores b420ab8a, run 51508777590)
+## 2026-12-23 11:25 PM EST - user feedback build (feat/stores b420ab8a, run 51508777590)
 - User tested while I did: likes it; asked for Orientation (in, Settings > Screen), layouts import/builder (in: Winlator .icp/.icpx, 71 shared ones all read, own editor in game and in Options, share as .icp), closing texts (Closing the game / Syncing saves with Steam / Backing up saves), Saves page tabs (Added + each store).
 - Device-proven tonight with the real Steam account: library 130, installs to SD (90 MB/s), SteamLite (17 s to the game, 120 fps, clean end), Goldberg (and the game's own DLL back afterwards), guides in the game, keyboard and mouse mode.
 - Fixed from tests: achievements list while SteamLite runs; Windows gets the phone's language (LC_ALL).
