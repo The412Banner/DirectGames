@@ -1,5 +1,8 @@
 # Progress log
 
+## 2026-12-23 8:43 PM EST — v0.8.2 (9f9c803e, run 51484333786 green, WipeCheck SAFE, sha e7c53817): waits until the owner closes the game
+- Evenness measured in the owner's DiRT run on v0.8.1 (WFG ×2, 60 -> 120): in steady driving all of about 1200 pictures in ten seconds stood for exactly one refresh (1203/1203, 1204/1204), none late. The display really runs at 120.4 Hz and the limiter follows it (16.61 ms). WFG costs 1.4-2.8 ms of graphics time per game frame.
+
 ## 2026-12-23 8:38 PM EST — v0.8.1 (f645c999, INSTALLED 8:38 PM EST): drop-down lists
 - v0.8.0 PROVEN ON SCREEN by the owner's video (DiRT Showdown, 8:24-8:27 PM): without frame generation 127 FPS at 99 % graphics load; LSFG 30 ×4 = 120 at 48 %, LSFG 60 ×2 = 120 at 81-89 %, WFG ×2 = 119-120; Lossless.dll import, limits and refresh rate work, no errors seen. He says it seemed to work well.
 - Seen in the video: the suggestion took a game held at 30 for one that can do no more and offered 30 ×4. v0.8.2 remembers what the game did without the limit.
