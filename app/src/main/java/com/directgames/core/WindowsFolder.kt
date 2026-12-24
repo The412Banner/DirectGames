@@ -179,7 +179,7 @@ object WindowsFolder {
     private fun dropPatterns() {
         val used = Components.list(PartType.WINE).map { it.dir.name } +
             Paths.games.listFiles().orEmpty().mapNotNull { g -> File(g, "wine.txt").takeIf { it.isFile }?.useLines { it.firstOrNull() } }
-        for (p in Paths.template.listFiles().orEmpty() + Paths.shared.listFiles().orEmpty()) if (p.isDirectory && p.name !in used) Wipe.folder(p)
+        for (p in listOf(Paths.template, Paths.shared).flatMap { it.listFiles().orEmpty().asList() }) if (p.isDirectory && p.name !in used) Wipe.folder(p)
     }
 
     /** The Windows form of an Android path. */
