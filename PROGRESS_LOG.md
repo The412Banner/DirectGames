@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 1:02 PM EST — Visual C++ with MFC, controls for each game (feat/stores 1996ca0a, installed)
+- User: Horizon Zero Dawn says "The game needs mfc140.dll"; "why didn't it happen automatically", "isn't there a win component for this", "why no controller tab for games settings".
+- Windows components: Visual C++ 2012, 2013, 2015-2022 = MFC only (Wine has the rest), taken out of Microsoft's own installers (core/Cabinet.kt), downloaded when a game's files ask for it. Proven on the real installers here, not in the app. MFC 2010 is packed another way (LZX) and left out.
+- Options > Controls: all of the app's Controls for one game (core/Handling.kt); what equals the app is not kept. The in-game menu's Controls now change that game only.
+- Installed 12:59 PM (sha 626800f6, WipeCheck SAFE). CI 51638972451: see next entry if it failed.
+
 ## 2026-12-24 12:50 PM EST — Floxif virus gone from the Odin; build cce274c0 installed
 - By the user's order the other 41 files repaired too (same tool, all accepted by their checks or without one), backups beside the others. Carriers removed from DirectGames (Streets of Rage Remake), Bannerlator (xuser-1), the SD card's root and Download. Rescan: 0 infected of 1,035 Windows files on SD + internal storage and 5,266 in both apps. The five 3D tests are byte-identical to the release.
 - Installed 12:46 PM: cce274c0 (sha 920757f6, CI 51635613881 green): version/winmm/dinput(8)/dsound/xinput1_3/msacm32/dbghelp/winhttp beside a game are used without a switch. Not seen with a real mod loader yet.
