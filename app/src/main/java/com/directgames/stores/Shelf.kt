@@ -38,6 +38,8 @@ object Shelf {
     @Synchronized fun open() {
         if (opened) return
         for (s in stores) {
+            // For tests: a sign-in put here from outside (which only the owner's root can do) is sealed and removed.
+            File(Paths.files, "stores/${s.id.name.lowercase()}.bring").takeIf { it.isFile }?.let { f -> runCatching { Vault(s.id.name.lowercase()).write(JSONObject(f.readText())) }; f.delete() }
             // Without a kept sign-in the engine need not even be loaded.
             if (!File(Paths.files, "stores/${s.id.name.lowercase()}.vault").isFile) continue
             s.account?.let { accounts[s.id] = it }
