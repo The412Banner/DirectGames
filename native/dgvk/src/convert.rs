@@ -213,7 +213,7 @@ mod tests {
         };
         let pool = d.create_command_pool(&vk::CommandPoolCreateInfo::default(), None).unwrap();
         // An odd size, two layers, lines longer than the picture, and data that begins somewhere.
-        let (w, h, line, start) = (70u32, 37u32, 96u32, 48usize);
+        let (w, h, line, start) = if std::env::var_os("DG_LARGE").is_some() { (2048, 2048, 2048, 0) } else { (70u32, 37u32, 96u32, 48usize) };
         for f in [F::BC1_RGB_UNORM_BLOCK, F::BC1_RGBA_UNORM_BLOCK, F::BC2_UNORM_BLOCK, F::BC3_UNORM_BLOCK, F::BC4_UNORM_BLOCK, F::BC4_SNORM_BLOCK, F::BC5_UNORM_BLOCK, F::BC5_SNORM_BLOCK, F::BC6H_UFLOAT_BLOCK, F::BC7_UNORM_BLOCK] {
             let size = crate::textures::plain(f).unwrap().1;
             let (row, rows) = (line as usize / 4 * size, h.div_ceil(4) as usize);
@@ -265,8 +265,10 @@ mod tests {
             d.end_command_buffer(c).unwrap();
             // Written after the game has told what to copy, as DirectX 12 allows.
             std::ptr::copy_nonoverlapping(data.as_ptr(), at.add(start), data.len());
+            let began = std::time::Instant::now();
             d.queue_submit(q, &[vk::SubmitInfo::default().command_buffers(&[c])], vk::Fence::null()).unwrap();
             d.device_wait_idle().unwrap();
+            let took = began.elapsed().as_secs_f32() * 1000.0;
             let got = std::slice::from_raw_parts(seen as *const [f32; 4], (w * h * 2) as usize);
             let mut error = 0.0f64;
             // Light has no upper end: twice as bright counts the same everywhere.
@@ -277,7 +279,7 @@ mod tests {
                 for (a, b) in got[l * (w * h) as usize..].iter().zip(&want) { for k in 0..b.len() { let e = if light { (1.0 + a[k].abs()).log2() / 16.0 - (1.0 + b[k].abs()).log2() / 16.0 } else { a[k] - b[k] }; error += (e * e) as f64; most = most.max(e.abs()); } }
             }
             let db = -10.0 * (error / (w * h * 2 * 4) as f64).max(1e-12).log10();
-            println!("{f:?}: {db:.1} dB, at most {most:.3} away");
+            println!("{f:?}: {db:.1} dB, at most {most:.3} away, {took:.1} ms");
             assert!(db > 30.0, "{f:?}");
         }
         d.destroy_device(None);
