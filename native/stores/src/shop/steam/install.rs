@@ -11,7 +11,6 @@ use super::session::Session;
 use super::stats;
 use crate::cdn_client::{hex_encode, CdnClient};
 use crate::content_manifest::{ContentManifest, FileMapping};
-use crate::depot_downloader as engine;
 use crate::depot_writer::{self, DepotWriteOptions, DEPOT_FILE_FLAG_DIRECTORY};
 use crate::emsg::EMsg;
 use crate::pb::ccontentserverdirectory as cdn;
@@ -324,7 +323,7 @@ fn files(s: &Session, d: &Depot, servers: &mut Servers, task: &dyn Task) -> Resu
     if servers.is_empty() {
         let cell_id = s.kept("cell").as_u64().unwrap_or(0) as u32;
         let a = s.service("ContentServerDirectory.GetServersForSteamPipe#1", cdn::CContentServerDirectoryGetServersForSteamPipeRequest { cell_id, ..Default::default() }.serialize())?;
-        *servers = engine::filter_usable_cdn_servers(cdn::CContentServerDirectoryGetServersForSteamPipeResponse::deserialize(&a).map(|a| a.servers).unwrap_or_default());
+        *servers = cdn::CContentServerDirectoryGetServersForSteamPipeResponse::deserialize(&a).map(|a| a.servers).unwrap_or_default().into_iter().filter(|x| !x.steam_china_only && !x.host.is_empty()).collect();
         if servers.is_empty() { return Err(Bad::Again(says("Steam names no servers to load from"))); }
     }
     let a = s.ask(EMsg::CLIENT_GET_DEPOT_DECRYPTION_KEY, 0, keys::CMsgClientGetDepotDecryptionKey { depot_id: d.id, app_id: d.app }.serialize())?;
@@ -334,10 +333,16 @@ fn files(s: &Session, d: &Depot, servers: &mut Servers, task: &dyn Task) -> Resu
     let (r, a) = s.service_said("ContentServerDirectory.GetManifestRequestCode#1", true, ask.serialize())?;
     if r != 1 { return Ok(None); }
     let code = cdn::CContentServerDirectoryGetManifestRequestCodeResponse::deserialize(&a).map_or(0, |a| a.manifest_request_code);
-    let raw = engine::fetch_manifest_with_retry(&CdnClient::new(""), servers, d.id, d.manifest, code, "", CdnClient::default_timeout());
-    task.check()?;
-    if !raw.ok() { return Err(Bad::Again(says("Steam's servers do not give the list of files"))); }
-    let mut m = ContentManifest::parse(&raw.raw_manifest).ok_or_else(|| Bad::Say(says("Steam gave a list of files we do not understand")))?;
+    let web = CdnClient::new("");
+    let mut raw = vec![];
+    for go in 0..5 {
+        task.check()?;
+        if go > 0 { std::thread::sleep(Duration::from_millis(300 << (go - 1))); }
+        raw = web.fetch_manifest(&servers[go % servers.len()], d.id, d.manifest, code, "", CdnClient::default_timeout()).raw_manifest;
+        if !raw.is_empty() { break; }
+    }
+    if raw.is_empty() { return Err(Bad::Again(says("Steam's servers do not give the list of files"))); }
+    let mut m = ContentManifest::parse(&raw).ok_or_else(|| Bad::Say(says("Steam gave a list of files we do not understand")))?;
     if !m.decrypt_filenames(&key) { return Err(Bad::Say(says("Steam gave a list of files we do not understand"))); }
     m.metadata.depot_id = d.id;
     Ok(Some((m, key)))
