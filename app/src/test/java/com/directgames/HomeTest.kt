@@ -56,7 +56,10 @@ class HomeTest(private val name: String, private val screen: String) {
             GameEntry("g2", "Streets of Rage Remake", "/storage/emulated/0/sorr/SorR.exe", lastPlayed = 2, artDate = Long.MAX_VALUE), GameEntry("a1", "Some Android game", "", app = "x.y", lastPlayed = 1, artDate = Long.MAX_VALUE))
         for (g in here) Library.put(g)
         art(here[0].cover, 200, 300, 0xFFB91C1C.toInt(), 0xFFF59E0B.toInt()); art(here[1].cover, 200, 300, 0xFF1D4ED8.toInt(), 0xFF22D3EE.toInt())
-        fun own(s: StoreId, vararg t: String) { Shelf.accounts[s] = "player"; Shelf.owned[s] = t.mapIndexed { i, n -> Owned(s, JSONObject().put("app", "$i").put("title", n)) } }
+        fun own(s: StoreId, vararg t: String) {
+            // Read a moment ago, so that nobody is asked.
+            File(Paths.files, "stores/${s.name.lowercase()}-games.json").apply { parentFile!!.mkdirs(); writeText("[]") }
+            Shelf.accounts[s] = "player"; Shelf.owned[s] = t.mapIndexed { i, n -> Owned(s, JSONObject().put("app", "$i").put("title", n)) } }
         own(StoreId.STEAM, "Half-Life", "Portal 2", "Brawlhalla"); own(StoreId.EPIC, "Alan Wake"); own(StoreId.GOG, "Citadel", "ELDERBORN"); own(StoreId.XBOX, "Balatro")
         for (l in Shelf.owned.values) for ((i, o) in l.withIndex()) art(Shelf.entry(o).cover, 200, 300, 0xFF4C1D95.toInt() + i * 0x2000, 0xFF111827.toInt())
         Downloads.items.clear()
