@@ -2,6 +2,12 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-23 10:39 PM EST - all five stores in one engine (feat/stores, builds running, nothing tried with an account)
+- Merged: Steam, Epic, GOG, Amazon, Xbox (each in Rust, tested against made-up servers; 86 tests). SteamLite/Goldberg/plain start in `steam_start.rs`, packages on demand in `parts.rs`.
+- App: one library with filters, store signs, SD sign, install, one download list, sign-in inside the app (Steam code/password, Microsoft's pages in our panel), Steam start question, cloud saves around a game, Steam tab (friends, chat, achievements, guides), achievement notes, keyboard and mouse mode, pointer rests, Lossless.dll from Steam, uninstall.
+- Xbox package (12.6 MB) goes into the APK for now (assets/parts): publishing it needs the user's word.
+- Open: device test, SteamLite without Bannerlator, sign-in question to the user, own signing key last.
+
 ## 2026-12-23 9:46 PM EST — v0.0.3 (4f7e8143, run 51493895326 green, sha 5b7faca7, INSTALLED): the desktop as in Bannerlator, touchpad gestures
 - Owner on 0.0.2: no wallpaper, not his file manager, Start menu without icons, nothing can be dragged.
 - `core/WindowsDesktop.kt`: our fresh registry never says what an .exe is, so Wine found no icons; now it does. Bannerlator's dark colours; a picture in its two blues makes this Wine draw its Windows 10 wallpaper; `wfm.exe` with libcdio; Start menu and icons, the game's own among them. Set up once, the user's changes stay.

@@ -23,14 +23,14 @@ fn get_from(lists: &str, name: &str, title: &str, parts: &Path, task: &dyn Task)
     let mark = parts.join(format!("{name}.json"));
     let have: Value = fs::read(&mark).ok().filter(|_| dir.is_dir()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     if have["looked"].as_u64().is_some_and(|t| now().saturating_sub(t) < DAY) { return Ok(dir); }
-    match load(lists, name, title, parts, &dir, &have, task) {
+    match load(lists, name, title, &dir, &have, task) {
         Ok(sum) => { fs::write(&mark, json!({ "sum": sum, "looked": now() }).to_string())?; Ok(dir) }
         Err(_) if have.is_object() && task.check().is_ok() => Ok(dir),
         Err(e) => Err(e),
     }
 }
 
-fn load(lists: &str, name: &str, title: &str, parts: &Path, dir: &Path, have: &Value, task: &dyn Task) -> Res<String> {
+fn load(lists: &str, name: &str, title: &str, dir: &Path, have: &Value, task: &dyn Task) -> Res<String> {
     let list = http::json(http::client().get(format!("{lists}{name}.json")).timeout(Duration::from_secs(if have.is_null() { 30 } else { 5 })))?;
     let sum = list["file_checksum"].as_str().unwrap_or_default().to_lowercase();
     if sum.len() != 32 { return Err(says(format!("{title} cannot be loaded right now"))); }
