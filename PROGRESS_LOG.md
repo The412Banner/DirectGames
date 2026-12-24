@@ -4,6 +4,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 1:55 PM EST — Merged to main
+- User: "yes" to putting today's work on main. Tested build 88429b50 (CI 51645433630 green; GTA IV, Horizon Zero Dawn, Titanfall 2, The Crew 2 started in it or the builds just before). Backup: refs/backup/20261224/main-before-translators. No release.
+- Open: a real game on x86-64 Wine, controller and saves there; cnc-ddraw and dd7to9; GPU % on a phone that hides it (tester); GTA V's label; real mod loader; removing a store game on the device; the virus backups on the SD card (delete = user's word); AIO's title bar (own repo, waits for the user).
+
 ## 2026-12-24 1:42 PM EST — The Crew 2: D3DGear off (feat/stores)
 - User: The Crew 2 starts and closes, twice. Log: D3DGear64.dll loads, one frame, end by itself = the crash known from Bannerlator (12-08). Its library is switched off for TheCrew2.exe / TheCrew2_BE.exe only, as the user wanted it there.
 - Installed 1:41 PM (0d1435b9). USER-PROVEN 1:52 PM: The Crew 2 runs (screenshot, Ubisoft logo over the ocean, 30 fps).
