@@ -336,3 +336,28 @@ fn places_dates_and_languages() {
     for (wish, got) in [("pt-PT", "pt-BR"), ("zh-TW", "zh-Hant"), ("zh-CN", "zh-Hant"), ("sv-SE", "en-US"), ("", "en-US")] { assert_eq!(choose(&all, wish), got, "{wish}"); }
     assert_eq!((language("Neutral"), language("de"), language("German"), language("xx-YY")), ("", "de-DE", "de-DE", "xx-YY"));
 }
+
+/// What anybody may read at the real GOG: lists of builds and files, and DOSBox out of the open
+/// store. `cargo test --lib live_gog -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn live_gog() {
+    let g = Gog::new(Arc::new(Safe::default()));
+    let t = Quiet::default();
+    for (app, language) in [("1207658924", "de"), ("1207664643", "pt-PT"), ("1", "fr-FR"), ("1207658691", "en-US")] {
+        let b = g.build(app).unwrap();
+        let l = choose(&b.languages(), language);
+        let needs = g.needs(&b).unwrap();
+        let (files, folders) = g.files(&b, &[b.product.clone()], &l, &needs, &t).unwrap();
+        let sum: u64 = files.iter().filter(|f| !f.product.is_empty()).map(|f| f.plan.total_size).sum();
+        println!("{app}: {} old {:?}, {l} of {}, {} files, {} folders, {sum} bytes, said {:?}, needs {:?}, setup {:?}, saves {:?}", b.id, b.old, b.languages().len(), files.len(), folders.len(), b.size(&b.product, &l), needs.iter().map(|n| (&n.id, n.installer)).collect::<Vec<_>>(), b.setup,
+            b.client.is_some().then(|| g.places(&Start { app: app.into(), folder: "/g".into(), prefix: "/p".into(), ..Default::default() }).unwrap()));
+    }
+    println!("{:?}", g.pictures("1207658924").map(|p| (p.cover.clone(), p.steam)));
+    let b = Build { needs: vec!["DOSBox074_2".into()], ..Default::default() };
+    let d = folder("gog-live");
+    let (files, _) = g.files(&b, &[], "en-US", &g.needs(&b).unwrap(), &t).unwrap();
+    let all: Vec<&File> = files.iter().filter(|f| f.plan.total_size > 0).collect();
+    g.load(&b, &d, &all, 0, &Pace::new(&t, 8_810_948)).unwrap();
+    assert!(d.join("DOSBOX/DOSBox.exe").is_file());
+}
