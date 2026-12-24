@@ -1,5 +1,8 @@
 # Progress log
 
+## 2026-12-23 7:40 PM EST — v0.7.7 (5fb4cdc5): OpenGL's graph small, in the top left corner
+- Owner: it was far too big. Now 96x50 points of the game's own picture instead of 251x100 at double size; a graph this small shows only its highest and lowest number (patch in Mesa, the numbers lay on top of each other). Looked at in Balatro without a display. The HUD starts in the same corner and lies over it when it is there.
+
 ## 2026-12-23 7:34 PM EST — v0.7.6 (049b79e0, INSTALLED 7:36 PM EST): the in-game menu keeps its selection
 - Owner confirms on screen (v0.7.5): Balatro with its controller and right name, the menu with tabs, vsync off (about 570-600 FPS at the title), OpenGL's graph.
 - Bug he found: after a screenshot, or after changing Touch in Controls, nothing was selected and the controller could not get back in. Two causes: the lines were made anew after each change (also on the app's Settings and Components pages), and Android gave the buttons to the game's view behind the menu.
