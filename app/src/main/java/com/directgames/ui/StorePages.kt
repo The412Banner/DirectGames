@@ -169,7 +169,7 @@ private fun XboxSignIn(onClose: () -> Unit, onDone: () -> Unit) {
     }
     LaunchedEffect(again) {
         problem = null; page = null
-        val r = withContext(Dispatchers.IO) { runCatching { Engine.bring("xbox-1.tar.zst"); Shelf.store(StoreId.XBOX).ask("sign_in", JSONObject(), "xbox-sign-in") } }
+        val r = withContext(Dispatchers.IO) { runCatching { Shelf.store(StoreId.XBOX).ask("sign_in", JSONObject(), "xbox-sign-in") } }
         r.onSuccess { onDone() }.onFailure { if (it !is Stopped) problem = it.message }
     }
     Sheet("Xbox", onClose, scroll = false, bottom = if (problem != null) ({ PillButton("Again", main = true) { again++ } }) else null) {

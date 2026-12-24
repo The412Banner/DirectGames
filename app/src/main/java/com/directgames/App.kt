@@ -7,6 +7,5 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Paths.init(this)
-        com.directgames.stores.Engine.app = this
     }
 }

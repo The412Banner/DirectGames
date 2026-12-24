@@ -42,16 +42,6 @@ object Engine {
     fun call(store: String, what: String, args: String, job: String): String? { ready; return ask(store, what, args, job) }
     /** [text] as a QR code: rows of 0 and 1. */
     fun code(text: String): String { ready; return qr(text) }
-    /** Takes a part that came with the app to where the engine looks for it. */
-    fun bring(name: String) {
-        val to = File(Paths.files, "stores/parts/$name")
-        if (File(to.path.removeSuffix(".tar.zst")).isDirectory || to.isFile) return
-        val from = runCatching { app.assets.open("parts/$name") }.getOrNull() ?: return
-        to.parentFile!!.mkdirs()
-        from.use { i -> to.outputStream().use { i.copyTo(it) } }
-    }
-    lateinit var app: android.content.Context
-
     fun halt(job: String) { ready; stop(job) }
     fun watch(job: String, w: Watcher?) { if (w == null) jobs.remove(job) else jobs[job] = w }
 }
