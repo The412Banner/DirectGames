@@ -29,6 +29,8 @@ pub struct ChunkInfo {
     pub window_size: i32,
     /// Compressed (wire) size. Signed like the Java `long`; JSON manifests may yield anything.
     pub file_size: i64,
+    /// Feature level 22+ (ChunksV5): part of the path; all zero = "plain".
+    pub secret: [u32; 4],
 }
 
 impl ChunkInfo {
@@ -37,8 +39,15 @@ impl ChunkInfo {
         guid_to_string(&self.guid)
     }
 
-    /// `ChunkInfo.getPath`: `"<chunkDir>/<%02d groupNum>/<%016X hash>_<GUID>.chunk"`.
+    /// `ChunkInfo.getPath`: `"<chunkDir>/<%02d groupNum>/<%016X hash>_<GUID>.chunk"`; ChunksV5 has
+    /// `"<secret | plain>/<%02d>/<hash>_<guid>.chunk"`, each in URL-safe base64 of its bytes.
     pub fn path(&self, chunk_dir: &str) -> String {
+        if chunk_dir == "ChunksV5" {
+            let b64 = |b: &[u8]| crate::base64::encode(b).replace('+', "-").replace('/', "_").replace('=', "");
+            let ints = |g: &[u32; 4]| b64(&g.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>());
+            let secret = if self.secret == [0; 4] { "plain".to_string() } else { ints(&self.secret) };
+            return format!("{chunk_dir}/{secret}/{:02}/{}_{}.chunk", self.group_num, b64(&self.hash.to_le_bytes()), ints(&self.guid));
+        }
         format!(
             "{}/{:02}/{:016X}_{}.chunk",
             chunk_dir,
@@ -105,6 +114,13 @@ impl FileInfo {
 /// the Java side still owns).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
+    pub app: String,
+    pub version: String,
+    /// The program the Epic launcher starts, and what it hands to it.
+    pub launch_exe: String,
+    pub launch_command: String,
+    /// The file names are missing: they lie in a block we have no key for.
+    pub encrypted: bool,
     pub chunk_dir: String,
     pub unique_chunks: Vec<ChunkInfo>,
     pub files: Vec<FileInfo>,
@@ -128,7 +144,9 @@ pub fn guid_to_string(guid: &[u32; 4]) -> String {
 
 /// `chunkDir` from the binary header version (`parseManifest`).
 pub fn chunk_dir_for_binary_version(version: i32) -> &'static str {
-    if version >= 15 {
+    if version >= 22 {
+        "ChunksV5"
+    } else if version >= 15 {
         "ChunksV4"
     } else if version >= 6 {
         "ChunksV3"
@@ -327,7 +345,6 @@ fn parse_binary_after_magic(cur: &mut Cursor<'_>) -> Result<Manifest, String> {
     cur.skip(20)?; // SHA-1 of the body, not checked by the Java parser
     let stored_as = cur.u8()?;
     let version = cur.i32()?;
-    let chunk_dir = chunk_dir_for_binary_version(version);
 
     cur.set_position(header_size as i64)?;
     let body_slice = cur.remaining();
@@ -357,10 +374,23 @@ fn parse_binary_after_magic(cur: &mut Cursor<'_>) -> Result<Manifest, String> {
 
     let mut b = Cursor::new(body);
 
-    // ManifestMeta: skipped by its declared size (the size field counts itself).
+    // ManifestMeta (the size field counts itself). Its strings are read as far as they can be; the
+    // chunks' folder follows its feature level, the header's version is only the second choice.
     let meta_size = b.i32()?;
-    let meta_end = b.position() as i64 - 4 + meta_size as i64;
-    b.set_position(meta_end)?;
+    let meta_start = b.position();
+    b.skip(meta_size as i64 - 4)?;
+    let mut meta = Cursor::new(&body[meta_start..b.position().max(meta_start)]);
+    let mut words: [String; 4] = Default::default();
+    let mut level = 0;
+    let _ = (|| -> Result<(), String> {
+        meta.u8()?;
+        level = meta.i32()?;
+        meta.skip(5)?;
+        for w in words.iter_mut() { *w = meta.fstring()?; }
+        Ok(())
+    })();
+    let level = if level > 0 { level } else { version };
+    let chunk_dir = chunk_dir_for_binary_version(level);
 
     // ChunkDataList
     let cdl_start = b.position();
@@ -379,6 +409,7 @@ fn parse_binary_after_magic(cur: &mut Cursor<'_>) -> Result<Manifest, String> {
             group_num: 0,
             window_size: 0,
             file_size: 0,
+            secret: [0; 4],
         })
         .collect();
     for c in chunks.iter_mut() {
@@ -398,6 +429,11 @@ fn parse_binary_after_magic(cur: &mut Cursor<'_>) -> Result<Manifest, String> {
     }
     for c in chunks.iter_mut() {
         c.file_size = b.u64()? as i64;
+    }
+    if level >= 22 {
+        for c in chunks.iter_mut() {
+            c.secret = [b.u32()?, b.u32()?, b.u32()?, b.u32()?];
+        }
     }
     b.set_position(cdl_start as i64 + cdl_size as i64)?;
 
@@ -448,7 +484,13 @@ fn parse_binary_after_magic(cur: &mut Cursor<'_>) -> Result<Manifest, String> {
     }
     b.set_position(fml_start as i64 + fml_size as i64)?;
 
+    let [app, build, launch_exe, launch_command] = words;
     Ok(Manifest {
+        app,
+        version: build,
+        launch_exe,
+        launch_command,
+        encrypted: (stored_as & 2) != 0,
         chunk_dir: chunk_dir.to_string(),
         unique_chunks: dedup_last_wins_first_position(chunks),
         files,
@@ -561,6 +603,7 @@ pub fn parse_json_manifest(bytes: &[u8]) -> Result<Manifest, String> {
             group_num,
             window_size: 1_048_576,
             file_size,
+            secret: [0; 4],
         };
         match chunk_index.get(guid_hex).copied() {
             Some(i) => chunk_order[i] = c,
@@ -617,10 +660,100 @@ pub fn parse_json_manifest(bytes: &[u8]) -> Result<Manifest, String> {
     }
 
     Ok(Manifest {
+        app: opt_string(root, "AppNameString", ""),
+        version: opt_string(root, "BuildVersionString", ""),
+        launch_exe: opt_string(root, "LaunchExeString", ""),
+        launch_command: opt_string(root, "LaunchCommand", ""),
+        encrypted: false,
         chunk_dir: chunk_dir.to_string(),
         unique_chunks: chunk_order,
         files,
     })
+}
+
+// ── writing (saves for the cloud) ────────────────────────────────────────────────────────
+
+/// The binary form of a list, as Epic's launcher writes one for saves (feature level 17).
+/// `fields` are its custom fields. After Legendary's `Manifest.write` (GPL-3.0).
+pub fn write_manifest(m: &Manifest, fields: &[(&str, &str)]) -> Vec<u8> {
+    const LEVEL: u32 = 17;
+    fn word(out: &mut Vec<u8>, s: &str) {
+        if s.is_empty() {
+            out.extend(0i32.to_le_bytes());
+        } else if s.is_ascii() {
+            out.extend((s.len() as i32 + 1).to_le_bytes());
+            out.extend(s.as_bytes());
+            out.push(0);
+        } else {
+            let units: Vec<u16> = s.encode_utf16().chain([0]).collect();
+            out.extend((-(units.len() as i32)).to_le_bytes());
+            out.extend(units.iter().flat_map(|u| u.to_le_bytes()));
+        }
+    }
+    fn section(body: &mut Vec<u8>, inside: Vec<u8>) {
+        body.extend((inside.len() as u32 + 4).to_le_bytes());
+        body.extend(inside);
+    }
+    fn count(n: usize) -> Vec<u8> {
+        let mut v = vec![0];
+        v.extend((n as u32).to_le_bytes());
+        v
+    }
+    let ints = |g: &[u32; 4]| g.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut body = Vec::new();
+
+    let mut s = vec![0];
+    s.extend(LEVEL.to_le_bytes());
+    s.extend([0; 5]); // no file data, app id 0
+    for w in [&m.app, &m.version, &m.launch_exe, &m.launch_command] { word(&mut s, w); }
+    s.extend([0; 16]); // no prerequisite: ids, name, path, arguments
+    section(&mut body, s);
+
+    let mut s = count(m.unique_chunks.len());
+    for c in &m.unique_chunks { s.extend(ints(&c.guid)); }
+    for c in &m.unique_chunks { s.extend(c.hash.to_le_bytes()); }
+    for c in &m.unique_chunks { s.extend(c.sha1.unwrap_or_default()); }
+    for c in &m.unique_chunks { s.push(c.group_num as u8); }
+    for c in &m.unique_chunks { s.extend(c.window_size.to_le_bytes()); }
+    for c in &m.unique_chunks { s.extend(c.file_size.to_le_bytes()); }
+    section(&mut body, s);
+
+    let mut s = count(m.files.len());
+    for f in &m.files { word(&mut s, &f.filename); }
+    for _ in &m.files { word(&mut s, ""); }
+    for f in &m.files { s.extend(f.sha1.unwrap_or_default()); }
+    s.extend(vec![0; m.files.len()]);
+    for f in &m.files {
+        s.extend((f.install_tags.len() as u32).to_le_bytes());
+        for t in &f.install_tags { word(&mut s, t); }
+    }
+    for f in &m.files {
+        s.extend((f.parts.len() as u32).to_le_bytes());
+        for p in &f.parts {
+            s.extend(28u32.to_le_bytes());
+            s.extend(ints(&p.guid));
+            s.extend(p.offset.to_le_bytes());
+            s.extend(p.size.to_le_bytes());
+        }
+    }
+    section(&mut body, s);
+
+    let mut s = count(fields.len());
+    for (k, _) in fields { word(&mut s, k); }
+    for (_, v) in fields { word(&mut s, v); }
+    section(&mut body, s);
+
+    use sha1::Digest;
+    let packed = super::chunk::deflate(&body);
+    let mut out = MANIFEST_MAGIC.to_le_bytes().to_vec();
+    out.extend(41u32.to_le_bytes());
+    out.extend((body.len() as u32).to_le_bytes());
+    out.extend((packed.len() as u32).to_le_bytes());
+    out.extend(sha1::Sha1::digest(&body));
+    out.push(1);
+    out.extend(LEVEL.to_le_bytes());
+    out.extend(packed);
+    out
 }
 
 // ── tests ────────────────────────────────────────────────────────────────────────────────
@@ -1044,5 +1177,25 @@ mod tests {
             "invalid GUID hex throws out of the parse"
         );
         assert!(parse_manifest(b"not json at all").is_err());
+    }
+
+    #[test]
+    fn a_written_list_reads_back_the_same() {
+        let chunk = |n: u32| ChunkInfo { guid: [n, 2, 3, 4], hash: 9, sha1: Some([n as u8; 20]), group_num: 7, window_size: 1_048_576, file_size: 55, secret: [0; 4] };
+        let m = Manifest {
+            app: "Game".into(), version: "1.0-é".into(), launch_exe: "Bin/Game.exe".into(), launch_command: "-PCStore=EGS".into(), encrypted: false, chunk_dir: "ChunksV4".into(),
+            unique_chunks: vec![chunk(1), chunk(2)],
+            files: vec![FileInfo { filename: "Bin/Game.exe".into(), parts: vec![ChunkPart { guid: [1, 2, 3, 4], offset: 5, size: 6 }], install_tags: vec!["de".into()], sha1: Some([3; 20]) }, FileInfo { filename: "leer".into(), sha1: Some([4; 20]), ..Default::default() }],
+        };
+        assert_eq!(parse_manifest(&write_manifest(&m, &[("CloudSaveFolder", "{AppData}/Ü")])).unwrap(), m);
+    }
+
+    #[test]
+    fn the_newest_chunk_paths() {
+        let mut c = ChunkInfo { guid: [1, 2, 3, 4], hash: 0x0102_0304_0506_0708, sha1: None, group_num: 5, window_size: 1, file_size: 1, secret: [0; 4] };
+        // As Python's urlsafe_b64encode(struct.pack('<Q', hash)) and ('<IIII', *guid) without '='.
+        assert_eq!(c.path(chunk_dir_for_binary_version(22)), "ChunksV5/plain/05/CAcGBQQDAgE_AQAAAAIAAAADAAAABAAAAA.chunk");
+        c.secret = [u32::MAX; 4];
+        assert_eq!(c.path("ChunksV5"), "ChunksV5/_____________________w/05/CAcGBQQDAgE_AQAAAAIAAAADAAAABAAAAA.chunk");
     }
 }
