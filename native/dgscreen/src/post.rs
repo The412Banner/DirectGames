@@ -25,6 +25,8 @@ const OUTS: usize = 10;
 /// One frame of a game to work on.
 pub struct Job {
     pub chain: u64,
+    /// Which surface it was meant for; comes back unchanged.
+    pub epoch: u32,
     /// Which of the game's buffers it is.
     pub index: usize,
     pub buffer: Buffer,
@@ -56,6 +58,7 @@ pub struct Picture {
 
 pub struct Made {
     pub chain: u64,
+    pub epoch: u32,
     pub index: usize,
     /// Ends when the game's buffer has been read.
     pub done: Option<OwnedFd>,
@@ -95,7 +98,7 @@ fn run(driver: Option<String>, tell: &dyn Fn(Option<Made>), receive: mpsc::Recei
             Work::Back { buffer, fence } => if let Some(g) = &mut gpu { g.back(buffer, fence) },
             Work::Forget(keys) => if let Some(g) = &mut gpu { unsafe { g.forget(&keys) } },
             Work::Frame(job) => {
-                let (chain, index) = (job.chain, job.index);
+                let (chain, epoch, index) = (job.chain, job.epoch, job.index);
                 let made = match &mut gpu {
                     // SAFETY: see above.
                     Some(g) => unsafe {
@@ -114,7 +117,7 @@ fn run(driver: Option<String>, tell: &dyn Fn(Option<Made>), receive: mpsc::Recei
                 let made = made.unwrap_or_else(|e| {
                     log(&format!("a frame was not worked on: {e}"));
                     if e.contains("DEVICE_LOST") { gpu = None; }
-                    Made { chain, index, done: None, pictures: Vec::new(), failed: true }
+                    Made { chain, epoch, index, done: None, pictures: Vec::new(), failed: true }
                 });
                 tell(Some(made));
             }
@@ -455,7 +458,7 @@ impl Gpu {
             log(&format!("{} frames worked on, {} pictures made in between, {:.1} ms for those", self.done_frames, bwl_framegen::controls::stats_take(), s[5]));
             (self.since, self.done_frames) = (Instant::now(), 0);
         }
-        Ok(Made { chain: job.chain, index: job.index, done, pictures, failed: false })
+        Ok(Made { chain: job.chain, epoch: job.epoch, index: job.index, done, pictures, failed: false })
     }
 }
 

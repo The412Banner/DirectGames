@@ -35,7 +35,7 @@ fn main() {
         let b = &buffers[f as usize % 4];
         b.paint(|out, stride| for y in 0..h { for x in 0..w { out[y as usize * stride + x as usize] = picture(x, y, f); } });
         let t = Instant::now();
-        p.work(Work::Frame(Job { chain: 1, index: f as usize % 4, buffer: b.clone(), ready: None, shown, last_vsync: post::now(), period }));
+        p.work(Work::Frame(Job { chain: 1, epoch: 0, index: f as usize % 4, buffer: b.clone(), ready: None, shown, last_vsync: post::now(), period }));
         let Ok(Some(m)) = results.recv_timeout(Duration::from_secs(20)) else { println!("no answer"); return };
         let recorded = t.elapsed();
         if let Some(d) = &m.done { use std::os::fd::AsRawFd; dglink::wait_readable(d.as_raw_fd(), 2000); }

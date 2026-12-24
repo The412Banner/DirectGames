@@ -604,7 +604,7 @@ impl Engine {
             Some(c) => {
                 c.working = c.working.saturating_sub(1);
                 // After a change of the surface everything held has been given back already.
-                if c.held.contains(&m.index) && c.epoch == epoch { c.release(m.index, m.done, limit); }
+                if c.held.contains(&m.index) && m.epoch == epoch { c.release(m.index, m.done, limit); }
                 c.out.extend(m.pictures);
             }
             None => if let Some(p) = &self.post {
@@ -634,7 +634,7 @@ impl Engine {
                 c.held.push(f.buffer);
                 c.working += 1;
                 post.work(Work::Frame(Job {
-                    chain: id, index: f.buffer, buffer: c.buffers[f.buffer].clone(), ready: f.ready, shown: (place.0.w, place.0.h),
+                    chain: id, epoch, index: f.buffer, buffer: c.buffers[f.buffer].clone(), ready: f.ready, shown: (place.0.w, place.0.h),
                     last_vsync: c.last_vsync, period,
                 }));
             }
