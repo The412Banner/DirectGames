@@ -129,6 +129,7 @@ class Runner private constructor(private val process: Process, private val env: 
             Paths.run.mkdirs()
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
+            if (program != null) WindowsFolder.loosen(game)
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
             val caches = caches(game).apply { mkdirs() }

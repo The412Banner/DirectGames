@@ -5,7 +5,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 
-/** A game's own Windows folder. Wine's files are linked into it, so it stays small. */
+/** A game's own Windows folder. What all games have in common is linked into it (see Sharing), so it stays small. */
 object WindowsFolder {
     private val directX = listOf("d3d8.dll", "d3d9.dll", "d3d10core.dll", "d3d11.dll", "dxgi.dll", "d3d12.dll", "d3d12core.dll")
     /** Our Direct controller stands in for these. */
@@ -52,28 +52,7 @@ object WindowsFolder {
     private fun share(copies: File, originals: File) {
         for (f in copies.listFiles().orEmpty()) {
             val o = File(originals, f.name)
-            if (f.isFile && o.isFile && !Files.isSymbolicLink(f.toPath()) && f.length() == o.length() && same(f, o)) link(f, o)
-        }
-    }
-
-    /** Fills [into] as far as the stream goes. */
-    private fun java.io.InputStream.readFully(into: ByteArray): Int {
-        var at = 0
-        while (at < into.size) { val n = read(into, at, into.size - at); if (n < 0) break; at += n }
-        return at
-    }
-
-    private fun same(a: File, b: File): Boolean = a.inputStream().use { x ->
-        b.inputStream().use { y ->
-            val p = ByteArray(1 shl 16)
-            val q = ByteArray(1 shl 16)
-            var equal = true
-            var n = 1
-            while (equal && n > 0) {
-                n = x.readFully(p)
-                equal = n == y.readFully(q) && (0 until n).all { p[it] == q[it] }
-            }
-            equal
+            if (f.isFile && o.isFile && !Files.isSymbolicLink(f.toPath()) && Sharing.same(f, o)) link(f, o)
         }
     }
 
@@ -86,16 +65,23 @@ object WindowsFolder {
     fun prepare(game: GameEntry, wine: Part, translator: Part, dxvk: Part?, vkd3d: Part?, windowsParts: Set<WindowsPart>): File {
         makeTemplate(wine, translator)
         val dir = File(game.folder, "windows")
+        val pattern = template(wine)
         val usedWine = File(game.folder, "wine.txt")
+        // The Wine's name comes first; the rest says which build of it, and that the folder is thin.
+        val now = wine.dir.name + "\n" + File(pattern, "ready").readText() + "\nshared1"
         if (!File(dir, "system.reg").isFile) {
             Wipe.folder(dir)
-            copy(template(wine), dir)
+            Sharing.copy(pattern, dir)
             File(game.folder, "video.txt").writeText(VIDEO)
-        } else if (usedWine.takeIf { it.isFile }?.readText() != wine.dir.name) {
-            // Another Wine: its files are linked in, the game's own files and saves stay.
+        } else if (usedWine.takeIf { it.isFile }?.readText() != now) {
+            // Another Wine, an installer before this, or a folder from a version before 0.7.5: the
+            // common files are linked in, the game's own files and saves stay.
             relink(dir, wine)
+            Sharing.thin(dir, pattern, Paths.template)
+            Sharing.tidy(File(dir, "drive_c"), Paths.template)
         }
-        usedWine.writeText(wine.dir.name)
+        usedWine.writeText(now)
+        dropPatterns()
         for ((folder, builtin) in listOf("system32" to "aarch64-windows", "syswow64" to "i386-windows")) {
             val d = File(dir, "drive_c/windows/$folder")
             for (name in directX) {
@@ -105,17 +91,21 @@ object WindowsFolder {
                 if (from.isFile) link(at, from) else at.delete()
             }
             // Helper files many games expect to find; a game's own copy beside its .exe still comes first.
-            for (f in File(Paths.files, "extras/$folder").listFiles().orEmpty()) File(d, f.name).let { if (!it.isFile || Files.isSymbolicLink(it.toPath())) link(it, f) }
+            for (f in File(Paths.files, "extras/$folder").listFiles().orEmpty()) File(d, f.name).let { if (!it.isFile || Files.isSymbolicLink(it.toPath()) || Sharing.same(it, f)) link(it, f) }
             // Microsoft's own parts, where this game has them switched on; Wine's own otherwise.
             for (p in WindowsPart.entries.filter { it.installed }) for (f in p.files(folder)) {
                 val own = File(wine.dir, "lib/wine/$builtin/${f.name}")
-                if (p in windowsParts) link(File(d, f.name), f) else if (own.isFile) link(File(d, f.name), own) else File(d, f.name).delete()
+                val at = File(d, f.name)
+                // A file the game's own installer brought is not a link, and stays.
+                if (p in windowsParts) link(at, f) else if (at.isFile && !Files.isSymbolicLink(at.toPath())) continue else if (own.isFile) link(at, own) else at.delete()
             }
             for (name in pads) File(Paths.files, "pads/$folder/$name").takeIf { it.isFile }?.let { link(File(d, name), it) }
             // It passes keyboard and mouse on to Wine's own DirectInput, under these names.
             for (name in listOf("dinput", "dinput8")) File(wine.dir, "lib/wine/$builtin/$name.dll").takeIf { it.isFile }?.let { own ->
-                val at = File(d, "bannerin_wine_$name.dll")
-                if (at.length() != own.length()) own.copyTo(at, overwrite = true)
+                // One copy for all games. It has to be a file of its own: Wine takes two names of one file for one library.
+                val shared = File(Paths.shared, "${wine.dir.name}/$folder/$name.dll")
+                if (!Sharing.same(shared, own)) own.copyTo(shared, overwrite = true)
+                link(File(d, "bannerin_wine_$name.dll"), shared)
             }
         }
         linkTranslator(dir, wine, translator)
@@ -179,16 +169,17 @@ object WindowsFolder {
         drive("z", "/")
     }
 
-    private fun copy(from: File, to: File) {
-        to.mkdirs()
-        for (f in from.listFiles().orEmpty()) {
-            val t = File(to, f.name)
-            when {
-                Files.isSymbolicLink(f.toPath()) -> Os.symlink(Os.readlink(f.path), t.path)
-                f.isDirectory -> copy(f, t)
-                f.name != "ready" -> f.copyTo(t)
-            }
-        }
+    /** Before an installer runs: this game gets files of its own, so nothing it changes reaches other games. */
+    fun loosen(game: GameEntry) {
+        File(game.folder, "wine.txt").let { it.writeText(it.readText().lineSequence().first() + "\nloose") }
+        Sharing.loosen(File(game.folder, "windows/drive_c"), Paths.files)
+    }
+
+    /** Patterns of Wines that are gone, once no game uses them any more. */
+    private fun dropPatterns() {
+        val used = Components.list(PartType.WINE).map { it.dir.name } +
+            Paths.games.listFiles().orEmpty().mapNotNull { g -> File(g, "wine.txt").takeIf { it.isFile }?.useLines { it.firstOrNull() } }
+        for (p in Paths.template.listFiles().orEmpty() + Paths.shared.listFiles().orEmpty()) if (p.isDirectory && p.name !in used) Wipe.folder(p)
     }
 
     /** The Windows form of an Android path. */

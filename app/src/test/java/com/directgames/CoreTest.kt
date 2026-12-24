@@ -291,4 +291,45 @@ class CoreTest {
         assertTrue(Components.sameWine("DroidDeck-Proton 11-19.1", "11.0-19.1-arm64ec"))
         for (n in listOf("11.0-14.1-arm64ec", "GE-Proton11-19.1", "11.0-3-arm64ec", "Wine 10")) assertFalse(n, Components.sameWine("DroidDeck-Proton 11-19.1", n))
     }
+
+    @Test fun `games share what never changes and keep the rest`() {
+        fun put(path: String, text: String) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        fun isLink(f: File) = java.nio.file.Files.isSymbolicLink(f.toPath())
+        val wine = put("wine/a.dll", "from wine")
+        val pattern = File(temp.root, "template/one")
+        put("template/one/system.reg", "settings"); put("template/one/ready", "x")
+        val big = put("template/one/drive_c/windows/winsxs/big.dll", "common")
+        put("template/one/drive_c/windows/win.ini", "ini")
+        File(pattern, "drive_c/windows/system32").mkdirs()
+        Sharing.link(File(pattern, "drive_c/windows/system32/a.dll"), wine)
+
+        val game = File(temp.root, "game")
+        Sharing.copy(pattern, game)
+        val mine = File(game, "drive_c/windows/winsxs/big.dll")
+        val a = File(game, "drive_c/windows/system32/a.dll")
+        assertTrue(isLink(mine) && isLink(a))
+        assertFalse(isLink(File(game, "system.reg")) || isLink(File(game, "drive_c/windows/win.ini")) || File(game, "ready").exists())
+
+        // An installer: nothing it writes reaches the common files.
+        Sharing.loosen(File(game, "drive_c"), temp.root)
+        assertFalse(isLink(mine) || isLink(a))
+        a.writeText("from the installer")
+        assertEquals("from wine", wine.readText())
+        // Afterwards what is still the same is shared again, the new file stays.
+        Sharing.thin(game, pattern, File(temp.root, "template"))
+        assertTrue(isLink(mine))
+        assertEquals("from the installer", a.readText())
+        assertFalse(isLink(a))
+
+        // Another Wine with its own pattern; then the first one goes.
+        put("template/two/drive_c/windows/winsxs/big.dll", "common 2")
+        Sharing.link(File(game, "drive_c/windows/winsxs/old.dll"), put("template/one/drive_c/windows/winsxs/old.dll", "only there"))
+        Sharing.thin(game, File(temp.root, "template/two"), File(temp.root, "template"))
+        assertEquals("common 2", mine.readText())
+        Wipe.folder(pattern, temp.root)
+        Sharing.tidy(File(game, "drive_c"), File(temp.root, "template"))
+        assertFalse(isLink(File(game, "drive_c/windows/winsxs/old.dll")))
+        assertEquals("settings", File(game, "system.reg").readText())
+        assertFalse(big.exists())
+    }
 }
