@@ -54,8 +54,12 @@ class ListPlace {
 
         fun nearest(tops: List<Int>, y: Int) = tops.minByOrNull { kotlin.math.abs(it - y) } ?: 0
 
-        /** How far a list can go so that even at its end a whole line is at the top. */
-        fun end(tops: List<Int>, height: Int, room: Int) = if (height <= room) 0 else after(tops, height - room)
+        /** How far a list can go so that even at its end a whole line is at the top; never more than one [line] of empty space for that. */
+        fun end(tops: List<Int>, height: Int, room: Int, line: Int): Int {
+            if (height <= room) return 0
+            val at = after(tops, height - room)
+            return if (at - (height - room) in 0..line) at else height - room
+        }
 
         /** Shows everything from [top] to [bottom], moving as little as possible from [now]. */
         fun show(tops: List<Int>, now: Int, top: Int, bottom: Int, room: Int) = when {
@@ -73,12 +77,14 @@ val LocalPlace = staticCompositionLocalOf<ListPlace?> { null }
 fun Lines(place: ListPlace, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val input = LocalInputModeManager.current
     val still = !moving()
-    LaunchedEffect(place) {
-        snapshotFlow { Triple(place.scroll.isScrollInProgress, place.scroll.value, place.tops) }.collect { (moves) ->
-            if (moves) return@collect
+    val picks = LocalPicks.current
+    LaunchedEffect(place, picks) {
+        snapshotFlow { listOf(place.scroll.isScrollInProgress, place.scroll.value, place.tops, picks.open) }.collect {
+            // An open list has found its place by itself.
+            if (place.scroll.isScrollInProgress || picks.open != null) return@collect
             // Lets a list that has just opened or closed find its own place first.
             repeat(3) { withFrameNanos { } }
-            if (place.scroll.isScrollInProgress) return@collect
+            if (place.scroll.isScrollInProgress || picks.open != null) return@collect
             val at = place.scroll.value
             place.to(if (input.inputMode == InputMode.Touch) ListPlace.nearest(place.tops, at) else ListPlace.after(place.tops, at), still)
         }
@@ -90,7 +96,7 @@ fun Lines(place: ListPlace, modifier: Modifier = Modifier, content: @Composable 
                 .verticalScroll(place.scroll)
                 .layout { m, c ->
                     val p = m.measure(c)
-                    val end = ListPlace.end(place.tops, p.height, place.room)
+                    val end = ListPlace.end(place.tops, p.height, place.room, 60.dp.roundToPx())
                     layout(p.width, if (end == 0) p.height else end + place.room) { p.place(0, 0) }
                 }
                 .onPlaced { place.content = it },

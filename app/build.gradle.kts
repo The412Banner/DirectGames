@@ -13,8 +13,8 @@ android {
         minSdk = 30
         // Android lets an app run programs from its own folder only up to this level.
         targetSdk = 28
-        versionCode = 21
-        versionName = "0.8.3"
+        versionCode = 22
+        versionName = "0.8.4"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -46,6 +46,7 @@ android {
     // Wine opens our Vulkan library by its path, so libraries must be real files.
     packaging { jniLibs.useLegacyPackaging = true }
     androidResources { noCompress += listOf("tzst") }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
@@ -66,4 +67,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.github.luben:zstd-jni:1.5.7-6")
     testImplementation("org.json:json:20250517")
+    // The menus are walked through and looked at without a phone (MenuTest).
+    testImplementation(compose)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.16")
 }

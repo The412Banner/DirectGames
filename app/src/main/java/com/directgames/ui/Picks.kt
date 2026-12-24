@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
@@ -136,8 +137,9 @@ private fun DropDown(title: String, value: String, options: List<Option<*>>, mar
 private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onPick: (Int) -> Unit) {
     val row = with(LocalDensity.current) { ROW.toPx() }
     val scroll = rememberScrollState(((at - 2).coerceAtLeast(0) * row).roundToInt())
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val rows = remember(options.size) { List(options.size) { FocusRequester() } }
+    var here by remember { mutableIntStateOf(at) }
+    LaunchedEffect(Unit) { runCatching { rows[at].requestFocus() } }
     // Comes to rest on whole rows, so that it is always the last one that is cut.
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress }.collect { moves ->
@@ -165,12 +167,20 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                     if (scroll.canScrollForward) drawRect(Brush.verticalGradient(0.78f to Color.Black, 1f to Color.Black.copy(alpha = 0.15f)), blendMode = BlendMode.DstIn)
                     if (scroll.canScrollBackward) drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.14f to Color.Black), blendMode = BlendMode.DstIn)
                 }
+                // The controller stays in the open list until something is chosen or B closes it.
+                .onPreviewKeyEvent { e ->
+                    val step = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; Key.DirectionLeft, Key.DirectionRight -> 0; else -> return@onPreviewKeyEvent false }
+                    if (e.type == KeyEventType.KeyDown && here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
+                    true
+                }
                 .focusGroup().verticalScroll(scroll),
         ) {
             options.forEachIndexed { i, o ->
                 val on = marked(i)
                 Row(
-                    Modifier.fillMaxWidth().height(ROW).choice(shape, 1f, first.takeIf { i == at }) { onPick(i) }.background(if (on) Cyan.copy(alpha = 0.14f) else Color.Transparent).padding(horizontal = 14.dp),
+                    Modifier.fillMaxWidth().height(ROW).background(if (on) Cyan.copy(alpha = 0.12f) else Color.Transparent)
+                        .drawBehind { if (i > 0) drawLine(Color.White.copy(alpha = 0.14f), Offset(14.dp.toPx(), 0f), Offset(size.width - 14.dp.toPx(), 0f), 1f) }
+                        .choice(shape, 1f, rows[i], onFocus = { here = i }) { onPick(i) }.padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(o.name, Modifier.weight(1f), color = Color.White.copy(alpha = if (on) 1f else 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)

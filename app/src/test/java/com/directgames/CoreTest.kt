@@ -414,8 +414,10 @@ class CoreTest {
         val P = com.directgames.ui.ListPlace
         val tops = (0..8).map { it * 54 }
         val height = 9 * 54 - 6
-        assertEquals(0, P.end(tops, height, 500))
-        assertEquals(4 * 54, P.end(tops, height, 300))
+        assertEquals(0, P.end(tops, height, 500, 60))
+        assertEquals(4 * 54, P.end(tops, height, 300, 60))
+        // The first line has dropped its list down: no empty panel below the others.
+        assertEquals(261 + 2 * 54 + 48 - 300, P.end(listOf(0, 261, 315, 369), 261 + 2 * 54 + 48, 300, 60))
         assertEquals(54, P.after(tops, 10))
         assertEquals(0, P.after(tops, 2))
         // A line near the bottom drops 165 down: it moves up, line first.
