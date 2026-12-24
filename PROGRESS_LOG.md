@@ -1,5 +1,14 @@
 # Progress log
 
+## 2026-12-23 8:11 PM EST — v0.8.0 (ba6afc71, run 51479990979): upscaling, screen effects, LSFG and WFG
+- Owner's order: screen effects, upscaling, LSFG (asks for Lossless.dll until there is a Steam store) and WFG; then: use Turnip for it as Bannerlator can, match the refresh rate, offer only frame limits that fit the display, suggest a step.
+- `native/dgscreen/src/post.rs`: one more thread with its own Vulkan device in the app. It reads the game's buffers without a copy into the processor, makes pictures in between, enlarges, adds effects, and gives finished buffers with their time to the display. With everything off it does not exist and frames go out untouched as before.
+- `native/bannerlator`: the parts taken over from Bannerlator (GPL-3.0, so this repo now has that licence too). LSFG's shaders come from the user's own Lossless.dll on the phone (`native/extra`).
+- Turnip or the phone's driver for this work (720p, x2, Odin 3 Portal): LSFG 3.1 2.0 ms against 3.6, LSFG 4 5.2 against 8.9. So it uses the game's driver unless told otherwise. CORRECTION: I had said an app cannot load Turnip; it can (linkernsbypass), I had not tried.
+- `core/Pace.kt`: with frame generation the limit goes in steps the display shows evenly (60 -> 120, 40 x3, 30 x4); the refresh rate goes to the lowest one that fits; a suggestion appears when the game does not hold its step. The limiter uses the display's measured rhythm.
+- The first use of LSFG 4 needs 1.7 s to get ready; the game is shown as it is meanwhile.
+- Proof: pictures of all three engines and several effects looked at, made on the device without a display; the engine's own tests. NOT yet seen on screen in the app.
+
 ## 2026-12-23 7:54 PM EST — v0.7.9 (branch feat/opengl, building): videos in older games
 - `wine/winegstreamer/parser.c`: our own reader behind DirectShow and the Windows Media reader ("wg_parser"), 850 lines on the FFmpeg we already ship (libavformat). Who asks for a picture decodes it; only the file's bytes come from Wine's reading thread. No GStreamer.
 - Proof without a display, 32-bit and 64-bit: .avi (Cinepak + PCM, DivX 3 + MP3), .mpg, .wmv (WMV1, WMV2 + WMA), .mp3 through both interfaces: number of pictures and length of sound right, plays in real time to the end, jumps to the middle, a decoded picture is the same as the original. NOT tried with a real old game.
