@@ -29,8 +29,9 @@ object Sharing {
             val t = File(to, f.name)
             when {
                 isLink(f) -> Files.createSymbolicLink(t.toPath(), Files.readSymbolicLink(f.toPath()))
+                // Neither our note nor what the Wine that made the pattern left open.
+                f.name == "ready" || f.name == ".wineserver" || !f.isDirectory && !f.isFile -> {}
                 f.isDirectory -> copy(f, t)
-                f.name == "ready" -> {}
                 fixed(f) -> link(t, f)
                 else -> f.copyTo(t)
             }

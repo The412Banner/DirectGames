@@ -84,7 +84,8 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { work() } }
             busy = null
-            r.onSuccess { Settings.setPart(it.type, it.name) }
+            // A Wine of the other kind is for the games that ask for it, not for all at once.
+            r.onSuccess { if (it.type != PartType.WINE || it.kind == Kind.ARM) Settings.setPart(it.type, it.name) }
             Toast.makeText(activity, r.fold({ "${it.name} added" }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
             if (r.isSuccess) onClose()
         }
