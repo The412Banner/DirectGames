@@ -407,37 +407,55 @@ class CoreTest {
         private val t = com.directgames.play.Touch({ f, x, y, w -> out += when (f) { 2 -> "press"; 4 -> "lift"; 8 -> "right"; 16 -> "right up"; 0x800 -> "wheel $w"; 1 -> "by ${x.toInt()},${y.toInt()}"; else -> "at ${x.toInt()},${y.toInt()}" } }, { ms, then -> timers += now + ms to then }, { 1f })
         fun rest(ms: Long) { now += ms; timers.filter { it.first <= now }.also { timers.removeAll(it.toSet()) }.forEach { it.second() } }
         fun down(x: Int, y: Int) = t.down(x.toFloat(), y.toFloat(), now, touchpad)
-        fun move(x: Int, y: Int, middle: Int = y) = t.move(x.toFloat(), y.toFloat(), middle.toFloat())
-        fun second(y: Int) = t.second(y.toFloat())
-        fun helper(x: Int, y: Int, far: Boolean = false) = t.second(0f, now, x.toFloat(), y.toFloat(), far)
-        fun both(x: Int, y: Int) = t.move(0f, 0f, 0f, x.toFloat(), y.toFloat())
-        fun fewer() = t.fewer()
+        fun move(x: Int, y: Int) = t.move(x.toFloat(), y.toFloat())
+        fun second(x: Int, y: Int) = t.second(x.toFloat(), y.toFloat(), now)
+        fun both(x: Int, y: Int, x2: Int, y2: Int) = t.move(x.toFloat(), y.toFloat(), x2.toFloat(), y2.toFloat(), 1080f)
+        fun fewer(first: Boolean = false) = t.fewer(first, now)
         fun up() = t.up(now)
         fun said() = out.joinToString("; ").also { out.clear() }
     }
 
-    @Test fun `a second finger drags what the first one holds`() {
+    @Test fun `far apart a second finger drags`() {
         val h = Hand(true)
-        h.down(100, 100); h.rest(500); assertEquals("press", h.said())
-        h.helper(600, 300); h.both(640, 330); h.both(650, 330); h.fewer(); h.up()
-        assertEquals("by 40,30; by 10,0; lift", h.said())
+        // At once, and by whichever of the two moves; a finger that trembles does not.
+        h.down(100, 100); h.rest(60); h.second(900, 300); h.both(103, 100, 905, 303); assertEquals("", h.said())
+        h.both(103, 100, 930, 303); h.both(103, 100, 970, 313); h.fewer(); h.up(); h.rest(50)
+        assertEquals("press; by 40,10; lift", h.said())
+        h.rest(1000); h.down(900, 100); h.second(200, 100); h.both(930, 100, 200, 100); h.both(950, 90, 200, 100); h.fewer(true); h.move(230, 100); h.up(); h.rest(50)
+        assertEquals("press; by 20,-10; lift; by 30,0", h.said())
         val d = Hand(false)
-        d.down(100, 100); d.rest(500); d.helper(600, 300); d.both(620, 300); d.fewer(); d.up()
-        assertEquals("at 100,100; press; by 20,0; lift", d.said())
-        // Far apart it needs no waiting; a finger that trembles is none that moves.
-        val w = Hand(true)
-        w.down(100, 100); w.rest(60); w.helper(900, 300, true); w.both(905, 303); assertEquals("", w.said())
-        w.both(920, 300); w.both(960, 310); w.fewer(); w.both(700, 200); w.up()
-        assertEquals("press; by 40,10; lift", w.said())
-        val f = Hand(false)
-        f.down(100, 100); f.rest(60); f.helper(900, 300, true); f.both(930, 300); f.both(940, 300); f.fewer(); f.up()
-        assertEquals("at 100,100; press; lift; at 100,100; press; by 10,0; lift", f.said())
-        // Two short taps far apart are still the right button.
-        w.rest(1000); w.down(100, 100); w.rest(30); w.helper(900, 300, true); w.fewer(); w.rest(30); w.up(); w.rest(50)
-        assertEquals("right; right up", w.said())
-        // At once it is the right button, as before.
-        d.rest(1000); d.down(100, 100); d.rest(50); d.helper(600, 300); d.up(); d.rest(50)
+        d.down(100, 100); d.rest(60); d.second(900, 300); d.both(100, 100, 930, 300); d.both(100, 100, 940, 300); d.fewer(); d.up()
+        assertEquals("at 100,100; press; by 10,0; lift", d.said())
+    }
+
+    @Test fun `after a long press a second finger drags from anywhere`() {
+        val h = Hand(true)
+        h.down(100, 100); h.rest(500); h.second(200, 100); h.both(100, 100, 230, 100); h.both(100, 100, 240, 105); h.fewer(); h.up()
+        assertEquals("press; by 10,5; lift", h.said())
+    }
+
+    @Test fun `a second finger that taps is the right button`() {
+        for (wait in listOf(40L, 900L)) for (x in listOf(200, 900)) {
+            val h = Hand(true)
+            h.down(100, 100); h.rest(wait); h.second(x, 100); h.rest(60); h.both(101, 100, x + 3, 101); h.fewer(); h.rest(40); h.up(); h.rest(50)
+            assertEquals("right; right up", h.said())
+        }
+        val d = Hand(false)
+        d.down(100, 100); d.rest(600); d.second(300, 100); d.rest(60); d.fewer(); d.rest(50); d.up()
         assertEquals("at 100,100; press; lift; right; right up", d.said())
+        // Lifted in the other order.
+        val o = Hand(true)
+        o.down(100, 100); o.rest(20); o.second(200, 100); o.rest(60); o.fewer(true); o.rest(20); o.up(); o.rest(50)
+        assertEquals("right; right up", o.said())
+    }
+
+    @Test fun `close together two fingers turn the wheel`() {
+        val h = Hand(true)
+        h.down(100, 100); h.second(200, 100); h.both(100, 150, 200, 150); h.both(100, 190, 200, 190); h.fewer(); h.up(); h.rest(50)
+        assertEquals("wheel 120; wheel 120", h.said())
+        // Once it is the wheel it stays so, however far they go apart.
+        h.rest(1000); h.down(100, 100); h.second(200, 100); h.both(100, 160, 200, 160); h.both(100, 160, 900, 160); h.fewer(); h.up()
+        assertEquals("wheel 120", h.said())
     }
 
     @Test fun `two taps of a finger are a double click`() {
@@ -458,13 +476,9 @@ class CoreTest {
         // Only moving.
         h.rest(1000); h.down(100, 100); h.move(160, 100); h.rest(600); h.up()
         assertEquals("by 60,0", h.said())
-        // A long press holds the button too.
-        h.rest(1000); h.down(100, 100); h.rest(500); h.move(140, 100); h.up()
+        // A long press holds the button too, once the finger moves.
+        h.rest(1000); h.down(100, 100); h.rest(500); assertEquals("", h.said()); h.move(140, 100); h.up()
         assertEquals("press; by 40,0; lift", h.said())
-        h.rest(1000); h.down(100, 100); h.second(100); h.move(100, 100, 190); h.up()
-        assertEquals("wheel 240", h.said())
-        h.rest(1000); h.down(100, 100); h.second(100); h.rest(80); h.up(); h.rest(50)
-        assertEquals("right; right up", h.said())
     }
 
     @Test fun `direct touch holds the button while the finger stays`() {

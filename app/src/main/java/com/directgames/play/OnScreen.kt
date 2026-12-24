@@ -154,23 +154,24 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
                 // What is no control goes to the game as a mouse.
                 if (!fingers.down(id, e.getX(i) / dp, e.getY(i) / dp)) {
                     strangers += id
-                    if (strangers.size == 1) free.down(e.getX(i), e.getY(i), e.eventTime, touchpad()) else if (strangers.size == 2) free.second(middle(e))
+                    if (strangers.size == 1) free.down(e.getX(i), e.getY(i), e.eventTime, touchpad()) else if (strangers.size == 2) free.second(e.getX(i), e.getY(i), e.eventTime)
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 for (n in 0 until e.pointerCount) if (e.getPointerId(n) !in strangers) fingers.move(e.getPointerId(n), e.getX(n) / dp, e.getY(n) / dp)
-                strangers.firstOrNull()?.let { e.findPointerIndex(it) }?.takeIf { it >= 0 }?.let { free.move(e.getX(it), e.getY(it), middle(e)) }
+                val at = strangers.take(2).map { e.findPointerIndex(it) }.filter { it >= 0 }
+                if (at.size == 2) free.move(e.getX(at[0]), e.getY(at[0]), e.getX(at[1]), e.getY(at[1]), minOf(width, height).toFloat())
+                else if (at.size == 1) free.move(e.getX(at[0]), e.getY(at[0]))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(i)
-                if (id in strangers) { strangers -= id; if (strangers.isEmpty()) free.up(e.eventTime) } else fingers.up(id)
+                if (id in strangers) { val n = strangers.indexOf(id); strangers -= id; if (strangers.isEmpty()) free.up(e.eventTime) else if (n < 2) free.fewer(n == 0, e.eventTime) } else fingers.up(id)
             }
             MotionEvent.ACTION_CANCEL -> release()
         }
         return true
     }
 
-    private fun middle(e: MotionEvent) = strangers.mapNotNull { id -> e.findPointerIndex(id).takeIf { it >= 0 }?.let { e.getY(it) } }.average().toFloat()
 
     private fun edit(e: MotionEvent) {
         val x = e.x / dp; val y = e.y / dp

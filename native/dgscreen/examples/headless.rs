@@ -1,5 +1,5 @@
 //! Stands in for the app without a display: takes windows and frames, prints what it sees.
-//! headless SOCKET WIDTH HEIGHT SECONDS [click]. DG_CLICKS=second:x:y,... clicks there (twice with a fourth :2). DG_OPTIONS=vsync,graph,second sends the live choices then.
+//! headless SOCKET WIDTH HEIGHT SECONDS [click]. DG_CLICKS=second:x:y,... clicks there (twice with a fourth :2, with the right button :-1). DG_OPTIONS=vsync,graph,second sends the live choices then.
 
 use dgscreen::engine::{self, Event};
 use dglink::{kind, Message};
@@ -54,6 +54,7 @@ fn main() {
                 e.post(Event::Send(Message::new(kind::MOUSE, &[4, 0, 0, 0])));
                 continue;
             }
+            if c.get(3) == Some(&-1) { for f in [8, 16] { e.post(Event::Send(Message::new(kind::MOUSE, &[f, 0, 0, 0]))); std::thread::sleep(Duration::from_millis(50)); } continue; }
             for _ in 0..c.get(3).copied().unwrap_or(1) {
                 for f in [2, 4] { e.post(Event::Send(Message::new(kind::MOUSE, &[f, 0, 0, 0]))); std::thread::sleep(Duration::from_millis(50)); }
             }
