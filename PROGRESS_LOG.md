@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 2:04 PM EST — Pause in the background, full speed asked for (feat/stores)
+- User asked whether logs are scrubbed, memory is given back after a game, the app asks Android for speed, and whether games pause in the background. Found: logs yes; speed only the "game" category; no pause at all.
+- Built 338c42a3: leaving the app or switching the display off stops every process of the game (SIGSTOP); coming back shows "Paused" with Resume and Quit game. Also "Pause" in the menu. A game that is only starting goes on until it has started. The notification says "Paused".
+- Speed: GameManager state (starting/playing/none), game mode config (no smaller picture, no frame cap from the phone), hints for the busiest threads on the Snapdragon 8 Elite (DroidDeck's, by way of Bannerlator).
+- To test on the device: processes stand still, sound silent, back again, quit while paused, display off; memory before and after several games. Bannerlator ends its whole app after each game (XServerDisplayActivity:6342), DirectGames does not.
+- Resume: CI 51648850236 -> early.sh -> shipnow.sh.
+
 ## 2026-12-24 1:55 PM EST — Merged to main
 - User: "yes" to putting today's work on main. Tested build 88429b50 (CI 51645433630 green; GTA IV, Horizon Zero Dawn, Titanfall 2, The Crew 2 started in it or the builds just before). Backup: refs/backup/20261224/main-before-translators. No release.
 - Open: a real game on x86-64 Wine, controller and saves there; cnc-ddraw and dd7to9; GPU % on a phone that hides it (tester); GTA V's label; real mod loader; removing a store game on the device; the virus backups on the SD card (delete = user's word); AIO's title bar (own repo, waits for the user).
