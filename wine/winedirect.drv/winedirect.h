@@ -55,6 +55,7 @@ extern void direct_DestroyWindow( HWND hwnd );
 extern void direct_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags );
 extern void direct_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWORD flags );
 extern BOOL direct_ClipClientSurfaces( HWND hwnd );
+extern LRESULT direct_SysCommand( HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT *pos );
 extern struct client_surface *game_surface_create( HWND hwnd );
 
 /* opengl.c */

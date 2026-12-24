@@ -38,6 +38,7 @@ pub mod kind {
     pub const CLOSE: u32 = 33;
     pub const OFFER: u32 = 34;
     pub const PASTE: u32 = 35;
+    pub const MOVE: u32 = 36;
     /// width, height, buffer count, colours (0 = ordinary, 1 = HDR10). The buffers follow, each as a BUFFER packet and then the
     /// handle that Android sends itself.
     pub const SWAPCHAIN: u32 = 40;

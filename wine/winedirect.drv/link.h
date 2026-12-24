@@ -34,7 +34,7 @@ enum dg_kind
     DG_WELCOME = 2,  /* width, height, refresh in millihertz, for an HDR display its highest, highest
                       * average and lowest brightness (the last * 10000)  app -> process */
     /* windows */
-    DG_WINDOW = 10,  /* hwnd, x, y, width, height, visible, its edges can be pulled */
+    DG_WINDOW = 10,  /* hwnd, x, y, width, height, visible, its edges can be pulled, it has a title bar */
     DG_PIXELS = 11,  /* hwnd, width, height                    + memory file */
     DG_DAMAGE = 12,  /* hwnd, x, y, width, height */
     DG_GONE = 13,    /* hwnd */
@@ -58,6 +58,7 @@ enum dg_kind
     DG_CLOSE = 33,   /* ask the front window to close */
     DG_OFFER = 34,   /* Android's clipboard holds a text */
     DG_PASTE = 35,   /* bytes; the text itself                 + memory file */
+    DG_MOVE = 36,    /* hwnd, x, y: put this window there */
 };
 
 enum dg_role { DG_ROLE_WINDOWS = 1, DG_ROLE_FRAMES = 2 };

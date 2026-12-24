@@ -139,7 +139,8 @@ void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
         DWORD style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
         struct dg_message msg = { DG_WINDOW, { HandleToLong( hwnd ), r->left, r->top, r->right - r->left,
                                                r->bottom - r->top, is_shown( hwnd ),
-                                               (style & WS_THICKFRAME) && !(style & (WS_MAXIMIZE | WS_MINIMIZE)) } };
+                                               (style & WS_THICKFRAME) && !(style & (WS_MAXIMIZE | WS_MINIMIZE)),
+                                               (style & WS_CAPTION) == WS_CAPTION && !(style & (WS_MAXIMIZE | WS_MINIMIZE)) } };
         link_send( &msg, -1 );
         if (!(flags & SWP_NOZORDER) || (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))) send_order();
     }
@@ -167,9 +168,19 @@ void direct_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags )
     send_alpha( hwnd, alpha, TRUE );
 }
 
+/* TRUE: nothing of the window itself has to be drawn, its 3D picture is all there is. A window with
+ * a frame keeps its own pixels, or it would have no title bar and no edges to take. */
 BOOL direct_ClipClientSurfaces( HWND hwnd )
 {
-    return TRUE;
+    DWORD style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
+    return (style & WS_CHILD) || !(style & (WS_CAPTION | WS_THICKFRAME));
+}
+
+/* Without a taskbar a window that was made small could never be brought back. */
+LRESULT direct_SysCommand( HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT *pos )
+{
+    static const WCHAR shellW[] = {'s','h','e','l','l',0};
+    return (wparam & 0xfff0) == SC_MINIMIZE && !desktop_is( shellW, sizeof(shellW) ) ? 0 : -1;
 }
 
 /* pixels of windows drawn by the CPU */

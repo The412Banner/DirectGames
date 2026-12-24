@@ -1,7 +1,7 @@
 //! One thread that owns the whole screen: it takes frames and windows from the Wine processes,
 //! hands them to the display and passes the input on.
 
-use crate::desktop::{fit, Area, Desktop, Game, Pixels, Shape};
+use crate::desktop::{fit, inside, Area, Desktop, Game, Pixels, Shape};
 use crate::post::{self, Job, Look, Made, Picture, Post, Work};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
@@ -164,6 +164,19 @@ struct Overlay {
 /// `resting`: out of sight in a game, because nobody has moved it for a while.
 struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool, resting: bool, moved: Instant }
 
+/// How often a window that is being resized gets a new size. Windows paints only when nothing else is
+/// waiting: with every small movement passed on it would never come to it.
+const STEP: Duration = Duration::from_millis(40);
+
+/// A window has a new size and its program has not finished painting it: since when, and its last sign.
+struct Unfinished { since: Instant, painted: Option<Instant> }
+
+impl Unfinished {
+    fn wait(&self, now: Instant) -> bool {
+        now - self.since < Duration::from_millis(60) && self.painted.map_or(true, |t| now - t < Duration::from_millis(6))
+    }
+}
+
 struct Engine {
     listener: OwnedFd,
     events: mpsc::Receiver<Event>,
@@ -183,6 +196,13 @@ struct Engine {
     nits: [i32; 3],
     /// How far the pointer was moved to take a window's edge; until the button goes up.
     taken: (i32, i32),
+    /// The left button is down; the user is changing a window's size with it; when the last step of
+    /// that went out, and whether the pointer has moved on since.
+    left: bool,
+    sizing: bool,
+    stepped: Instant,
+    owed: bool,
+    unfinished: Option<Unfinished>,
     owner: HashMap<i32, u64>,
     desktop: Desktop,
     chains: HashMap<u64, Chain>,
@@ -225,7 +245,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
         // SAFETY: raises only this thread's priority; refused quietly where not allowed.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8) };
         Engine {
-            listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None, clipboard: None, offered: false, nits, taken: (0, 0),
+            listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None, clipboard: None, offered: false, nits, taken: (0, 0), left: false, sizing: false, stepped: now, owed: false, unfinished: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
@@ -261,7 +281,9 @@ impl Engine {
             }
             for p in fds[2..].iter().filter(|p| p.revents != 0) { self.read(p.fd); }
             self.give_back();
-            if self.windows.dirty { self.draw_windows(); }
+            let now = Instant::now();
+            if self.owed && now - self.stepped >= STEP { self.step(); }
+            if self.windows.dirty && !self.unfinished.as_ref().is_some_and(|u| u.wait(now)) { self.unfinished = None; self.draw_windows(); }
             self.write_stats();
         }
     }
@@ -269,7 +291,8 @@ impl Engine {
     fn wait_time(&self) -> libc::timespec {
         let now = Instant::now();
         let next = self.chains.values().filter_map(|c| c.back.front().map(|b| b.0)).min();
-        let d = next.map_or(Duration::from_millis(250), |t| t.saturating_duration_since(now)).min(Duration::from_millis(250));
+        let most = Duration::from_millis(if self.owed || self.unfinished.is_some() { 4 } else { 250 });
+        let d = next.map_or(most, |t| t.saturating_duration_since(now)).min(most);
         libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
     }
 
@@ -403,6 +426,12 @@ impl Engine {
         self.to_input(&Message::new(kind::MOUSE, &[flags, x, y, wheel, self.cursor.x, self.cursor.y, (self.cursor.image.is_some() && !self.clip) as i32]));
     }
 
+    /// Passes on where the pointer has got to.
+    fn step(&mut self) {
+        (self.owed, self.stepped) = (false, Instant::now());
+        self.to_mouse(0x8001, self.cursor.x, self.cursor.y, 0);
+    }
+
     fn pointer(&mut self, flags: i32, x: f32, y: f32, wheel: i32) {
         const MOVE: i32 = 1;
         const LEFT_DOWN: i32 = 2;
@@ -429,8 +458,14 @@ impl Engine {
                 self.to_mouse(MOVE | ABSOLUTE, gx, gy, 0);
             }
         }
+        if self.sizing && flags & !ABSOLUTE == MOVE {
+            self.owed = true;
+            return self.move_cursor();
+        }
+        if self.owed { self.step(); }
+        if flags & LEFT_DOWN != 0 { self.left = true; }
         self.to_mouse(flags, mx, my, wheel);
-        if flags & LEFT_UP != 0 { self.taken = (0, 0); }
+        if flags & LEFT_UP != 0 { (self.taken, self.left, self.sizing) = ((0, 0), false, false); }
         self.move_cursor();
     }
 
@@ -543,7 +578,16 @@ impl Engine {
             (dglink::ROLE_WINDOWS, kind::WINDOW) => {
                 self.owner.insert(v[0], id);
                 let w = self.desktop.windows.entry(v[0]).or_default();
+                if w.visible && v[5] != 0 && (w.area.w, w.area.h) != (v[3], v[4]) {
+                    self.sizing = self.left;
+                    let since = self.unfinished.as_ref().map_or_else(Instant::now, |u| u.since);
+                    self.unfinished = Some(Unfinished { since, painted: None });
+                }
                 (w.area, w.visible, w.pulls) = (Area::from(&v[1..5]), v[5] != 0, v[6] != 0);
+                // Only as it opens; later the user puts it where he likes.
+                if w.visible && v[7] != 0 && !std::mem::replace(&mut w.settled, true) {
+                    if let Some((x, y)) = inside(w.area, self.desktop.w, self.desktop.h) { let _ = dglink::send(fd, &Message::new(kind::MOVE, &[v[0], x, y]), None); }
+                }
                 self.windows.dirty = true;
             }
             (dglink::ROLE_WINDOWS, kind::PIXELS) => {
@@ -556,7 +600,10 @@ impl Engine {
                 (w.alpha, w.blend) = (v[1].clamp(0, 255) as u32, v[2] != 0);
                 self.windows.dirty = true;
             }
-            (dglink::ROLE_WINDOWS, kind::DAMAGE) => (self.windows.dirty, self.windows.painted) = (true, true),
+            (dglink::ROLE_WINDOWS, kind::DAMAGE) => {
+                (self.windows.dirty, self.windows.painted) = (true, true);
+                if let Some(u) = &mut self.unfinished { u.painted = Some(Instant::now()); }
+            }
             (dglink::ROLE_WINDOWS, kind::GONE) => {
                 self.owner.remove(&v[0]);
                 self.desktop.windows.remove(&v[0]);
@@ -1060,6 +1107,15 @@ fn pace(times: &VecDeque<u64>) -> (f32, [f32; 3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_shown_when_it_is_painted() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let u = |painted| Unfinished { since: t, painted };
+        assert!(u(None).wait(ms(30)) && !u(None).wait(ms(61)), "not for ever");
+        assert!(u(Some(ms(20))).wait(ms(24)) && !u(Some(ms(20))).wait(ms(27)));
+    }
 
     #[test]
     fn text_goes_both_ways() {

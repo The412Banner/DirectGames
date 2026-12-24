@@ -603,11 +603,14 @@ class GameActivity : ComponentActivity() {
     private fun touch(e: MotionEvent) {
         pressedAt = System.currentTimeMillis()
         if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) { mouse(e); return }
-        fun middle() = (0 until e.pointerCount).map { e.getY(it) }.average().toFloat()
+        fun allX() = (0 until e.pointerCount).map { e.getX(it) }.sum()
+        fun allY() = (0 until e.pointerCount).map { e.getY(it) }.sum()
+        fun middle() = allY() / e.pointerCount
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> finger.down(e.x, e.y, e.eventTime, relative || Settings.touchpad)
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) finger.second(middle())
-            MotionEvent.ACTION_MOVE -> finger.move(e.x, e.y, middle())
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) finger.second(middle(), e.eventTime, allX(), allY())
+            MotionEvent.ACTION_MOVE -> finger.move(e.x, e.y, middle(), allX(), allY())
+            MotionEvent.ACTION_POINTER_UP -> finger.fewer()
             MotionEvent.ACTION_UP -> finger.up(e.eventTime)
             MotionEvent.ACTION_CANCEL -> finger.cancel()
         }

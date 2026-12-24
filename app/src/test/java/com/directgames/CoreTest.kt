@@ -406,8 +406,32 @@ class CoreTest {
         fun down(x: Int, y: Int) = t.down(x.toFloat(), y.toFloat(), now, touchpad)
         fun move(x: Int, y: Int, middle: Int = y) = t.move(x.toFloat(), y.toFloat(), middle.toFloat())
         fun second(y: Int) = t.second(y.toFloat())
+        fun helper(x: Int, y: Int) = t.second(0f, now, x.toFloat(), y.toFloat())
+        fun both(x: Int, y: Int) = t.move(0f, 0f, 0f, x.toFloat(), y.toFloat())
+        fun fewer() = t.fewer()
         fun up() = t.up(now)
         fun said() = out.joinToString("; ").also { out.clear() }
+    }
+
+    @Test fun `a second finger drags what the first one holds`() {
+        val h = Hand(true)
+        h.down(100, 100); h.rest(500); assertEquals("press", h.said())
+        h.helper(600, 300); h.both(640, 330); h.both(650, 330); h.fewer(); h.up()
+        assertEquals("by 40,30; by 10,0; lift", h.said())
+        val d = Hand(false)
+        d.down(100, 100); d.rest(500); d.helper(600, 300); d.both(620, 300); d.fewer(); d.up()
+        assertEquals("at 100,100; press; by 20,0; lift", d.said())
+        // At once it is the right button, as before.
+        d.rest(1000); d.down(100, 100); d.rest(50); d.helper(600, 300); d.up(); d.rest(50)
+        assertEquals("at 100,100; press; lift; right; right up", d.said())
+    }
+
+    @Test fun `two taps of a finger are a double click`() {
+        val d = Hand(false)
+        d.down(100, 100); d.rest(50); d.up(); d.rest(100); d.down(118, 90); d.move(119, 90); d.rest(40); d.up()
+        assertEquals("at 100,100; press; lift; at 100,100; press; lift", d.said())
+        d.rest(1000); d.down(118, 90); d.up()
+        assertEquals("at 118,90; press; lift", d.said())
     }
 
     @Test fun `a touchpad clicks, drags and scrolls`() {

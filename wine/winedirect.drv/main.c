@@ -169,6 +169,7 @@ static const struct user_driver_funcs funcs =
     .pCreateWindowSurface = direct_CreateWindowSurface,
     .pWindowPosChanged = direct_WindowPosChanged,
     .pClipClientSurfaces = direct_ClipClientSurfaces,
+    .pSysCommand = direct_SysCommand,
     .pVulkanInit = direct_VulkanInit,
     .pOpenGLInit = direct_OpenGLInit,
 };
@@ -221,6 +222,10 @@ static NTSTATUS unix_listen( void *args )
         case DG_KEY: key_input( &msg ); break;
         case DG_TEXT: text_input( &msg ); break;
         case DG_CLOSE: NtUserPostMessage( NtUserGetForegroundWindow(), WM_SYSCOMMAND, SC_CLOSE, 0 ); break;
+        case DG_MOVE:
+            NtUserSetWindowPos( LongToHandle( msg.v[0] ), 0, msg.v[1], msg.v[2], 0, 0,
+                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS );
+            break;
         case DG_OFFER: clipboard_offer(); break;
         case DG_PASTE: clipboard_text( fd, msg.v[0] ); break;
         default: WARN( "unknown message %u\n", msg.kind ); break;

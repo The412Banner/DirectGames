@@ -6,6 +6,13 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Area { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
+/// Where a window of this size belongs so that all of it can be seen; when it is too large, at least
+/// its title bar. None: it is well where it is.
+pub fn inside(a: Area, w: i32, h: i32) -> Option<(i32, i32)> {
+    let to = |at: i32, size: i32, room: i32| at.min(room - size).max(0);
+    Some((to(a.x, a.w, w), to(a.y, a.h, h))).filter(|&p| p != (a.x, a.y))
+}
+
 impl Area {
     pub fn from(v: &[i32]) -> Self { Area { x: v[0], y: v[1], w: v[2].max(0), h: v[3].max(0) } }
     /// The point inside that is nearest to `x`, `y`.
@@ -48,10 +55,10 @@ impl Drop for Pixels {
     fn drop(&mut self) { unsafe { libc::munmap(self.map as *mut _, self.w as usize * self.h as usize * 4) }; }
 }
 
-pub struct WindowInfo { pub area: Area, pub visible: bool, /** Its edges can be pulled. */ pub pulls: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
+pub struct WindowInfo { pub area: Area, pub visible: bool, /** Its edges can be pulled. */ pub pulls: bool, /** It has been looked at once whether it opened on the desktop. */ pub settled: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
 
 impl Default for WindowInfo {
-    fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pulls: false, pixels: None, alpha: 255, blend: false } }
+    fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pulls: false, settled: false, pixels: None, alpha: 255, blend: false } }
 }
 
 /// A game's place inside a window.
@@ -238,6 +245,15 @@ mod tests {
         assert_eq!(d.grip(510, 250), None, "a window above has the press");
         d.windows.get_mut(&1).unwrap().pulls = false;
         assert_eq!(d.grip(92, 250), None);
+    }
+
+    #[test]
+    fn windows_open_on_the_desktop() {
+        let a = |x, y, w, h| Area { x, y, w, h };
+        assert_eq!(inside(a(100, 100, 1180, 716), 1280, 720), Some((100, 4)));
+        assert_eq!(inside(a(100, 100, 640, 480), 1280, 720), None);
+        assert_eq!(inside(a(-20, 10, 1400, 900), 1280, 720), Some((0, 0)));
+        assert_eq!(inside(a(0, 0, 1400, 900), 1280, 720), None);
     }
 
     #[test]
