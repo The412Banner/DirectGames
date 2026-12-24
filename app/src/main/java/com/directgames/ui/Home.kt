@@ -2,6 +2,7 @@ package com.directgames.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import android.os.Environment
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
@@ -82,8 +83,11 @@ fun Home(activity: MainActivity) {
                 else Text("DirectGames", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
-                        0 -> Shelf(games, front, wide, { shown = it.id }, { files { adding = true } }, { GameActivity.open(activity, it) }, { options = it })
-                        1 -> SavesPage(activity, games, { files(it) }) { reload() }
+                        0 -> Shelf(games, front, wide, { shown = it.id }, { files { adding = true } }, { g ->
+                            if (g.app == null) GameActivity.open(activity, g)
+                            else if (!AndroidGames.open(activity, g)) Toast.makeText(activity, "${g.name} is no longer installed", Toast.LENGTH_LONG).show()
+                        }, { options = it })
+                        1 -> SavesPage(activity, games.filter { it.app == null }, { files(it) }) { reload() }
                         2 -> ComponentsPage(activity) { files(it) }
                         3 -> SettingsPage(activity)
                     }

@@ -45,6 +45,8 @@ data class GameEntry(
     val hz: Int = 0,
     /** The frame limit from before frame generation was switched on (-1 = the general one); it comes back afterwards. */
     val plainLimit: Int? = null,
+    /** An Android app instead of a Windows program: its package name. */
+    val app: String? = null,
 ) {
     val folder get() = File(Paths.games, id)
     val cover get() = File(Paths.covers, "$id.jpg")
@@ -80,7 +82,7 @@ object Library {
         val parts = o.optJSONObject("parts") ?: JSONObject()
         val exe = File(o.getString("exe"))
         // Versions before 0.4 could read a name wrongly.
-        val name = o.getString("name").let { n -> if (n.any { it < ' ' } || n.endsWith("ProductVersion") || GameNames.isEngine(n)) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
+        val name = o.getString("name").let { n -> if (o.has("app")) n else if (n.any { it < ' ' } || n.endsWith("ProductVersion") || GameNames.isEngine(n)) GameNames.folder(exe)?.name?.let(GameNames::tidy) ?: exe.nameWithoutExtension else n }
         return GameEntry(
             o.getString("id"), name, o.getString("exe"), o.optString("arguments"), o.optLong("played"),
             o.optString("size").ifEmpty { null }, if (o.has("limit")) o.getInt("limit") else null,
@@ -95,6 +97,7 @@ object Library {
             if (o.has("hudX")) o.optDouble("hudX", 0.0).toFloat() to o.optDouble("hudY", 0.0).toFloat() else null,
             Look.from(o.optJSONObject("look")), o.optString("lookDriver").ifEmpty { null }, o.optInt("hz"),
             if (o.has("plainLimit")) o.getInt("plainLimit") else null,
+            o.optString("app").ifEmpty { null },
         )
     }
 
@@ -106,7 +109,7 @@ object Library {
                 .apply { g.windowsParts?.let { put("windowsParts", JSONArray(it.map { p -> p.id })) } }
                 .apply { g.title?.let { put("title", it) }; g.steam?.let { put("steam", it) }; g.grid?.let { put("grid", it) }; g.clip?.let { put("clip", it) } }
                 .apply { if (g.vsync != 0) put("vsync", g.vsync); if (g.shape != 0) put("shape", g.shape); if (g.graph) put("graph", true); g.hudPlace?.let { (x, y) -> put("hudX", x.toDouble()); put("hudY", y.toDouble()) } }
-                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz); g.plainLimit?.let { put("plainLimit", it) } }
+                .apply { if (g.look != Look()) put("look", g.look.toJson()); g.lookDriver?.let { put("lookDriver", it) }; if (g.hz != 0) put("hz", g.hz); g.plainLimit?.let { put("plainLimit", it) }; g.app?.let { put("app", it) } }
                 .put("artDate", g.artDate).put("ownArt", g.ownArt.joinToString(" ") { it.name })
                 .put("parts", JSONObject().apply { g.parts.forEach { (t, n) -> put(t.name, n) } })
         )
@@ -124,6 +127,13 @@ object Library {
     @Synchronized fun add(exe: File, name: String): GameEntry {
         load().firstOrNull { it.exe == exe.path }?.let { return it }
         val g = GameEntry("g" + System.currentTimeMillis().toString(36) + (exe.path.hashCode() and 0xffff).toString(36), name, exe.path)
+        put(g)
+        return g
+    }
+
+    @Synchronized fun add(app: AndroidGames.App): GameEntry {
+        load().firstOrNull { it.app == app.id }?.let { return it }
+        val g = GameEntry("a" + System.currentTimeMillis().toString(36) + (app.id.hashCode() and 0xffff).toString(36), app.name, "", app = app.id)
         put(g)
         return g
     }

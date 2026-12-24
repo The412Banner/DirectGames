@@ -245,7 +245,14 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
             Sheet("Remove ${game.name}?", { open = "" }, bottom = {
                 PillButton("Keep") { open = "" }
                 PillButton("Remove", main = true) { Library.remove(game, saves); onClose() }
-            }) { Line("Delete its saves too", chosen = saves) { saves = !saves } }
+            }) { if (game.app == null) Line("Delete its saves too", chosen = saves) { saves = !saves } }
+        }
+        // Android runs it; only its place in the library is ours.
+        game.app != null -> Sheet(game.name, onClose, tabs = listOf("Game", "Art"), tab = tab, onTab = { tab = it }) {
+            if (tab == 0) {
+                Line("Name", game.name) { open = "name" }
+                Line("Remove", warn = true) { open = "remove" }
+            } else ArtLines(game) { open = it }
         }
         else -> Sheet(game.name, onClose, tabs = listOf("Game", "Frames", "Picture", "System", "Art"), tab = tab, onTab = { tab = it }) {
             @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t]) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
@@ -275,14 +282,17 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                     Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
                 }
-                else -> {
-                    Line("Game", game.title ?: "Not found") { open = "match" }
-                    for (s in Slot.entries) Line(s.title, if (s in game.ownArt) (if (Artwork.file(game, s).isFile) "Own" else "None") else if (Artwork.file(game, s).isFile) "Automatic" else "Not found") { open = s.name }
-                    Line("Preview", when (game.clip) { null -> "Automatic"; "" -> "None"; else -> "Own" }) { open = "clip" }
-                }
+                else -> ArtLines(game) { open = it }
             }
         }
     }
+}
+
+@Composable
+private fun ArtLines(game: GameEntry, open: (String) -> Unit) {
+    Line("Game", game.title ?: "Not found") { open("match") }
+    for (s in Slot.entries) Line(s.title, if (s in game.ownArt) (if (Artwork.file(game, s).isFile) "Own" else "None") else if (Artwork.file(game, s).isFile) "Automatic" else "Not found") { open(s.name) }
+    Line("Preview", when (game.clip) { null -> "Automatic"; "" -> "None"; else -> "Own" }) { open("clip") }
 }
 
 @Composable

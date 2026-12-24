@@ -96,7 +96,7 @@ class MenuTest {
         val list = rule.onNodeWithTag("list").getUnclippedBoundsInRoot()
         val at = focused().getUnclippedBoundsInRoot()
         assertTrue("$step: the selected line is cut: $at in $list", at.top >= list.top - 1.dp && at.bottom <= list.bottom + 1.dp)
-        if (picks.open == null) assertTrue("$step: the top line is cut at ${place.scroll.value} of ${place.tops}", place.tops.any { kotlin.math.abs(it - place.scroll.value) <= 1 })
+        assertTrue("$step: the top line is cut at ${place.scroll.value} of ${place.tops}", place.tops.any { kotlin.math.abs(it - place.scroll.value) <= 1 })
         val density = rule.density
         val all = place.content!!.size.height
         val hole = place.scroll.value + place.room - all
@@ -173,6 +173,7 @@ class MenuTest {
         rule.onNodeWithTag("list").performTouchInput { swipeUp() }; rule.waitForIdle()
         shot("touch-swiped")
         rule.onNodeWithTag("list").performTouchInput { swipeDown(); swipeDown() }; rule.waitForIdle()
+        shot("touch-back")
         rule.onNodeWithText("Shows").performTouchInput { click() }; rule.waitForIdle()
         assertEquals(null, picks.open)
         assertEquals(0, place.scroll.value)

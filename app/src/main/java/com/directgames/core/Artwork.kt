@@ -86,7 +86,7 @@ object Artwork {
 
     /** The game its own files and name point to, or null when that is not certain. */
     fun identify(game: GameEntry, exe: File): Match? {
-        val known = GameNames.known(exe, ExeInfo.read(exe)?.product)
+        val known = if (game.app != null) GameNames.Known(null, emptyList()) else GameNames.known(exe, ExeInfo.read(exe)?.product)
         known.steam?.let { id -> complete(Match("", id, null)).let { if (it.grid != null) return it } }
         for (name in (listOf(game.name) + known.names).distinctBy(GameNames::key)) {
             val plain = name.replace(Regex("[^\\p{L}\\p{N}' ]+"), " ").replace(Regex("\\s+"), " ").trim()
@@ -154,7 +154,7 @@ object Artwork {
      */
     suspend fun find(game: GameEntry, match: Match? = null): GameEntry = withContext(Dispatchers.IO) {
         val exe = File(game.exe)
-        runCatching { icon(game, exe) }
+        if (game.app == null) runCatching { icon(game, exe) }
         val m = if (match != null) complete(match)
             else if (game.grid != null || game.steam != null) Match(game.title ?: game.name, game.steam, game.grid)
             else identify(game, exe)

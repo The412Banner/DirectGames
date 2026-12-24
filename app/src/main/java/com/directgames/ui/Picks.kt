@@ -3,8 +3,8 @@ package com.directgames.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -26,13 +26,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -139,6 +144,17 @@ private fun DropDown(title: String, value: String, options: List<Option<*>>, mar
     }
 }
 
+/** The selected row asks to be brought into view; here nobody hears it, since list and menu see to that themselves. */
+private object Quiet : ModifierNodeElement<Quiet.Node>() {
+    class Node : Modifier.Node(), BringIntoViewModifierNode {
+        override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {}
+    }
+    override fun create() = Node()
+    override fun update(node: Node) {}
+    override fun hashCode() = 1
+    override fun equals(other: Any?) = other === this
+}
+
 /** Three and a half rows: the half one, fading out, says that there is more. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -162,16 +178,16 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
         val to = ((if (here < top) here else if (here > top + 2) here - 2 else return@LaunchedEffect) * row).roundToInt().coerceIn(0, scroll.maxValue)
         if (to != scroll.value) try { scroll.animateScrollTo(to) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() }
     }
-    val still = remember { object : BringIntoViewSpec { override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f } }
-    // A finger that reaches the end of the list does not go on to move the menu.
+    // A finger that reaches the end of the list does not go on to move the menu; one that starts there does.
+    val began = remember { booleanArrayOf(true, true) }
     val alone = remember {
         object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = if (scroll.maxValue > 0) available else Offset.Zero
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = if (scroll.maxValue > 0) available else Velocity.Zero
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) = if (began[if (available.y > 0) 0 else 1]) Offset.Zero else available
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) = if (began[if (available.y > 0) 0 else 1]) Velocity.Zero else available
         }
     }
     val shape = RoundedCornerShape(14.dp)
-    CompositionLocalProvider(LocalBringIntoViewSpec provides still) {
+    Box {
         Column(
             Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().height(if (options.size <= 3) ROW * options.size else ROW * 3.5f)
                 .clip(shape).background(Color.Black.copy(alpha = 0.28f))
@@ -187,7 +203,8 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                     if (e.type == KeyEventType.KeyDown && here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
                     true
                 }
-                .focusGroup().nestedScroll(alone).verticalScroll(scroll),
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false, PointerEventPass.Initial); began[0] = scroll.value == 0; began[1] = scroll.value == scroll.maxValue } }
+                .focusGroup().nestedScroll(alone).verticalScroll(scroll).then(Quiet),
         ) {
             options.forEachIndexed { i, o ->
                 val on = marked(i)

@@ -1,5 +1,12 @@
 # Progress log
 
+## 2026-12-23 9:08 PM EST — v0.9.0 (building): Android games in the library, menus walked through by a test
+- Owner: menus still hid lines when scrolled past an open list and back (video 8:52 PM); very thin lines between choices; Android games in Add game (9:06 PM).
+- An open list keeps the controller until something is chosen or B closes it. A list scrolls only itself: short lists pushed the whole menu away before (Compose passes on what a list cannot scroll).
+- `MenuTest`: walks through the real menu lines with a controller's keys and a finger, without a phone, checks after every step that nothing is cut or missing, and leaves pictures (artifact `menu-pictures`). It found two of these faults by itself. Pictures are looked at before a version is installed.
+- "Android game" in Add game: installed apps that call themselves games, all others in a second tab, several at once, with their icons; art by name; Android opens them (`core/AndroidGames.kt`). No Windows folder, HUD or in-game menu for them.
+- Owner removed the added Wine. MISTAKE found then: a game that changed to another Wine kept about 150 links (language tables) to the old one. Repaired at each game's next start.
+
 ## 2026-12-23 8:47 PM EST — v0.8.3 (15eaae5b, run 51485215433 green, sha fa10423c, INSTALLED 8:47 PM EST): menus that stay in place
 - Owner (video 8:42 PM): after choosing something the menu's top line was sometimes cut off. Cause: an opening list scrolled the menu to make room and nothing brought it back.
 - `ui/ListPlace.kt`: a menu always comes to rest with a whole line at its top (at its end too), an open list keeps its own line in view, closing it returns to the place before. Title and tabs hang from the top and no longer move when the number of lines changes.
