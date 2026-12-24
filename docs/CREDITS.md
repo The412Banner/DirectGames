@@ -23,4 +23,4 @@ The idea of handing a game's buffers straight to Android's display was first sho
 
 Frame generation, screen effects and their sources: [native/bannerlator](../native/bannerlator/README.md).
 
-The HUD's own way to the GPU's load and clock ([native/gpu](../native/gpu)): Adreno first made for DroidDeck, Mali by [WinlatorMali](https://github.com/GunaCharanTeja/WinlatorMali) (GunaCharanTeja, MIT). Presets for FEX and Box64: Bannerlator's, some of them by WinNative, GameNative and WinlatorMali.
+The HUD's own way to the GPU's load and clock ([native/gpu](../native/gpu)): Adreno first made for DroidDeck, Mali by [WinlatorMali](https://github.com/GunaCharanTeja/WinlatorMali) (GunaCharanTeja, MIT). Speed hints for Android: made for DroidDeck (GPL-3.0) by kmnkv1, Tapuuk and xlulx. Presets for FEX and Box64: Bannerlator's, some of them by WinNative, GameNative and WinlatorMali.

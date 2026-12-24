@@ -83,6 +83,20 @@ fun GameOverlay(a: GameActivity) = AppTheme {
             }
         }
         a.editor?.let { e -> DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }; EditorPanel(e) }
+        if (a.paused) {
+            DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
+            if (a.covered) Backdrop(game?.art?.takeIf { it.isFile } ?: game?.picture()) else Box(Modifier.fillMaxSize().background(Color(0xAA000000)))
+            Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(game?.name ?: "", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = Color.White)
+                Text("Paused", color = Color.White)
+                val first = remember { FocusRequester() }
+                FocusFirst(first, a.lost)
+                Row(Modifier.onFocusChanged { a.selected = it.hasFocus }, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PillButton("Resume", main = true, focus = first) { a.resume() }
+                    PillButton("Quit game") { a.quit() }
+                }
+            }
+        }
         Notes(a.notes)
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
@@ -122,6 +136,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                 when (tab) {
                                     0 -> {
                                         Line("Resume") { a.menu = false }
+                                        Line("Pause") { a.pause() }
                                         Line("Keyboard") { a.keyboard() }
                                         Line(if (a.desktop) "Close desktop" else "Quit game", warn = true) { a.quit() }
                                     }

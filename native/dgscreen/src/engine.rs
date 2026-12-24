@@ -1103,7 +1103,9 @@ fn pace(times: &VecDeque<u64>) -> (f32, [f32; 3]) {
     let recent = times.iter().rev().take_while(|&&t| t >= from).count();
     let first = times[times.len() - recent];
     let fps = if end > first { (recent - 1) as f32 * 1e9 / (end - first) as f32 } else { 0.0 };
-    let mut gaps: Vec<u64> = times.iter().zip(times.iter().skip(1)).map(|(a, b)| b.saturating_sub(*a)).collect();
+    let mut gaps: Vec<u64> = times.iter().zip(times.iter().skip(1)).map(|(a, b)| b.saturating_sub(*a))
+        // While the game was paused there were no frames.
+        .filter(|&g| g < 2_000_000_000).collect();
     gaps.sort_unstable();
     let slow = |part: usize| {
         let n = (gaps.len() / part).max(1).min(gaps.len());

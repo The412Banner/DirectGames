@@ -177,7 +177,7 @@ class Pads(private val context: Context) {
 
     /** Lets go of everything, so that no button stays pressed while the menu is open. */
     fun release() {
-        for ((n, p) in places.withIndex()) if (p.device != null) { p.buttons = 0; p.keys = 0; p.hat = 0; p.axes.fill(0f); publish(n) }
+        for ((n, p) in places.withIndex()) if (p.device != null) { if (p.vibrating) vibrate(n, 0, 0, 0); p.buttons = 0; p.keys = 0; p.hat = 0; p.axes.fill(0f); publish(n) }
     }
 
     fun close() {

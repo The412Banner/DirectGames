@@ -932,4 +932,12 @@ class CoreTest {
         assertEquals("EResult=5 cmp2-lax1.steamserver.net:27018 key=english Z:\\storage\\Games\\a.exe", s.line("EResult=5 cmp2-lax1.steamserver.net:27018 key=english Z:\\storage\\Games\\a.exe"))
         assertEquals("{<redacted:guid>}", s.line("{77a1c827-fcd2-4689-8915-9d613cc5fa3e}", strict = true))
     }
+
+    @Test fun speedIsAskedForOnlyWhereItHelps() {
+        val s = com.directgames.play.Speed
+        assertTrue(s.supported("SM8750-AC") && s.supported("QTI CQ8725S") && !s.supported("SM8650"))
+        assertTrue(s.holds(118f, 120f, 0) && s.holds(59f, 120f, 0) && s.holds(45f, 120f, 45) && !s.holds(80f, 120f, 0) && !s.holds(0f, 120f, 0))
+        assertEquals(setOf(1, 2), s.pick(emptySet(), mapOf(1 to 0.9, 2 to 0.7, 3 to 0.65, 4 to 0.1)))
+        assertEquals(setOf(3), s.pick(setOf(3), mapOf(1 to 0.5, 3 to 0.2)))
+    }
 }

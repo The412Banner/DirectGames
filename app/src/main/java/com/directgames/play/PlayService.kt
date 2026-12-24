@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.IBinder
 import com.directgames.R
@@ -14,10 +15,17 @@ class PlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("play", "Running game", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1, Notification.Builder(this, "play").setSmallIcon(R.drawable.icon_front).setContentTitle(intent?.getStringExtra("name") ?: "DirectGames").setContentIntent(open).setOngoing(true).build())
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("play", "Running game", NotificationManager.IMPORTANCE_LOW))
+        startForeground(1, notice(this, intent?.getStringExtra("name") ?: "DirectGames", false))
         return START_NOT_STICKY
+    }
+
+    companion object {
+        private fun notice(context: Context, name: String, paused: Boolean): Notification {
+            val open = PendingIntent.getActivity(context, 0, Intent(context, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+            return Notification.Builder(context, "play").setSmallIcon(R.drawable.icon_front).setContentTitle(name).setContentText(if (paused) "Paused" else null).setContentIntent(open).setOngoing(true).build()
+        }
+
+        fun paused(context: Context, name: String, paused: Boolean) = context.getSystemService(NotificationManager::class.java).notify(1, notice(context, name, paused))
     }
 }

@@ -76,6 +76,14 @@ class GameActivity : ComponentActivity() {
     @Volatile private var ending = false
     /** The game is being closed. */
     var leaving by mutableStateOf(false); private set
+    /** The game stands still until the user goes on with it. */
+    @Volatile private var still = false
+    var paused by mutableStateOf(false); private set
+    /** The game's last picture is gone, as its surface was. */
+    var covered by mutableStateOf(false); private set
+    /** Another app is in front, or the display is off. */
+    private var away = false
+    private val speed by lazy { Speed(this, { Screen.stats().fps }, { display?.refreshRate ?: 0f }) { allowed } }
     private var relative = false
     private val ui = Handler(Looper.getMainLooper())
 
@@ -220,6 +228,7 @@ class GameActivity : ComponentActivity() {
             var frames = 0L
             while (r.isAlive() && quiet < 5) {
                 Thread.sleep(1000)
+                if (still) continue
                 val s = Screen.stats()
                 frames = maxOf(frames, s.frames)
                 val early = System.currentTimeMillis() - began < 8_000
@@ -269,7 +278,7 @@ class GameActivity : ComponentActivity() {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
-            if (s.fps > 0) reach.add(System.currentTimeMillis(), s.fps, allowed)
+            if (s.fps > 0 && !paused) reach.add(System.currentTimeMillis(), s.fps, allowed)
             openGl = s.openGl
             engine = if (s.games > 0) Screen.Stats.name(s.api) + (if (s.hdr) " HDR" else "") else null
             exchange(s)
@@ -282,9 +291,12 @@ class GameActivity : ComponentActivity() {
                     if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
                 } else if (now - fullAt >= 250) { loading = false; step = ""; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
             }
+            speed.tell(if (paused || leaving || ending || problem != null) Speed.State.NONE else if (loading) Speed.State.STARTING else Speed.State.PLAYING)
+            // What was still starting when the user left.
+            if (away) pause()
             showButtons()
             // On the desktop there is nothing to count until a game runs in it.
-            if (desktop && !loading) hud?.holder?.visibility = if (s.games > 0) View.VISIBLE else View.GONE
+            if (desktop && !loading && !paused) hud?.holder?.visibility = if (s.games > 0) View.VISIBLE else View.GONE
             engine?.let { e ->
                 val label = if (s.made) "$e + ${Look.MADE[game?.look?.made ?: 0]}" else e
                 if (label != shownEngine) { shownEngine = label; hud?.engine(label) }
@@ -293,8 +305,53 @@ class GameActivity : ComponentActivity() {
             // A game that turns the view with the mouse gets all of it; the menu gets it back.
             val hold = relative && inGame && hasMouse()
             if (hold != view.hasPointerCapture()) { if (hold) view.requestPointerCapture() else view.releasePointerCapture() }
-            ui.postDelayed(this, 100)
+            if (!away || !paused) ui.postDelayed(this, 100)
         }
+    }
+
+    /** Stops the game where it is. One that is only starting goes on until it has started. */
+    fun pause() {
+        if (paused || loading || leaving || ending || problem != null || runner == null) return
+        pads?.release()
+        buttons.release()
+        menu = false
+        paused = true
+        covered = away
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hud?.holder?.visibility = View.GONE
+        hold(true)
+    }
+
+    fun resume() {
+        if (!paused) return
+        paused = false
+        covered = false
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!desktop) hud?.holder?.visibility = View.VISIBLE
+        hold(false)
+    }
+
+    private fun hold(on: Boolean) {
+        still = on
+        game?.let { PlayService.paused(this, it.name, on) }
+        val r = runner ?: return
+        writer.execute { r.freeze { still } }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isFinishing || game == null) return
+        away = true
+        pause()
+        covered = paused
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!away) return
+        away = false
+        ui.removeCallbacks(tick)
+        ui.post(tick)
     }
 
     private var typing = 0
@@ -444,7 +501,7 @@ class GameActivity : ComponentActivity() {
     var touching by mutableStateOf(false); private set
 
     private fun showButtons() {
-        val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Handling.now.touchButtons) {
+        val want = !loading && !paused && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Handling.now.touchButtons) {
             "on" -> true
             "off" -> false
             else -> InputDevice.getDeviceIds().none { Pads.isPad(InputDevice.getDevice(it)) } && !(hasMouse() && hasKeys())
@@ -497,11 +554,14 @@ class GameActivity : ComponentActivity() {
         answer(CloudSaves.Side.NEITHER)
         Engine.takeIf { game?.origin != null }?.halt("start")
         ending = true
+        still = false
+        paused = false
         closing()
         thread(name = "quit") {
+            val r = runner
+            r?.freeze { false }
             // First politely, so that the game can save.
             Screen.close()
-            val r = runner
             ui.post { hud?.holder?.visibility = View.GONE }
             val t = System.currentTimeMillis()
             while (r != null && System.currentTimeMillis() - t < 2500 && Screen.stats().games > 0) Thread.sleep(100)
@@ -517,6 +577,8 @@ class GameActivity : ComponentActivity() {
         writer.shutdown()
         pads?.close()
         ending = true
+        still = false
+        speed.tell(Speed.State.NONE)
         question?.answer?.complete(CloudSaves.Side.NEITHER)
         runner?.let { r -> thread { r.stop() } }
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(watcher)
@@ -533,7 +595,7 @@ class GameActivity : ComponentActivity() {
 
     // ---- input
 
-    private val inGame get() = !menu && problem == null && editor == null && !loading
+    private val inGame get() = !menu && !paused && problem == null && editor == null && !loading
 
     /** Something in the menu is selected; [lost] goes up when a button finds nothing selected. */
     var selected = false
@@ -577,6 +639,7 @@ class GameActivity : ComponentActivity() {
                 if (picks.open != null) picks.open = null else { menu = false; view.requestFocus() }
                 return true
             }
+            if (paused && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)) { if (e.action == KeyEvent.ACTION_UP) resume(); return true }
             // A touch or a screenshot takes the selection away; the next button brings it back to the same line.
             if (!selected && Pads.isPad(e.device)) {
                 if (down && e.repeatCount == 0) { cover.requestFocus(); lost++ }

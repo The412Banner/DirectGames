@@ -24,6 +24,7 @@
         android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="true"
         android:hardwareAccelerated="true">
+        <meta-data android:name="android.game_mode_config" android:resource="@xml/game_modes" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

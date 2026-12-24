@@ -37,14 +37,29 @@ class Runner private constructor(private val process: Process, private val env: 
         return "The game ended before it showed a picture"
     }
 
+    private var frozen = false
+
+    /** While [still] says so, everything of the game stands still and needs no processor and no graphics chip. */
+    @Synchronized fun freeze(still: () -> Boolean) {
+        val to = still()
+        if (to == frozen) return
+        frozen = to
+        val done = HashSet<Int>()
+        // A program may start another one while the list is made.
+        repeat(3) { processes(env.getValue("WINEPREFIX")).filter(done::add).ifEmpty { return }.forEach { android.os.Process.sendSignal(it, if (to) SIGSTOP else SIGCONT) } }
+    }
+
     /** Ends the game and everything it started. */
     fun stop() {
+        freeze { false }
         runCatching { server(env, wine, "-k").waitFor(5, TimeUnit.SECONDS) }
         process.destroy()
         killLeftovers(env.getValue("WINEPREFIX"))
     }
 
     companion object {
+        private const val SIGCONT = 18
+        private const val SIGSTOP = 19
         const val SOCKET = "com.directgames.screen"
 
         fun environment(prefix: File, wine: Part, driver: File?): Map<String, String> {
