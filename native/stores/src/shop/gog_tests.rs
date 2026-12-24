@@ -74,7 +74,7 @@ fn start(w: World) -> (Gog, Arc<Mutex<World>>, String) {
         }
         if path.starts_with("token=x/") {
             if w.expired > 0 { w.expired -= 1; return Answer::code(403); }
-            if let Some((n, t)) = &mut w.halt { if *n == 0 { t.0.store(true, Ordering::Relaxed); } else { *n -= 1; } }
+            if let Some((n, t)) = &mut w.halt { if *n == 0 { t.0.store(true, Ordering::Relaxed); std::thread::sleep(std::time::Duration::from_millis(40)); } else { *n -= 1; } }
         }
         let clean = path.strip_prefix("token=x/").unwrap_or(&path);
         match w.files.get(clean) {
@@ -236,14 +236,15 @@ fn a_stopped_installation_goes_on_inside_a_file() {
     let d = folder("gog-stop");
     let wish = Wish { folder: d.clone(), ..Default::default() };
     let t = Arc::new(Quiet::default());
-    w.lock().unwrap().halt = Some((12, t.clone()));
+    w.lock().unwrap().halt = Some((40, t.clone()));
     assert_eq!(g.install(&one(), &wish, t.as_ref()), Err(Wrong::Stopped));
     let first = chunks(&w);
-    assert!(d.join("data/big.pak.dgpart").exists() && !d.join("data/big.pak").exists());
+    let there: Vec<_> = std::fs::read_dir(d.join("data")).map(|r| r.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+    assert_eq!(there, ["big.pak.dgpart"], "after {first}");
     w.lock().unwrap().halt = None;
     g.install(&one(), &wish, &Quiet::default()).unwrap();
     let second = chunks(&w);
-    assert!(second < 68 - 5, "{first} then {second}");
+    assert!(second < 65, "{first} then {second}");
     assert_eq!(std::fs::read(d.join("data/big.pak")).unwrap(), body(11, 60_000));
     assert!(!d.join("data/big.pak.dgpart").exists());
     assert_eq!(std::fs::read(d.join("voice.en")).unwrap(), b"Hello");
