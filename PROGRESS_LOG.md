@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-24 12:46 PM EST — GTA 4 freed of the Floxif virus on the Odin, user tests it now
+## 2026-12-24 12:46 PM EST — GTA 4 freed of the Floxif virus on the Odin, game ran fine after (user, 101 s, ~118 fps, no virus trace, 0 new infections)
 - User's order: back up, repair, see whether the game still works. 5 files repaired, backups + list in /storage/7B7F-E3AA/Virus-backup-20261224 (.vir), symsrv.dll(.000) and pagefile.pif removed. Other 41 files NOT repaired yet (list /root/scratch/virus/infected.txt, tool clean.py).
 - Run before: ARM Wine, 120 fps. Build cce274c0 (mod loaders beside a game) staged, not installed until the test is over.
 
