@@ -40,6 +40,7 @@ import com.directgames.ui.Note
 import com.directgames.ui.Picks
 import com.directgames.ui.SteamPlace
 import kotlin.concurrent.thread
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** One running game, full screen. */
@@ -608,7 +609,7 @@ class GameActivity : ComponentActivity() {
         fun middle() = allY() / e.pointerCount
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> finger.down(e.x, e.y, e.eventTime, relative || Settings.touchpad)
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) finger.second(middle(), e.eventTime, allX(), allY())
+            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) finger.second(middle(), e.eventTime, allX(), allY(), hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1)) > 0.35f * minOf(view.width, view.height))
             MotionEvent.ACTION_MOVE -> finger.move(e.x, e.y, middle(), allX(), allY())
             MotionEvent.ACTION_POINTER_UP -> finger.fewer()
             MotionEvent.ACTION_UP -> finger.up(e.eventTime)

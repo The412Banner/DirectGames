@@ -7,8 +7,9 @@ import kotlin.math.abs
  * Fingers become a mouse. Directly: the pointer is where the finger is and the button is held as
  * long as it stays. As a touchpad: moving moves the pointer, a tap clicks, a tap followed by a
  * touch that stays (or a long press) holds the button for dragging. With two fingers in both:
- * a tap is the right button, moving turns the wheel. While the first finger holds something
- * (after a long press, or dragging) a second one drags it along.
+ * a tap is the right button, moving turns the wheel. Two fingers far apart drag, as in
+ * Bannerlator: one rests, the other one moves what is under the pointer. While the first finger
+ * holds something already (after a long press, or dragging) a second one drags it from anywhere.
  */
 class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Unit, private val later: (Long, () -> Unit) -> Unit, private val speed: () -> Float = { Settings.pointerSpeed / 100f }, private val held: () -> Unit = {}) {
     private var pad = false
@@ -24,6 +25,9 @@ class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Un
     private var touch = 0
     /** The second finger moves what the first one holds; from where, as the sum of both. */
     private var helps = false
+    private var wide = false
+    /** One of two fingers has gone; the other one means nothing any more. */
+    private var over = false
     private var sumX = 0f; private var sumY = 0f
     private var lastTapX = 0f; private var lastTapY = 0f; private var lastTapAt = -10_000L
 
@@ -33,7 +37,7 @@ class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Un
 
     fun down(x: Float, y: Float, at: Long, touchpad: Boolean) {
         lastX = x; lastY = y; downX = x; downY = y; downAt = at
-        two = false; turned = false; moved = false; helps = false
+        two = false; turned = false; moved = false; helps = false; wide = false; over = false
         pad = touchpad
         val mine = ++touch
         if (!pad) {
@@ -46,15 +50,25 @@ class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Un
         later(450) { if (touch == mine && !moved && !two && !button) { left(true); held() } }
     }
 
-    /** Another finger; [y] is the middle of the two, [allX] and [allY] are the sums of all. */
-    fun second(y: Float, at: Long = 0, allX: Float = 0f, allY: Float = 0f) {
-        if (button && (pad || !moved && at - downAt > 400)) { helps = true; sumX = allX; sumY = allY; return }
-        two = true
+    /** Another finger; [y] is the middle of the two, [allX] and [allY] are the sums of all, [far]: they are far apart. */
+    fun second(y: Float, at: Long = 0, allX: Float = 0f, allY: Float = 0f, far: Boolean = false) {
+        over = false; sumX = allX; sumY = allY
+        if (button && (pad || !moved && at - downAt > 400)) { helps = true; return }
+        two = true; wide = far
         wheelFrom = y
         left(false)
     }
 
     fun move(x: Float, y: Float, middle: Float, allX: Float = x, allY: Float = y) {
+        if (over) return
+        if (wide && !helps) {
+            if (abs(allX - sumX) < 12 && abs(allY - sumY) < 12) return
+            // What the pointer is on, or the place the first finger rests at.
+            if (!pad) to(downX, downY)
+            helps = true; turned = true; sumX = allX; sumY = allY
+            left(true)
+            return
+        }
         if (helps) {
             val dx = ((allX - sumX) * speed()).toInt(); val dy = ((allY - sumY) * speed()).toInt()
             if (dx != 0) sumX = allX
@@ -87,8 +101,8 @@ class Touch(private val send: (flags: Int, x: Float, y: Float, wheel: Int) -> Un
         }
     }
 
-    /** One of two fingers has gone: with it goes what they held together, or the pointer would jump. */
-    fun fewer() { if (helps) { helps = false; two = true; turned = true; left(false) } }
+    /** One of two fingers has gone: with it goes what they held together. */
+    fun fewer() { over = true; wide = false; if (helps) { helps = false; two = true; turned = true; left(false) } }
 
     fun cancel() { touch++; left(false) }
 }

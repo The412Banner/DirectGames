@@ -409,7 +409,7 @@ class CoreTest {
         fun down(x: Int, y: Int) = t.down(x.toFloat(), y.toFloat(), now, touchpad)
         fun move(x: Int, y: Int, middle: Int = y) = t.move(x.toFloat(), y.toFloat(), middle.toFloat())
         fun second(y: Int) = t.second(y.toFloat())
-        fun helper(x: Int, y: Int) = t.second(0f, now, x.toFloat(), y.toFloat())
+        fun helper(x: Int, y: Int, far: Boolean = false) = t.second(0f, now, x.toFloat(), y.toFloat(), far)
         fun both(x: Int, y: Int) = t.move(0f, 0f, 0f, x.toFloat(), y.toFloat())
         fun fewer() = t.fewer()
         fun up() = t.up(now)
@@ -424,6 +424,17 @@ class CoreTest {
         val d = Hand(false)
         d.down(100, 100); d.rest(500); d.helper(600, 300); d.both(620, 300); d.fewer(); d.up()
         assertEquals("at 100,100; press; by 20,0; lift", d.said())
+        // Far apart it needs no waiting; a finger that trembles is none that moves.
+        val w = Hand(true)
+        w.down(100, 100); w.rest(60); w.helper(900, 300, true); w.both(905, 303); assertEquals("", w.said())
+        w.both(920, 300); w.both(960, 310); w.fewer(); w.both(700, 200); w.up()
+        assertEquals("press; by 40,10; lift", w.said())
+        val f = Hand(false)
+        f.down(100, 100); f.rest(60); f.helper(900, 300, true); f.both(930, 300); f.both(940, 300); f.fewer(); f.up()
+        assertEquals("at 100,100; press; lift; at 100,100; press; by 10,0; lift", f.said())
+        // Two short taps far apart are still the right button.
+        w.rest(1000); w.down(100, 100); w.rest(30); w.helper(900, 300, true); w.fewer(); w.rest(30); w.up(); w.rest(50)
+        assertEquals("right; right up", w.said())
         // At once it is the right button, as before.
         d.rest(1000); d.down(100, 100); d.rest(50); d.helper(600, 300); d.up(); d.rest(50)
         assertEquals("at 100,100; press; lift; right; right up", d.said())
