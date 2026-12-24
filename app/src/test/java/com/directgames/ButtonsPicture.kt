@@ -114,7 +114,7 @@ class ButtonsPicture {
         assertEquals(100, e.number(Picture(red)))
         val blue = e.number(Picture.small(png(64, 64, Color.BLUE))!!.keep())!!
         assertEquals(101, blue)
-        e.change(3) { it.copy(drawing = Drawing(blue)) }
+        e.change(3) { it.copy(drawing = Drawing(blue)) }; lay()
         assertEquals(Color.BLUE, at(shot("buttons-pictures-edit"), 0.7, 0.3))
         assertEquals(blue, Layout.of(l.id).items[3].drawing.picture)
         e.change(3) { it.copy(drawing = Drawing()) }
