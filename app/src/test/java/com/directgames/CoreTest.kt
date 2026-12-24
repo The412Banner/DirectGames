@@ -652,4 +652,32 @@ class CoreTest {
         assertNull(p("drive_c/users/xuser/Desktop/Game.lnk"))
         assertNull(p("readme.txt")); assertNull(p("drive_c/users/../../x")); assertNull(p("drive_c/windows/system.ini"))
     }
+
+    @Test fun `logs keep five starts and no secrets`() {
+        val d = java.nio.file.Files.createTempDirectory("logs").toFile()
+        for (i in 1..7) java.io.File(d, "2026-12-2${i}_10-00-00").apply { mkdirs() }.resolve("wine.log").writeText("x")
+        java.io.File(d, "mine").mkdirs()
+        com.directgames.core.Logs.prune(d, 4)
+        assertEquals(listOf("2026-12-24_10-00-00", "2026-12-25_10-00-00", "2026-12-26_10-00-00", "2026-12-27_10-00-00", "mine"), d.list()!!.sorted())
+        d.deleteRecursively()
+    }
+
+    @Test fun `nothing personal stays in a log`() {
+        val s = com.directgames.core.Scrub
+        s.learn(listOf("SomePlayer", "x", null))
+        s.own(listOf(java.net.InetAddress.getByName("2001:db8:12:34:5:6:7:8"), java.net.InetAddress.getByName("203.0.113.9"), java.net.InetAddress.getByName("192.168.1.5")))
+        assertEquals("env appId=1 steamId=76561********5729 user=<redacted:account>", s.line("env appId=1 steamId=76561197960265729 user=someplayer"))
+        assertEquals("token len=5 prefix=<redacted:token> suffix=<redacted:token>", s.line("token len=5 prefix=eyJhbGciOiJF suffix=SJ9.e30.AAAA"))
+        assertEquals("Using JWT <redacted:jwt>", s.line("Using JWT 25484942796017334"))
+        assertEquals("[U:1:***2373] ok", s.line("[U:1:2932373] ok"))
+        assertEquals("mail <redacted:email>", s.line("mail a.b@c.example"))
+        assertEquals("WN_STEAM_TOKEN=<redacted:token>", s.line("WN_STEAM_TOKEN=abcdefgh"))
+        assertEquals("-AUTH_PASSWORD=<redacted:token> -x", s.line("-AUTH_PASSWORD=1234567890 -x"))
+        assertEquals("from <redacted:ip> and <redacted:ip> to 192.168.1.5", s.line("from 2001:db8:12:34:aaaa::1 and 203.0.113.9 to 192.168.1.5"))
+        // What a log is read for stays.
+        val plain = "0184:err:ole:com_get_class_object class {77a1c827-fcd2-4689-8915-9d613cc5fa3e} not registered"
+        assertEquals(plain, s.line(plain))
+        assertEquals("EResult=5 cmp2-lax1.steamserver.net:27018 key=english Z:\\storage\\Games\\a.exe", s.line("EResult=5 cmp2-lax1.steamserver.net:27018 key=english Z:\\storage\\Games\\a.exe"))
+        assertEquals("{<redacted:guid>}", s.line("{77a1c827-fcd2-4689-8915-9d613cc5fa3e}", strict = true))
+    }
 }

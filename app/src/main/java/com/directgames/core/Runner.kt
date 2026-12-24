@@ -10,7 +10,8 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
-class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File) {
+class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val record: Logs.Run) {
+    private val log get() = record.wine
     fun isAlive() = process.isAlive
     /** For another program in the same Windows. */
     fun toJson() = org.json.JSONObject().put("wine", File(wine.dir, "bin/wine").path).put("env", org.json.JSONObject(env))
@@ -171,16 +172,18 @@ class Runner private constructor(private val process: Process, private val env: 
             val arguments = store?.arguments ?: plain
             env += variables(game.variables) + typed
 
-            val logs = Paths.logs(context).apply { mkdirs() }
-            logs.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(19).forEach { it.delete() }
-            val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-            val log = File(logs, "${game.name.replace(Regex("[^A-Za-z0-9 ._-]"), "")} $stamp.txt")
-            log.writeText(
+            val record = Logs.begin(
+                context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
                     "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
+            val log = record.wine
+            record.dir?.let { d ->
+                if (typed["WINEDEBUG"] == null && variables(game.variables)["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,+loaddll,+timestamp"
+                env["DXVK_LOG_PATH"] = WindowsFolder.path(d)
+            }
             val what = when {
                 store?.instead != null -> store.instead
                 exe.extension.equals("msi", true) -> listOf("msiexec", "/i", WindowsFolder.path(exe))
@@ -197,7 +200,7 @@ class Runner private constructor(private val process: Process, private val env: 
             store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
             val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
-            return Runner(b.start(), env, wine, log)
+            return Runner(b.start(), env, wine, record)
         }
 
         /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */

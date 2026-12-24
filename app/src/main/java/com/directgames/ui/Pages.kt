@@ -166,7 +166,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("Screen", "Games", "Controls", "Components", "Art", "About")
+    val names = listOf("Screen", "Games", "Controls", "Components", "Art", "Logs")
     val turn by activity.turn
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
@@ -202,7 +202,10 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                         }
                     }
                     else -> {
-                        Line("Logs") { open = "logs" }
+                        Line("Record logs", onOff(Settings.logs)) { if (Settings.logs) { Settings.logs = false; version++ } else files { Settings.logs = true; version++ } }
+                        val own = Settings.logPlace.takeIf { it != Logs.DOCUMENTS && it != Logs.DOWNLOADS }
+                        Pick("Save logs in", listOf(Option("Documents", Logs.DOCUMENTS), Option("Downloads", Logs.DOWNLOADS)) + Option(own?.let { File(it).name } ?: "Choose a folder", own ?: "", if (own != null) "Own" else null), Settings.logPlace) { v -> if (v.isEmpty() || v == own) files { open = "place" } else { Settings.logPlace = v; version++ } }
+                        Line("Share logs") { files { open = "logs" } }
                         Text("DirectGames ${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}  ·  ${Phone.current.shortName}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -210,10 +213,22 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
         }
     }
     when (open) {
-        "logs" -> Sheet("Logs", { open = "" }) {
-            val logs = remember { Logs.all(activity) }
-            if (logs.isEmpty()) Text("No logs yet", Modifier.padding(12.dp), color = Color.White)
-            for (l in logs) Line(l.nameWithoutExtension, "Share") { Logs.share(activity, l) }
+        "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }
+        "logs" -> {
+            var busy by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            Sheet("Share logs", { open = "" }) {
+                val games = remember { Logs.games() }
+                fun send(make: () -> File) { busy = true; scope.launch { val r = withContext(Dispatchers.IO) { runCatching(make) }; busy = false; open = ""; r.onSuccess { Logs.share(activity, it) }.onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show() } } }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                else {
+                    if (games.isEmpty()) Text("No game logs yet", Modifier.padding(12.dp), color = Color.White)
+                    for (g in games) Line(g.name, day(File(g, "current/info.txt").lastModified())) {
+                        send { Logs.pack(activity, g) }
+                    }
+                    Line("The app itself") { send { Logs.packApp(activity) } }
+                }
+            }
         }
     }
 }

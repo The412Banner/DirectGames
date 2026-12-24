@@ -203,7 +203,7 @@ class GameActivity : ComponentActivity() {
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
             val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
             runner = r
-            Screen.log(r.log.path)
+            Screen.log(r.record.screen.path)
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
             // Wine's desktop stays open when the game is gone, so the game itself is watched.
@@ -225,6 +225,7 @@ class GameActivity : ComponentActivity() {
             }
             val missing = r.missing()
             r.stop()
+            Logs.end(this, r.record, entry, Screen.stats().frames, if (ending) "closed by the user" else if (shown) "by itself" else why)
             // The log names a file we can bring: get it and try once more.
             if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
                 runner = null
@@ -247,7 +248,12 @@ class GameActivity : ComponentActivity() {
         }
     }
 
-    val log get() = runner?.log
+    /** Hands over what is known about this start. */
+    fun shareLogs() {
+        val r = runner?.record ?: return
+        thread(name = "logs") { runCatching { r.dir?.parentFile?.let { Logs.pack(this, it) } ?: Logs.copy(this, r.wine) }.onSuccess { f -> ui.post { Logs.share(this, f) } } }
+    }
+    val logged get() = runner != null
 
     private val tick = object : Runnable {
         override fun run() {

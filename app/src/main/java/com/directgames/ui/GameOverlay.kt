@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.directgames.core.GameEntry
-import com.directgames.core.Logs
 import com.directgames.core.Look
 import com.directgames.core.Lossless
 import com.directgames.core.Pace
@@ -78,7 +77,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                         var left by remember(problem) { mutableIntStateOf(6) }
                         LaunchedEffect(problem) { while (left > 0) { kotlinx.coroutines.delay(1000); left-- }; a.finish() }
                         PillButton("Back ($left)", main = true, focus = first) { a.finish() }
-                        a.log?.let { log -> PillButton("Share log") { Logs.share(a, log) } }
+                        if (a.logged) PillButton("Share log") { left = 60; a.shareLogs() }
                     }
                 }
             }

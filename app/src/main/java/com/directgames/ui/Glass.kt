@@ -187,6 +187,9 @@ fun showsKeys(): Boolean {
     return wide && remember { InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) } }
 }
 
+@Composable
+private fun showsWide() = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+
 /** The name of a controller's button, as a small sign. */
 @Composable
 fun KeySign(name: String) = Text(
@@ -212,7 +215,7 @@ private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolea
                     .then(if (i == now) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
                     .heightIn(min = 48.dp).padding(horizontal = if (fill) 2.dp else 18.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(name, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (fill) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium) }
+            ) { Text(name, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (!fill) MaterialTheme.typography.bodyMedium else if (names.sumOf { it.length } > 32 && !showsWide()) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge) }
         }
     }
 }

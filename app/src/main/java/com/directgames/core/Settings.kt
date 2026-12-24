@@ -118,6 +118,15 @@ object Settings {
     fun menuLine(tab: Int): String? = data.optString("menuLine$tab").ifEmpty { null }
     fun setMenuLine(tab: Int, line: String) = set("menuLine$tab", line)
 
+    /** Logs of every start, and where they go: Logs.DOCUMENTS, Logs.DOWNLOADS or a folder. */
+    var logs: Boolean
+        get() = data.optBoolean("logs")
+        set(v) = set("logs", v)
+
+    var logPlace: String
+        get() = data.optString("logPlace").ifEmpty { Logs.DOCUMENTS }
+        set(v) = set("logPlace", v)
+
     var autoBackup: Boolean
         get() = data.optBoolean("autoBackup", true)
         set(v) = set("autoBackup", v)
