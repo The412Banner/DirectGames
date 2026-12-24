@@ -1,10 +1,11 @@
 #!/bin/sh
-# apk.sh APP_ONLY.apk BASE_FOLDER OUT.apk - puts the packed parts into the app and signs it.
+# apk.sh APP_ONLY.apk BASE_FOLDER OUT.apk [PARTS_FOLDER] - puts the packed parts into the app and signs it.
 set -e
 here=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 cp "$1" "$t/a.apk"
 mkdir -p "$t/assets/base" && cp "$2"/* "$t/assets/base/"
+if [ -n "$4" ]; then mkdir -p "$t/assets/parts" && cp "$4"/* "$t/assets/parts/"; fi
 # Stored, not squeezed again: the parts are packed already.
 (cd "$t" && zip -q -0 -r a.apk assets)
 zipalign -f -p 4 "$t/a.apk" "$t/b.apk"
