@@ -9,3 +9,5 @@
   not find its entries, for example some of `WINEDLLOVERRIDES`.
 
 Built with `-DANDROID=1 -DARM_DYNAREC=1 -DBAD_SIGNAL=1 -DTERMUX=0 -DHAVE_TRACE=0`, Android level 28 or higher.
+
+It also learned two libraries of Android that Wine's sound part uses: `libaaudio.so` and `liblog.so`.

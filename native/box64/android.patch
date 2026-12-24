@@ -25,28 +25,6 @@ index 7c56747..d022d8b 100644
              #else
              if ((skip = SigSetJmp(emu->jmpbuf, 1)))
              #endif
-diff --git a/src/emu/x64printer.c b/src/emu/x64printer.c
-index 2107d54..1793edf 100644
---- a/src/emu/x64printer.c
-+++ b/src/emu/x64printer.c
-@@ -2316,6 +2316,8 @@ void x64Print(x64emu_t* emu, char* buff, size_t buffsz, const char* func, int ti
-         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIu64 ", %" PRIu64 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (uintptr_t)R_RDX, (uintptr_t)R_RCX);
-     } else if (w == iFpipi) {
-         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIp ", %" PRIi32 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (void*)R_RDX, (int32_t)R_RCX);
-+    } else if (w == iFpipI) {
-+        snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIp ", %" PRIi64 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (void*)R_RDX, (int64_t)R_RCX);
-     } else if (w == iFpipu) {
-         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIp ", %" PRIu32 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (void*)R_RDX, (uint32_t)R_RCX);
-     } else if (w == iFpipL) {
-@@ -3556,6 +3558,8 @@ void x64Print(x64emu_t* emu, char* buff, size_t buffsz, const char* func, int ti
-         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIi32 ", %" PRIp ", %" PRIp ", %" PRIu64 ")", tid, *(void**)(R_RSP), func, (int32_t)R_RDI, (void*)R_RSI, (void*)R_RDX, (uintptr_t)R_RCX);
-     } else if (w == iFEippp) {
-         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIi32 ", %" PRIp ", %" PRIp ", %" PRIp ")", tid, *(void**)(R_RSP), func, (int32_t)R_RDI, (void*)R_RSI, (void*)R_RDX, (void*)R_RCX);
-+    } else if (w == iFEippV) {
-+        snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIi32 ", %" PRIp ", %" PRIp ", %" PRIp ")", tid, *(void**)(R_RSP), func, (int32_t)R_RDI, (void*)R_RSI, (void*)R_RDX, (void*)(R_RSP + 8));
-     } else if (w == iFEpiii) {
-         snprintf(buff, buffsz, "%04d|%p: Calling %s(%" PRIp ", %" PRIi32 ", %" PRIi32 ", %" PRIi32 ")", tid, *(void**)(R_RSP), func, (void*)R_RDI, (int32_t)R_RSI, (int32_t)R_RDX, (int32_t)R_RCX);
-     } else if (w == iFEpipi) {
 diff --git a/src/library_list.h b/src/library_list.h
 index d1a4dd4..1a73c85 100644
 --- a/src/library_list.h
@@ -280,3 +258,15 @@ index af0729b..5ba1864 100644
      {
          void* base_i = ((char*)base) + i * size;
          void* base_j = ((char*)base) + j * size;
+diff --git a/src/wrapped/wrappedlibc_private.h b/src/wrapped/wrappedlibc_private.h
+index 4ae8ab6..33b9908 100644
+--- a/src/wrapped/wrappedlibc_private.h
++++ b/src/wrapped/wrappedlibc_private.h
+@@ -206,6 +206,7 @@ GO(ctermid, pFp)
+ GO(ctime, pFp)
+ GO(ctime_r, pFpp)
+ #ifdef ANDROID
++GO(__system_property_get, iFpp)
+ DATA(_ctype_, 8)
+ #else
+ //DATA(_ctype_, 8) //is it even used on Linux?
