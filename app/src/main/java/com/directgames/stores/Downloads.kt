@@ -78,7 +78,7 @@ object Downloads {
     fun folder(volume: File, title: String) = File(volume, "DirectGames/Games/" + title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "").replace(Regex("\\s+"), " ").trim(' ', '.').ifEmpty { "Game" })
 
     /** The folder of an installed game that this list has made, and nothing else. */
-    fun ours(game: GameEntry): File? = game.origin?.options?.get("folder")?.let { File(it) }?.takeIf { it.parentFile?.path?.endsWith("/DirectGames/Games") == true && it.name.isNotEmpty() && it.name != ".." && it.isDirectory }
+    fun ours(game: GameEntry): File? = game.origin?.options?.get("place")?.let { File(it) }?.takeIf { it.parentFile?.path?.endsWith("/DirectGames/Games") == true && it.name.isNotEmpty() && it.name != ".." && it.isDirectory }
 
     @Synchronized private fun start() {
         if (worker?.isAlive == true) return
@@ -123,7 +123,7 @@ object Downloads {
         val options = r.optJSONObject("options")?.let { o -> o.keys().asSequence().associateWith { o.optString(it) } }.orEmpty()
         val exe = r.optString("exe").takeIf { it.isNotEmpty() && it != "null" }?.let { File(i.folder, it) } ?: com.directgames.core.GameFinder.find(i.folder).firstOrNull()?.exe ?: throw StoreProblem("The game is loaded, but its program was not found")
         val old = Library.load().firstOrNull { it.id == i.id }
-        val origin = Origin(i.game.store, i.game.app, r.optString("version"), options + (old?.origin?.options ?: emptyMap()) + mapOf("folder" to i.folder.path) + (i.language?.let { mapOf("language" to it) } ?: emptyMap()) + if (i.extras.isEmpty()) emptyMap() else mapOf("extras" to i.extras.joinToString("\n")))
+        val origin = Origin(i.game.store, i.game.app, r.optString("version"), (old?.origin?.options ?: emptyMap()) + options + mapOf("place" to i.folder.path) + (i.language?.let { mapOf("language" to it) } ?: emptyMap()) + if (i.extras.isEmpty()) emptyMap() else mapOf("extras" to i.extras.joinToString("\n")))
         val entry = old?.copy(exe = exe.path, origin = origin) ?: GameEntry(i.id, i.game.title, exe.path, r.optString("arguments"), steam = i.game.steam, origin = origin)
         Library.put(entry)
         finished?.invoke(entry)

@@ -390,13 +390,16 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
         }
         else -> {}
     }
+    // Other things to start that came with the game: settings, a map editor.
+    val programs = remember(o.options["programs"]) { Launch.programs(o) }
+    if (programs.isNotEmpty()) Pick("Program", listOf(Option("Game", "")) + programs.map { Option(it.name, it.name) }, o.options["program"] ?: "") { set(o.options + ("program" to it)) }
     // Xbox games bring their saves to the cloud themselves.
     if (o.store == StoreId.XBOX) Line("Cloud saves", onOff(on("saves", false))) { flip("saves", false) }
     else if (o.store != StoreId.AMAZON) Line("Cloud saves", onOff(on("cloud", true))) { flip("cloud", true) }
     val owned = Shelf.find(game)
     fun load() {
         if (owned == null) { Toast.makeText(activity, "Sign in to ${o.store.title} first", Toast.LENGTH_LONG).show(); return }
-        Downloads.add(Downloads.Item(owned, java.io.File(o.options["folder"] ?: return), o.options["language"], o.options["extras"]?.split('\n').orEmpty(), update = true)); onClose()
+        Downloads.add(Downloads.Item(owned, java.io.File(o.options["place"] ?: return), o.options["language"], o.options["extras"]?.split('\n').orEmpty(), update = true)); onClose()
     }
     var newest by remember { mutableStateOf<String?>(null) }
     Line("Update", newest) {

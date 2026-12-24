@@ -4,6 +4,7 @@
 //! No Android parts, so all of it runs and is tested on any machine (`cargo test`).
 
 pub mod amazon;
+pub mod disk;
 pub mod door;
 pub mod epic;
 pub mod gog;
@@ -13,6 +14,8 @@ pub mod qr;
 pub mod steam;
 pub mod steam_start;
 pub mod sync;
+#[cfg(test)]
+pub mod web;
 pub mod xbox;
 
 use serde_json::{json, Map, Value};

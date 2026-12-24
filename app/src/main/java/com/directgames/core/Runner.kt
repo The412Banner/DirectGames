@@ -192,9 +192,24 @@ class Runner private constructor(private val process: Process, private val env: 
                 val seen = top?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "D:\\" + it.replace('/', '\\') }
                 WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen)
             }
-            val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.exe ?: exe).parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
+            val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             return Runner(b.start(), env, wine, log)
+        }
+
+        /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */
+        private fun runOnce(done: File, all: List<List<String>>, dir: File, env: Map<String, String>, wine: Part, log: File) {
+            val mark = all.toString().hashCode().toString(16)
+            if (done.takeIf { it.isFile }?.readText() == mark) return
+            for (c in all) {
+                val program = if (c[0].startsWith("/")) WindowsFolder.path(File(c[0])) else c[0]
+                val b = ProcessBuilder(listOf(File(wine.dir, "bin/wine").path, program) + c.drop(1)).directory(dir).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+                b.environment().apply { clear(); putAll(env - "DG_SOCKET") }
+                val p = b.start()
+                if (!p.waitFor(120, TimeUnit.SECONDS)) p.destroyForcibly()
+            }
+            done.writeText(mark)
         }
 
         /** The Windows components a game gets: the user's choice, or what its files ask for. */
