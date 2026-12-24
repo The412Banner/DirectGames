@@ -48,6 +48,9 @@ extern int memory_file( const char *name, size_t size, void **map );
 extern HDESK input_desktop;
 extern void direct_SetDesktopWindow( HWND hwnd );
 extern BOOL direct_WindowPosChanging( HWND hwnd, UINT flags, BOOL shaped, const struct window_rects *rects );
+/* Our own message to a window of a game. */
+#define WM_DIRECT_WHOLE_SCREEN WM_WINE_FIRST_DRIVER_MSG
+extern LRESULT direct_WindowMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam );
 extern void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
                                      const struct window_rects *rects, struct window_surface *surface );
 extern BOOL direct_CreateWindowSurface( HWND hwnd, BOOL layered, const RECT *rect, struct window_surface **surface );

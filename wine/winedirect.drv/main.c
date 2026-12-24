@@ -168,6 +168,7 @@ static const struct user_driver_funcs funcs =
     .pWindowPosChanging = direct_WindowPosChanging,
     .pCreateWindowSurface = direct_CreateWindowSurface,
     .pWindowPosChanged = direct_WindowPosChanged,
+    .pWindowMessage = direct_WindowMessage,
     .pClipClientSurfaces = direct_ClipClientSurfaces,
     .pSysCommand = direct_SysCommand,
     .pVulkanInit = direct_VulkanInit,

@@ -268,6 +268,41 @@ BOOL direct_CreateWindowSurface( HWND hwnd, BOOL layered, const RECT *rect, stru
 
 /* the part of a window that a game draws with Vulkan */
 
+/* A game whose window is as big as the screen means to fill it. With a title bar and edges its picture
+ * would be squeezed between them, so they go. Not on the desktop with a taskbar, and not for a window
+ * the user has maximized: that one is to be made smaller again. */
+static BOOL wants_whole_screen( HWND top, RECT *screen )
+{
+    DWORD style = NtUserGetWindowLongW( top, GWL_STYLE );
+    UINT dpi = NtUserGetDpiForWindow( top );
+    RECT rect;
+
+    if (!is_top_level( top ) || !is_shown( top ) || (style & WS_CAPTION) != WS_CAPTION ||
+        (style & (WS_MAXIMIZE | WS_CHILD))) return FALSE;
+    if (is_user_desktop( NtUserGetDesktopWindow() ) || !is_shown_desktop()) return FALSE;
+    if (!NtUserGetWindowRect( NtUserGetDesktopWindow(), screen, dpi ) || !NtUserGetWindowRect( top, &rect, dpi )) return FALSE;
+    return rect.right - rect.left >= screen->right - screen->left && rect.bottom - rect.top >= screen->bottom - screen->top;
+}
+
+LRESULT direct_WindowMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam )
+{
+    static const DWORD ex_edges = WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE;
+    static HWND last;
+    static int times;
+    RECT screen;
+
+    if (msg != WM_DIRECT_WHOLE_SCREEN || !wants_whole_screen( hwnd, &screen )) return 0;
+    /* A game that insists on its title bar gets it in the end. */
+    if (hwnd != last) { last = hwnd; times = 0; }
+    if (++times > 4) return 0;
+    TRACE( "%p fills the screen without its frame\n", hwnd );
+    NtUserSetWindowLong( hwnd, GWL_STYLE, NtUserGetWindowLongW( hwnd, GWL_STYLE ) & ~(WS_CAPTION | WS_THICKFRAME), FALSE );
+    NtUserSetWindowLong( hwnd, GWL_EXSTYLE, NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ) & ~ex_edges, FALSE );
+    NtUserSetWindowPos( hwnd, 0, screen.left, screen.top, screen.right - screen.left, screen.bottom - screen.top,
+                        SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE );
+    return 0;
+}
+
 static void game_surface_send( HWND hwnd, BOOL attached )
 {
     struct dg_message msg = { DG_CLIENT, { HandleToLong( hwnd ) } };
@@ -283,6 +318,8 @@ static void game_surface_send( HWND hwnd, BOOL attached )
         msg.v[4] = rect.bottom - rect.top;
         msg.v[5] = is_shown( hwnd );
         msg.v[6] = HandleToLong( top );
+        /* Its own thread does it, when it has time for messages. */
+        if (wants_whole_screen( top, &rect )) NtUserPostMessage( top, WM_DIRECT_WHOLE_SCREEN, 0, 0 );
     }
     link_send( &msg, -1 );
 }
