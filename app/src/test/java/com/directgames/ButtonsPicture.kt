@@ -54,9 +54,9 @@ class ButtonsPicture {
         val c = at.getValue("cross")
         touch(MotionEvent.ACTION_CANCEL, 0f to 0f)
         touch(MotionEvent.ACTION_DOWN, c.x + 40 to c.y)
-        v.arranging = true
+        v.editing = true
         shot("buttons-move")
-        v.arranging = false; v.keys = true; v.build(); lay()
+        v.editing = false; v.layout = com.directgames.play.Layout.of("keys"); lay()
         shot("buttons-keys")
     }
 }

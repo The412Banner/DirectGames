@@ -76,6 +76,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                 }
             }
         }
+        a.editor?.let { e -> DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }; EditorPanel(e) }
         Notes(a.notes)
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
@@ -144,11 +145,9 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     4 -> {
                                         Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), Settings.touchButtons) { Settings.touchButtons = it; version++ }
                                         if (Settings.touchButtons != "off") {
-                                            Pick("Button layout", listOf(Option("Controller", false), Option("Keyboard and mouse", true)), a.keys) { a.keys(it) }
+                                            LayoutLines(a.layout, { a.editLayout() }) { a.layout(it) }
                                             Pick("Button size", percents(70, 80, 90, 100, 110, 120), Settings.touchSize) { Settings.touchSize = it; a.redrawButtons(); version++ }
                                             Pick("Button opacity", percents(20, 40, 60, 80, 100), Settings.touchOpacity) { Settings.touchOpacity = it; a.redrawButtons(); version++ }
-                                            Line("Move buttons") { a.arrange(true) }
-                                            if (Settings.touchPlaces.isNotEmpty()) Line("Buttons back in place") { Settings.touchPlaces = emptyMap(); a.redrawButtons(); version++ }
                                         }
                                         Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), Settings.touchpad) { Settings.touchpad = it; version++ }
                                         Pick("Pointer speed", percents(60, 90, 120, 160, 200), Settings.pointerSpeed) { Settings.pointerSpeed = it; version++ }

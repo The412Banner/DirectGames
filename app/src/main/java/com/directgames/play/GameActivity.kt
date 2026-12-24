@@ -101,8 +101,8 @@ class GameActivity : ComponentActivity() {
             setOnGenericMotionListener { _, e -> mouse(e) }
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
-        buttons = OnScreen(this, { s -> if (inGame) pads?.screen(s) }, finger, { relative || Settings.touchpad || keys }) { if (arranging) arrange(false) else { buttons.release(); menu = true } }
-        buttons.keys = entry.keys
+        buttons = OnScreen(this, { s -> if (inGame && buttons.layout.pad) pads?.screen(s) }, finger, { relative || Settings.touchpad || !buttons.layout.pad }, { keyboard() }) { buttons.release(); menu = true }
+        buttons.layout = Layout.of(entry.layout)
         buttons.visibility = View.GONE
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
         val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "", entry.hudPlace ?: Settings.hudPlace) { x, y ->
@@ -387,8 +387,6 @@ class GameActivity : ComponentActivity() {
 
     /** The on-screen buttons are shown at the moment. */
     var touching by mutableStateOf(false); private set
-    /** They are being moved to other places. */
-    var arranging by mutableStateOf(false); private set
 
     private fun showButtons() {
         val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Settings.touchButtons) {
@@ -406,15 +404,20 @@ class GameActivity : ComponentActivity() {
 
     fun redrawButtons() = buttons.build()
 
-    /** The buttons on the screen are those of a keyboard and a mouse, for games without controller support. */
-    val keys get() = game?.keys == true
-    fun keys(on: Boolean) { buttons.release(); pads?.screen(null); keep { it.copy(keys = on) }; buttons.keys = on; buttons.build() }
+    /** Which buttons are on the screen in this game. */
+    val layout get() = game?.layout
+    fun layout(id: String?) { buttons.release(); pads?.screen(null); keep { it.copy(layout = id) }; buttons.layout = Layout.of(id) }
 
-    /** Lets the user move the buttons; their menu key ends it. */
-    fun arrange(on: Boolean) {
-        arranging = on
-        buttons.arranging = on
-        if (on) { menu = false; buttons.build() }
+    /** The buttons are being changed. */
+    var editor by mutableStateOf<LayoutEditor?>(null); private set
+    private val arranging get() = editor != null
+
+    fun editLayout() {
+        menu = false
+        val (w, h) = buttons.sizeDp
+        val l = Layout.of(game?.layout)
+        if (!l.own && w > 0) layout(Layout.copy(l, w, h).id)
+        editor = LayoutEditor(buttons) { editor = null; showButtons() }
         showButtons()
     }
 
@@ -482,7 +485,7 @@ class GameActivity : ComponentActivity() {
 
     // ---- input
 
-    private val inGame get() = !menu && problem == null
+    private val inGame get() = !menu && problem == null && editor == null
 
     /** Something in the menu is selected; [lost] goes up when a button finds nothing selected. */
     var selected = false
@@ -517,6 +520,7 @@ class GameActivity : ComponentActivity() {
             return true
         }
         if (!inGame) {
+            editor?.let { ed -> if (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B) { if (e.action == KeyEvent.ACTION_UP) ed.done(); return true } }
             if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
                 if (picks.open != null) picks.open = null else { menu = false; view.requestFocus() }
                 return true

@@ -91,11 +91,6 @@ object Settings {
         get() = data.optInt("touchOpacity", 60)
         set(v) = set("touchOpacity", v)
 
-    /** How far the user moved each of them from its usual place, in dp. */
-    var touchPlaces: Map<String, Pair<Float, Float>>
-        get() = data.optJSONObject("touchPlaces")?.let { o -> o.keys().asSequence().associateWith { k -> o.getJSONArray(k).let { it.getDouble(0).toFloat() to it.getDouble(1).toFloat() } } }.orEmpty()
-        set(v) = set("touchPlaces", if (v.isEmpty()) null else JSONObject().apply { for ((k, p) in v) put(k, org.json.JSONArray().put(p.first.toDouble()).put(p.second.toDouble())) })
-
     /** The screen moves the pointer like a laptop's touchpad. */
     var touchpad: Boolean
         get() = data.optBoolean("touchpad")

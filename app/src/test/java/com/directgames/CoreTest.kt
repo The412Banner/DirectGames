@@ -603,10 +603,40 @@ class CoreTest {
         // Shooting and aiming with one thumb; it does not slide on to another button.
         f.down(2, at("left").x, at("left").y)
         f.move(2, at("right").x, at("right").y)
-        assertEquals(setOf(0x11, 0x20, com.directgames.play.MOUSE or 1), keys)
+        assertEquals(setOf(0x11, 0x20, com.directgames.play.Act.LEFT), keys)
         assertEquals(at("right").x - at("left").x, turned.single().first)
         f.up(2); f.up(1)
         assertTrue(keys.isEmpty())
         assertTrue(!f.down(3, 416f, 200f))
+    }
+
+    @Test fun `a layout from Winlator is read, played and written again`() {
+        val text = """{"id":8,"name":"Test","cursorSpeed":1,"groups":[{"name":"off","visible":false}],"customIcons":[{"id":"100","png":"aGk="}],"elements":[
+            {"type":"D_PAD","shape":"CIRCLE","bindings":["KEY_W","KEY_D","KEY_S","KEY_A"],"scale":1,"x":0.1,"y":0.7,"toggleSwitch":false,"text":"","iconId":0},
+            {"type":"BUTTON","shape":"RECT","bindings":["KEY_CTRL","NONE","NONE","NONE"],"scale":2,"x":0.9,"y":0.7,"toggleSwitch":true,"text":"","iconId":100,"combos":[[0,["KEY_UP"]]]},
+            {"type":"DYNAMIC_STICK","shape":"CIRCLE","bindings":["GAMEPAD_LEFT_THUMB_UP","GAMEPAD_LEFT_THUMB_RIGHT","GAMEPAD_LEFT_THUMB_DOWN","GAMEPAD_LEFT_THUMB_LEFT"],"scale":1,"x":0.5,"y":0.5,"areaWidthRatio":0.3,"areaHeightRatio":0.6,"stickRadiusRatio":0.05},
+            {"type":"RANGE_BUTTON","shape":"CIRCLE","bindings":["NONE","NONE","NONE","NONE"],"scale":0.85,"x":0.5,"y":0.06,"range":"FROM_0_TO_9"},
+            {"type":"BUTTON","shape":"CIRCLE","bindings":["KEY_E"],"scale":1,"x":0.2,"y":0.2,"groupId":"off"},
+            {"type":"BUTTON","shape":"CIRCLE","bindings":["SOMETHING_NEW"],"scale":1,"x":0.2,"y":0.2}]}"""
+        val l = com.directgames.play.Layout.read(org.json.JSONObject(text), "x")
+        assertEquals(7, l.items.size)
+        assertTrue(l.pad)
+        val b = l.items[1]
+        assertEquals(listOf(0x1d, 0x148), b.acts)
+        assertEquals("100", b.picture)
+        assertEquals(listOf(2, 3, 4, 5), l.items.drop(3).map { it.acts.single() })
+        val again = com.directgames.play.Layout.read(l.toJson(), "x")
+        assertEquals(l.items.map { it.copy(area = null, radius = null) }, again.items.map { it.copy(area = null, radius = null) })
+        assertEquals(l.pictures, again.pictures)
+        // One tap keeps it pressed, the next lets go; the cross presses W and D together.
+        var keys = emptySet<Int>()
+        val all = l.controls(832f, 468f, 1f)
+        val f = com.directgames.play.Fingers(all, { keys = it.keys })
+        f.down(1, all[1].x, all[1].y); f.up(1)
+        assertEquals(setOf(0x1d, 0x148), keys)
+        f.down(2, all[0].x + 30, all[0].y - 30)
+        assertEquals(setOf(0x1d, 0x148, 0x11, 0x20), keys)
+        f.up(2); f.down(1, all[1].x, all[1].y); f.up(1)
+        assertTrue(keys.isEmpty())
     }
 }

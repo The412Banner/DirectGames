@@ -43,6 +43,12 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Game"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <activity
+            android:name=".play.EditorActivity"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Game"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
         <service android:name=".play.PlayService" android:exported="false" />
         <service android:name=".stores.LoadService" android:exported="false" />
         <provider android:name=".core.LogProvider" android:authorities="com.directgames.logs" android:exported="false" android:grantUriPermissions="true" />
