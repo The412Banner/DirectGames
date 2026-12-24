@@ -22,13 +22,17 @@ const USAGE_GPU_COLOR: u64 = 1 << 9;
 const USAGE_OVERLAY: u64 = 1 << 11;
 const FORMAT_RGBA8: u32 = 1;
 
-const NEEDED: [&CStr; 6] = [
+const NEEDED: [&CStr; 9] = [
     c"VK_ANDROID_external_memory_android_hardware_buffer",
     c"VK_KHR_external_semaphore_fd",
     c"VK_KHR_external_fence_fd",
     c"VK_EXT_queue_family_foreign",
     c"VK_EXT_map_memory_placed",
     c"VK_EXT_external_memory_host",
+    // For OpenGL (Zink).
+    c"VK_EXT_robustness2",
+    c"VK_EXT_custom_border_color",
+    c"VK_EXT_line_rasterization",
 ];
 
 fn fail(what: &str) -> ! {

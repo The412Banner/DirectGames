@@ -1,7 +1,7 @@
 //! Instance and device creation: hides the driver's own window extensions and adds what our screen
 //! buffers need.
 
-use crate::{driver, fill, log, memory, shaders, textures};
+use crate::{api, driver, fill, log, memory, shaders, textures, timing};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub struct Instance {
     pub raw: ash::Instance,
+    /// What draws through it, as far as it says so itself, see api.rs.
+    pub api: i32,
 }
 
 pub struct Device {
@@ -28,6 +30,14 @@ pub struct Device {
     pub cache_id: [u8; 16],
     /// A family of queues the game uses.
     pub family: u32,
+    /// What draws with it, see api.rs.
+    pub api: i32,
+}
+
+/// The app has a display that can show HDR, and the user wants it.
+pub fn hdr() -> bool {
+    static HDR: OnceLock<bool> = OnceLock::new();
+    *HDR.get_or_init(|| std::env::var("DG_HDR").is_ok_and(|v| v == "1"))
 }
 
 impl Device {
@@ -64,7 +74,7 @@ pub fn any_device() -> Option<Arc<Device>> {
 }
 
 /// Instance extensions we answer ourselves.
-const INSTANCE_OURS: [&CStr; 3] = [c"VK_KHR_surface", c"VK_EXT_headless_surface", c"VK_KHR_get_surface_capabilities2"];
+const INSTANCE_OURS: [&CStr; 4] = [c"VK_KHR_surface", c"VK_EXT_headless_surface", c"VK_KHR_get_surface_capabilities2", c"VK_EXT_swapchain_colorspace"];
 
 /// Anything that belongs to a driver's own window system.
 fn window_extension(name: &CStr) -> bool {
@@ -73,7 +83,7 @@ fn window_extension(name: &CStr) -> bool {
         || n.ends_with(b"_surface")
         || [&b"swapchain"[..], b"surface_maintenance", b"surface_protected", b"present_id", b"present_wait", b"present_mode",
             b"present_timing", b"presentable_image", b"incremental_present", b"display_timing", b"native_buffer", b"KHR_display",
-            b"display_control", b"display_surface", b"surface_counter", b"get_surface", b"latency"]
+            b"display_control", b"display_surface", b"surface_counter", b"get_surface", b"latency", b"hdr_metadata"]
             .iter().any(|w| n.windows(w.len()).any(|x| x == *w))
 }
 
@@ -134,7 +144,7 @@ pub unsafe extern "system" fn create_instance(info: *const vk::InstanceCreateInf
     match e.create_instance(&copy, None) {
         Ok(raw) => {
             *out = raw.handle();
-            INSTANCES.lock().unwrap().push(Arc::new(Instance { raw }));
+            INSTANCES.lock().unwrap().push(Arc::new(Instance { raw, api: api::of(&app) }));
             vk::Result::SUCCESS
         }
         Err(r) => { log!("driver refuses an instance: {r:?}"); r }
@@ -155,6 +165,10 @@ pub unsafe extern "system" fn device_extensions(gpu: vk::PhysicalDevice, layer: 
         Ok(mut list) => {
             list.retain(|x| !x.extension_name_as_c_str().is_ok_and(window_extension));
             list.push(property(c"VK_KHR_swapchain", 70));
+            // Our screen buffers can be seen in their plain and their sRGB form (swapchain.rs).
+            list.push(property(c"VK_KHR_swapchain_mutable_format", 1));
+            if hdr() { list.push(property(c"VK_EXT_hdr_metadata", 2)); }
+            if timing::on() { for n in timing::OURS { list.push(property(n, 1)); } }
             if places(&i, gpu) {
                 for n in memory::OURS { if !list.iter().any(|x| x.extension_name_as_c_str() == Ok(n)) { list.push(property(n, 1)); } }
             }
@@ -174,6 +188,7 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         if have.iter().any(|x| x.extension_name_as_c_str() == Ok(n)) { list.push(n); } else { log!("driver has no {n:?}"); }
     }
     let mut copy = *info;
+    timing::take_features(&mut copy);
     let mut placed = false;
     if places(&instance, gpu) {
         placed = memory::take_feature(&mut copy);
@@ -201,6 +216,8 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         placed: None,
         textures: unpack,
         family: (*info).p_queue_create_infos.as_ref().map_or(0, |q| q.queue_family_index),
+        // Now, because libraries stay loaded: a program that has tried DirectX 10 once is not one for ever.
+        api: api::exact(instance.api),
         cache_id: instance.raw.get_physical_device_properties(gpu).pipeline_cache_uuid,
         instance,
         raw,
@@ -232,7 +249,7 @@ mod tests {
     #[test]
     fn window_extensions_are_told_apart() {
         for n in [c"VK_KHR_swapchain", c"VK_KHR_android_surface", c"VK_KHR_present_wait2", c"VK_EXT_swapchain_maintenance1",
-                  c"VK_ANDROID_native_buffer", c"VK_GOOGLE_display_timing", c"VK_KHR_get_surface_capabilities2"] {
+                  c"VK_ANDROID_native_buffer", c"VK_GOOGLE_display_timing", c"VK_EXT_hdr_metadata", c"VK_EXT_swapchain_colorspace", c"VK_KHR_get_surface_capabilities2"] {
             assert!(window_extension(n), "{n:?}");
         }
         for n in [c"VK_KHR_external_memory_fd", c"VK_EXT_external_memory_host", c"VK_KHR_maintenance5",

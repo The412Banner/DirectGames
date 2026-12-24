@@ -2,12 +2,13 @@
 
 mod desktop;
 pub mod engine;
-mod ndk;
+pub mod ndk;
+pub mod post;
 
 use dglink::{kind, Message};
 use engine::{Event, Handle};
 use jni::objects::{JClass, JFloatArray, JObject, JString};
-use jni::sys::{jboolean, jfloat, jint, JNIEnv as RawEnv, jobject};
+use jni::sys::{jboolean, jfloat, jint, jstring, JNIEnv as RawEnv, jobject};
 use jni::JNIEnv;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -21,14 +22,23 @@ fn post(e: Event) {
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_directgames_play_Screen_start(mut env: JNIEnv, _: JClass, name: JString, w: jint, h: jint, hz: jfloat) -> jboolean {
-    let Ok(name) = env.get_string(&name) else { return 0 };
+pub extern "system" fn Java_com_directgames_play_Screen_start(mut env: JNIEnv, _: JClass, name: JString, w: jint, h: jint, hz: jfloat, nits: JFloatArray) -> jboolean {
+    let Ok(name) = env.get_string(&name).map(String::from) else { return 0 };
+    let mut n = [0f32; 3];
+    let _ = env.get_float_array_region(&nits, 0, &mut n);
     let mut slot = ENGINE.lock().unwrap();
     if let Some(old) = slot.take() { old.post(Event::Stop); }
-    match engine::start(&String::from(name), w, h, hz) {
+    ndk::log_ends();
+    match engine::start(&name, w, h, hz, [n[0].round() as i32, n[1].round() as i32, (n[2] * 10_000.0).round() as i32]) {
         Ok(handle) => { *slot = Some(handle); 1 }
         Err(e) => { ndk::log(&format!("screen does not start: {e}")); 0 }
     }
+}
+
+/// The file the engine writes its messages to.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_log(mut env: JNIEnv, _: JClass, file: JString) {
+    if let Ok(f) = env.get_string(&file) { ndk::log_to(&String::from(f)); }
 }
 
 #[no_mangle]
@@ -73,13 +83,60 @@ pub extern "system" fn Java_com_directgames_play_Screen_limit(_: JNIEnv, _: JCla
     post(Event::Limit(fps));
 }
 
+/// 0 = whole picture, 1 = stretched, 2 = filling.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_shape(_: JNIEnv, _: JClass, shape: jint) {
+    post(Event::Shape(match shape { 1 => desktop::Shape::Stretched, 2 => desktop::Shape::Filling, _ => desktop::Shape::Whole }));
+}
+
+/// The phone's clipboard holds a text.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_offer(_: JNIEnv, _: JClass) { post(Event::Offer); }
+
+/// The phone's text, after Windows wanted it.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_paste(mut env: JNIEnv, _: JClass, text: JString) {
+    if let Ok(t) = env.get_string(&text) { post(Event::Paste(String::from(t))); }
+}
+
+/// The text copied last in Windows.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_copied(env: JNIEnv, _: JClass) -> jstring {
+    let text = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().copied.1.clone()).unwrap_or_default();
+    env.new_string(text).map_or(std::ptr::null_mut(), JString::into_raw)
+}
+
+/// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_options(_: JNIEnv, _: JClass, vsync: jint, graph: jboolean) {
+    post(Event::Options([vsync, graph as i32]));
+}
+
+/// The display's refresh rate and the pictures a second that will be shown (0 = any number).
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_refresh(_: JNIEnv, _: JClass, hz: jfloat, shown: jfloat) {
+    post(Event::Refresh { hz, shown });
+}
+
+/// The user's choices in the order of Look.kt, LSFG's shaders and the driver file (both may be null).
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_look(mut env: JNIEnv, _: JClass, values: JFloatArray, shaders: JString, driver: JString) {
+    let mut v = [0f32; 17];
+    if env.get_float_array_region(&values, 0, &mut v).is_err() { return; }
+    let mut text = |s: &JString| if s.is_null() { None } else { env.get_string(s).ok().map(String::from) };
+    let (shaders, driver) = (text(&shaders), text(&driver));
+    post(Event::Look(post::Look::from(&v), shaders, driver));
+}
+
 /// Fills: processes, games, frames per second, slowest 1 % in ms, frames, width, height, relative
 /// pointer (0/1), ms to the first picture, ordinary windows on screen
 /// (0/1), slowest 0.1 % and 0.01 % in ms, frames per second
-/// that reached the display, shaders being built, shaders built.
+/// that reached the display, shaders being built, shaders built, what the game draws with,
+/// pictures are made in between (0/1), HDR (0/1), text boxes taken (negative: typing is over),
+/// how often Windows wanted the phone's text, how often a text was copied.
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
     let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };
-    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32];
+    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32, s.api as f32, s.made as i32 as f32, s.hdr as i32 as f32, s.typing as f32, s.wanted as f32, s.copied.0 as f32];
     let _ = env.set_float_array_region(&out, 0, &v);
 }

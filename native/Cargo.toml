@@ -1,16 +1,22 @@
 [workspace]
 resolver = "2"
-members = ["dgdriver", "dglink", "dgpads", "dgprobe", "dgscreen", "dgvk"]
+members = ["dgdriver", "dglink", "dgpads", "dgprobe", "dgscreen", "dgvk", "bannerlator/waylandrs/common", "bannerlator/waylandrs/fx", "bannerlator/waylandrs/framegen"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "GPL-3.0-or-later"
+authors = ["The412Banner"]
 
 [workspace.dependencies]
 ash = { version = "0.38", default-features = false, features = ["std", "debug"] }
 libc = "0.2"
 jni = { version = "0.21", default-features = false }
+# Effects, upscaling and frame generation, as they are in Bannerlator (see bannerlator/README.md).
+bwl_common = { path = "bannerlator/waylandrs/common" }
+bwl_fx = { path = "bannerlator/waylandrs/fx" }
+bwl_framegen = { path = "bannerlator/waylandrs/framegen" }
 
 [profile.release]
 opt-level = 3

@@ -31,8 +31,11 @@ object Components {
     private val installed get() = File(Paths.components, "base.json")
     private fun bundled(context: Context) = context.assets.open("base/base.json").use { it.reader().readText() }
 
+    /** For the page tests, which have no parts. */
+    internal var pretend = false
+
     /** Whether the parts that came with this version of the app are in place. */
-    fun ready(context: Context): Boolean = runCatching { installed.readText() == bundled(context) }.getOrDefault(false)
+    fun ready(context: Context): Boolean = pretend || runCatching { installed.readText() == bundled(context) }.getOrDefault(false)
     fun isUpdate() = installed.isFile || File(Paths.components, "ready").exists()
 
     fun list(): List<Part> = PartType.entries.flatMap { list(it) }
@@ -61,6 +64,14 @@ object Components {
     }
 
     const val PHONE_DRIVER = "Phone's own"
+
+    private val wineVersion = Regex("(\\d+)(?:\\.0)?-(\\d+(?:\\.\\d+)*)")
+
+    /** The same Proton goes by "DroidDeck-Proton 11-19.1" and "11.0-19.1-arm64ec". */
+    fun sameWine(a: String, b: String): Boolean {
+        fun version(n: String) = wineVersion.find(n)?.let { it.groupValues[1] + "-" + it.groupValues[2] }
+        return "GE" !in a && "GE" !in b && version(a) != null && version(a) == version(b)
+    }
 
     fun remove(part: Part) {
         if (!part.ours) Wipe.folder(part.dir)

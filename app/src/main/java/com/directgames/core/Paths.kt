@@ -15,6 +15,8 @@ object Paths {
 
     val components get() = File(files, "components")
     val template get() = File(files, "template")
+    /** Files made for all games of one Wine. */
+    val shared get() = File(files, "shared")
     val games get() = File(files, "games")
     val library get() = File(files, "library.json")
     val settings get() = File(files, "settings.json")

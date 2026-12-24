@@ -1,6 +1,7 @@
 package com.directgames.core
 
 import android.content.Context
+import com.directgames.stores.Start
 import java.io.File
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -9,20 +10,16 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
-class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val log: File, /** The game has left a list of its shaders. */ val known: Boolean) {
+class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val record: Logs.Run) {
+    private val log get() = record.wine
     fun isAlive() = process.isAlive
+    /** For another program in the same Windows. */
+    fun toJson() = org.json.JSONObject().put("wine", File(wine.dir, "bin/wine").path).put("env", org.json.JSONObject(env))
 
     /** Whether a program that is not one of Wine's own helpers is running. */
     fun gameRuns(): Boolean = processes(env.getValue("WINEPREFIX")).any { pid ->
         val name = runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
         name.endsWith(".exe") && name !in helpers
-    }
-
-    /** Which DirectX the game draws with, for the HUD: DXVK and VKD3D name it in the log. */
-    fun engine(): String? {
-        val text = runCatching { log.readText() }.getOrNull() ?: return null
-        return listOf("vkd3d-proton" to "D3D12", "D3D11InternalCreateDevice" to "D3D11", "D3D10" to "D3D10", "D3D8" to "D3D8", "D3D9" to "D3D9")
-            .map { (mark, name) -> text.lastIndexOf(mark) to name }.filter { it.first >= 0 }.maxByOrNull { it.first }?.second ?: "Vulkan"
     }
 
     /** The part that brings the file this start failed on. */
@@ -73,6 +70,8 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("HOME", home.path)
                 put("USER", "player")
                 put("TMPDIR", temp.path)
+                // Windows then speaks the phone's language, and games that ask it do, too.
+                put("LC_ALL", java.util.Locale.getDefault().let { "${it.language}_${it.country.ifEmpty { "US" }}.UTF-8" })
                 put("PATH", File(wine.dir, "bin").path + ":/system/bin")
                 put("LD_LIBRARY_PATH", listOf(names.path, helpers.path, "/system/lib64").joinToString(":"))
                 put("FONTCONFIG_PATH", helpers.path)
@@ -90,6 +89,14 @@ class Runner private constructor(private val process: Process, private val env: 
                 put("FEX_HALFBARRIERTSOENABLED", "0")
                 put("FEX_X87REDUCEDPRECISION", "1")
                 put("FEX_MULTIBLOCK", "1")
+                // OpenGL games: our own OpenGL (wine/opengl), with its work on a second core.
+                put("WINE_USE_EGL", "1")
+                put("mesa_glthread", "true")
+                // Its frame graph; our Vulkan part tells it when to show.
+                put("GALLIUM_HUD", ".x4.y10.w96.h30fps")
+                // Many games read controllers through SDL. Its own raw way gets nothing under Wine in
+                // some of them (Balatro); this leads it to XInput, our direct way.
+                put("SDL_JOYSTICK_RAWINPUT", "0")
                 put("DXVK_LOG_LEVEL", "info")
                 put("DXVK_LOG_PATH", "none")
                 put("VKD3D_DEBUG", "info")
@@ -107,10 +114,10 @@ class Runner private constructor(private val process: Process, private val env: 
             return b.start()
         }
 
-        /** Starts [game], or [program] (an installer the user picked) in the game's Windows. */
-        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet()): Runner {
+        /** Starts [game], or [program] (an installer the user picked) in the game's Windows, or only its [desktop]. */
+        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false, ready: (() -> Start)? = null): Runner {
             val exe = program ?: File(game.exe)
-            if (!exe.isFile) throw IOException("The game's file is gone. Is the SD card in?")
+            if (!exe.isFile && !desktop) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
             val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
             val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
@@ -120,9 +127,13 @@ class Runner private constructor(private val process: Process, private val env: 
             Paths.run.mkdirs()
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, dxvk, vkd3d, windowsParts)
+            val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
+            if (program != null) WindowsFolder.loosen(game)
+            // The store of the game has its say as soon as the game's Windows is there.
+            val store = ready?.invoke()
 
             val env = environment(prefix, wine, driver?.let { Components.driverFile(it.dir) }).toMutableMap()
-            val caches = File(game.folder, "cache").apply { mkdirs() }
+            val caches = caches(game).apply { mkdirs() }
             // Turnip keeps finished shaders by itself, but on Android only when told to.
             env["MESA_SHADER_CACHE_DIR"] = caches.path
             env["MESA_SHADER_CACHE_DISABLE"] = "false"
@@ -147,29 +158,69 @@ class Runner private constructor(private val process: Process, private val env: 
             env["DXVK_ASYNC"] = "1"
             env["DXVK_GPLASYNCCACHE"] = "1"
 
-            val (typed, arguments) = startOptions(game.arguments)
+            // Our Vulkan part offers it, and DXVK then tells games.
+            if (Hdr.on(context)) { env["DG_HDR"] = "1"; env["DXVK_HDR"] = "1" }
+
+            store?.let { s ->
+                env += s.env
+                if (s.overrides.isNotEmpty()) env["WINEDLLOVERRIDES"] = s.overrides.joinToString(";") + ";" + env["WINEDLLOVERRIDES"]
+            }
+            val (typed, plain) = startOptions(game.arguments)
+            val arguments = store?.arguments ?: plain
             env += variables(game.variables) + typed
 
-            val logs = Paths.logs(context).apply { mkdirs() }
-            logs.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(19).forEach { it.delete() }
-            val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-            val log = File(logs, "${game.name.replace(Regex("[^A-Za-z0-9 ._-]"), "")} $stamp.txt")
-            log.writeText(
+            val record = Logs.begin(
+                context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
                     "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${vkd3d?.name}\nTranslator: ${fex.name}\nSync: ${sync.title}\nWindows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
             )
+            val log = record.wine
+            record.dir?.let { d ->
+                if (typed["WINEDEBUG"] == null && variables(game.variables)["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,+loaddll,+timestamp"
+                env["DXVK_LOG_PATH"] = WindowsFolder.path(d)
+            }
             val what = when {
+                store?.instead != null -> store.instead
                 exe.extension.equals("msi", true) -> listOf("msiexec", "/i", WindowsFolder.path(exe))
                 exe.extension.equals("bat", true) || exe.extension.equals("cmd", true) -> listOf("cmd", "/c", WindowsFolder.path(exe))
-                else -> listOf(WindowsFolder.path(exe)) + if (program == null) arguments else emptyList()
+                else -> listOf(WindowsFolder.path(store?.exe ?: exe)) + if (program == null) arguments else emptyList()
             }
-            val command = listOf(File(wine.dir, "bin/wine").path, "explorer", "/desktop=dg,$size") + what
-            val b = ProcessBuilder(command).directory(exe.parentFile).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            // By this name Wine knows the desktop that has a taskbar and a Start menu.
+            val command = listOf(File(wine.dir, "bin/wine").path, "explorer") + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what
+            if (desktop) {
+                val own = drives.firstOrNull { it.letter == 'g' }?.folder
+                val seen = own?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "G:\\" + it.replace('/', '\\') }
+                WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen, drives.map { it.name to "${it.letter.uppercase()}:\\" })
+            }
+            store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
+            val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
-            val known = caches.listFiles().orEmpty().any { it.name.endsWith(".dxvk-cache") && it.length() > 4096 }
-            return Runner(b.start(), env, wine, log, known)
+            return Runner(b.start(), env, wine, record)
+        }
+
+        /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */
+        private fun runOnce(done: File, all: List<List<String>>, dir: File, env: Map<String, String>, wine: Part, log: File) {
+            val mark = all.toString().hashCode().toString(16)
+            if (done.takeIf { it.isFile }?.readText() == mark) return
+            for (c in all) {
+                val program = if (c[0].startsWith("/")) WindowsFolder.path(File(c[0])) else c[0]
+                val b = ProcessBuilder(listOf(File(wine.dir, "bin/wine").path, program) + c.drop(1)).directory(dir).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+                b.environment().apply { clear(); putAll(env - "DG_SOCKET") }
+                val p = b.start()
+                if (!p.waitFor(120, TimeUnit.SECONDS)) p.destroyForcibly()
+            }
+            done.writeText(mark)
+        }
+
+        /** Sets up [game]'s Windows without starting anything. */
+        fun makeWindows(game: GameEntry) {
+            fun part(t: PartType) = Components.chosen(t, game.parts[t])
+            val wine = part(PartType.WINE) ?: throw IOException("Wine is missing")
+            val fex = part(PartType.FEX) ?: throw IOException("The translator is missing")
+            Paths.run.mkdirs()
+            WindowsFolder.prepare(game, wine, fex, Components.chosen(PartType.DXVK, game.parts[PartType.DXVK], phoneDriver = part(PartType.DRIVER) == null), part(PartType.VKD3D), windowsParts(game).filter { it.installed }.toSet())
         }
 
         /** The Windows components a game gets: the user's choice, or what its files ask for. */
@@ -180,6 +231,11 @@ class Runner private constructor(private val process: Process, private val env: 
             val builtin = if (ExeInfo.is64Bit(exe) == false) "i386-windows" to "syswow64" else "aarch64-windows" to "system32"
             return WindowsPart.needed(exe) { File(wine.dir, "lib/wine/${builtin.first}/$it").isFile || File(Paths.files, "extras/${builtin.second}/$it").isFile }
         }
+
+        fun caches(game: GameEntry) = File(game.folder, "cache")
+
+        /** The game has left a list of its shaders. */
+        fun knowsShaders(game: GameEntry) = caches(game).listFiles().orEmpty().any { it.name.endsWith(".dxvk-cache") && it.length() > 4096 }
 
         fun size(game: GameEntry) = game.size ?: Settings.size ?: GameEntry.DEFAULT_SIZE
 
@@ -199,7 +255,7 @@ class Runner private constructor(private val process: Process, private val env: 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
 
-        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe")
+        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe")
 
         /** Every process of ours that works in [prefix]. */
         private fun processes(prefix: String): List<Int> {

@@ -6,8 +6,17 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Area { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
+/// Where a window of this size belongs so that all of it can be seen; when it is too large, at least
+/// its title bar. None: it is well where it is.
+pub fn inside(a: Area, w: i32, h: i32) -> Option<(i32, i32)> {
+    let to = |at: i32, size: i32, room: i32| at.min(room - size).max(0);
+    Some((to(a.x, a.w, w), to(a.y, a.h, h))).filter(|&p| p != (a.x, a.y))
+}
+
 impl Area {
     pub fn from(v: &[i32]) -> Self { Area { x: v[0], y: v[1], w: v[2].max(0), h: v[3].max(0) } }
+    /// The point inside that is nearest to `x`, `y`.
+    pub fn nearest(self, x: i32, y: i32) -> (i32, i32) { (x.clamp(self.x, self.x + self.w.max(1) - 1), y.clamp(self.y, self.y + self.h.max(1) - 1)) }
     fn cut(self, w: i32, h: i32) -> Option<Area> {
         let (x, y) = (self.x.max(0), self.y.max(0));
         let (r, b) = (self.x.saturating_add(self.w).min(w), self.y.saturating_add(self.h).min(h));
@@ -46,10 +55,10 @@ impl Drop for Pixels {
     fn drop(&mut self) { unsafe { libc::munmap(self.map as *mut _, self.w as usize * self.h as usize * 4) }; }
 }
 
-pub struct WindowInfo { pub area: Area, pub visible: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
+pub struct WindowInfo { pub area: Area, pub visible: bool, /** Its edges can be pulled. */ pub pulls: bool, /** It has been looked at once whether it opened on the desktop. */ pub settled: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
 
 impl Default for WindowInfo {
-    fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pixels: None, alpha: 255, blend: false } }
+    fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pulls: false, settled: false, pixels: None, alpha: 255, blend: false } }
 }
 
 /// A game's place inside a window.
@@ -77,7 +86,33 @@ fn scale(p: u32, a: u32) -> u32 {
     high | low
 }
 
+/// How far beside a window its edge can still be taken, and how thick the edge itself is.
+const REACH: i32 = 16;
+const EDGE: i32 = 4;
+
 impl Desktop {
+    /// The point on a window's edge that is meant by a press at `x`, `y` just beside it: Windows'
+    /// edges are far too thin for a finger. None: the press is meant as it is.
+    pub fn grip(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        for id in &self.order {
+            let Some(w) = self.windows.get(id).filter(|w| w.visible) else { continue };
+            let a = w.area;
+            let (r, b) = (a.x + a.w, a.y + a.h);
+            let inside = x >= a.x && x < r && y >= a.y && y < b;
+            if !w.pulls || a.w < 3 * REACH || a.h < 3 * REACH { if inside { return None } else { continue } }
+            if x < a.x - REACH || x >= r + REACH || y < a.y - REACH || y >= b + REACH { continue; }
+            if x >= a.x + EDGE && x < r - EDGE && y >= a.y + EDGE && y < b - EDGE { return None; }
+            // Near a corner both edges are meant.
+            let to = |v: i32, from: i32, end: i32, off: bool| {
+                let near = if off { REACH } else { EDGE };
+                if v < from + near { from + 1 } else if v >= end - near { end - 2 } else { v }
+            };
+            let (off_x, off_y) = (x < a.x || x >= r, y < a.y || y >= b);
+            return Some((to(x, a.x, r, off_y), to(y, a.y, b, off_x)));
+        }
+        None
+    }
+
     /// Draws all windows. Returns false when nothing but holes came out, so no layer is needed.
     pub fn draw(&self, out: &mut [u32], stride: usize, live: impl Fn(i32) -> bool) -> bool {
         for row in out.chunks_mut(stride).take(self.h as usize) { row[..self.w as usize].fill(0); }
@@ -115,10 +150,15 @@ impl Desktop {
     }
 }
 
-/// Where the desktop lands on the display: as large as fits, centred, proportions kept.
-pub fn fit(desktop: (i32, i32), display: (i32, i32)) -> Area {
+/// How the picture sits on the display: whole with its proportions kept, stretched over all of it,
+/// or filling it with the edges cut off.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum Shape { #[default] Whole, Stretched, Filling }
+
+/// Where the desktop lands on the display, centred.
+pub fn fit(desktop: (i32, i32), display: (i32, i32), shape: Shape) -> Area {
     let (dw, dh, w, h) = (desktop.0.max(1) as i64, desktop.1.max(1) as i64, display.0 as i64, display.1 as i64);
-    let (fw, fh) = if w * dh <= h * dw { (w, w * dh / dw) } else { (h * dw / dh, h) };
+    let (fw, fh) = if shape == Shape::Stretched { (w, h) } else if (w * dh <= h * dw) == (shape == Shape::Whole) { (w, w * dh / dw) } else { (h * dw / dh, h) };
     Area { x: ((w - fw) / 2) as i32, y: ((h - fh) / 2) as i32, w: fw as i32, h: fh as i32 }
 }
 
@@ -189,9 +229,39 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_can_be_taken_beside_the_window() {
+        let mut d = Desktop { w: 1280, h: 720, order: vec![2, 1], ..Default::default() };
+        let w = |x, y, w, h, pulls| WindowInfo { area: Area { x, y, w, h }, visible: true, pulls, ..Default::default() };
+        d.windows.insert(1, w(100, 100, 400, 300, true));
+        assert_eq!(d.grip(510, 250), Some((498, 250)), "right edge");
+        assert_eq!(d.grip(92, 250), Some((101, 250)), "left edge");
+        assert_eq!(d.grip(300, 410), Some((300, 398)), "lower edge");
+        assert_eq!(d.grip(510, 408), Some((498, 398)), "corner");
+        assert_eq!(d.grip(510, 390), Some((498, 398)), "beside the corner");
+        assert_eq!(d.grip(499, 250), Some((498, 250)), "on the edge itself");
+        assert_eq!(d.grip(490, 250), None, "a scroll bar inside stays reachable");
+        assert_eq!(d.grip(530, 250), None);
+        d.windows.insert(2, w(505, 200, 300, 200, false));
+        assert_eq!(d.grip(510, 250), None, "a window above has the press");
+        d.windows.get_mut(&1).unwrap().pulls = false;
+        assert_eq!(d.grip(92, 250), None);
+    }
+
+    #[test]
+    fn windows_open_on_the_desktop() {
+        let a = |x, y, w, h| Area { x, y, w, h };
+        assert_eq!(inside(a(100, 100, 1180, 716), 1280, 720), Some((100, 4)));
+        assert_eq!(inside(a(100, 100, 640, 480), 1280, 720), None);
+        assert_eq!(inside(a(-20, 10, 1400, 900), 1280, 720), Some((0, 0)));
+        assert_eq!(inside(a(0, 0, 1400, 900), 1280, 720), None);
+    }
+
+    #[test]
     fn the_desktop_keeps_its_shape() {
-        assert_eq!(fit((1280, 720), (1920, 1080)), Area { x: 0, y: 0, w: 1920, h: 1080 });
-        assert_eq!(fit((1280, 720), (2688, 1216)), Area { x: 263, y: 0, w: 2161, h: 1216 });
-        assert_eq!(fit((1024, 768), (1080, 1920)), Area { x: 0, y: 555, w: 1080, h: 810 });
+        assert_eq!(fit((1280, 720), (1920, 1080), Shape::Whole), Area { x: 0, y: 0, w: 1920, h: 1080 });
+        assert_eq!(fit((1280, 720), (2688, 1216), Shape::Whole), Area { x: 263, y: 0, w: 2161, h: 1216 });
+        assert_eq!(fit((1024, 768), (1080, 1920), Shape::Whole), Area { x: 0, y: 555, w: 1080, h: 810 });
+        assert_eq!(fit((1024, 768), (1920, 1080), Shape::Stretched), Area { x: 0, y: 0, w: 1920, h: 1080 });
+        assert_eq!(fit((1024, 768), (1920, 1080), Shape::Filling), Area { x: 0, y: -180, w: 1920, h: 1440 });
     }
 }

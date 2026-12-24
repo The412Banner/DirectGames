@@ -39,7 +39,8 @@ extern struct dg_message welcome;
 /* link.c */
 extern BOOL link_open(void);
 extern void link_send( const struct dg_message *msg, int fd );
-extern BOOL link_receive( struct dg_message *msg );
+/* The caller closes the file that may come with it (-1 = none). */
+extern BOOL link_receive( struct dg_message *msg, int *fd );
 extern int memory_file( const char *name, size_t size, void **map );
 
 /* window.c */
@@ -54,7 +55,13 @@ extern void direct_DestroyWindow( HWND hwnd );
 extern void direct_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags );
 extern void direct_SetLayeredWindowAttributes( HWND hwnd, COLORREF key, BYTE alpha, DWORD flags );
 extern BOOL direct_ClipClientSurfaces( HWND hwnd );
+extern LRESULT direct_SysCommand( HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT *pos );
 extern struct client_surface *game_surface_create( HWND hwnd );
+
+/* opengl.c */
+struct opengl_funcs;
+struct opengl_driver_funcs;
+extern UINT direct_OpenGLInit( UINT version, const struct opengl_funcs *funcs, const struct opengl_driver_funcs **driver );
 
 /* pointer.c */
 extern void direct_SetCursor( HWND hwnd, HCURSOR cursor );
@@ -63,5 +70,12 @@ extern BOOL direct_ClipCursor( const RECT *clip, BOOL reset );
 extern void pointer_input( const struct dg_message *msg );
 extern void key_input( const struct dg_message *msg );
 extern void text_input( const struct dg_message *msg );
+extern BOOL direct_SetIMECompositionRect( HWND hwnd, RECT rect );
+extern void direct_SetIMEInputActive( HWND hwnd, BOOL active );
+
+/* clipboard.c */
+extern LRESULT direct_ClipboardWindowProc( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam );
+extern void clipboard_offer(void);
+extern void clipboard_text( int fd, size_t size );
 
 #endif

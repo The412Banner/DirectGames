@@ -13,8 +13,8 @@ android {
         minSdk = 30
         // Android lets an app run programs from its own folder only up to this level.
         targetSdk = 28
-        versionCode = 7
-        versionName = "0.6.0"
+        versionCode = 23
+        versionName = "0.0.4"
         ndk { abiFilters += "arm64-v8a" }
     }
     signingConfigs {
@@ -46,6 +46,7 @@ android {
     // Wine opens our Vulkan library by its path, so libraries must be real files.
     packaging { jniLibs.useLegacyPackaging = true }
     androidResources { noCompress += listOf("tzst") }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.testLogging.showStandardStreams = false; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
@@ -55,6 +56,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.12.1")
+    implementation("androidx.webkit:webkit:1.14.0")
     // Steam's trailers are streams Android's own player cannot read.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
@@ -66,4 +68,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.github.luben:zstd-jni:1.5.7-6")
     testImplementation("org.json:json:20250517")
+    // The menus are walked through and looked at without a phone (MenuTest).
+    testImplementation(compose)
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.robolectric:robolectric:4.16")
 }

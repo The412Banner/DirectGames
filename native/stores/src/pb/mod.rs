@@ -1,0 +1,17 @@
+pub mod cauthentication;
+pub mod ccloud;
+pub mod ccontentserverdirectory;
+pub mod cfriendmessages;
+pub mod cinventory;
+pub mod cmsg_client_change_status;
+pub mod cmsg_client_friends_list;
+pub mod cmsg_client_get_app_ownership_ticket;
+pub mod cmsg_client_get_depot_decryption_key;
+pub mod cmsg_client_get_user_stats;
+pub mod cmsg_client_license_list;
+pub mod cmsg_client_persona;
+pub mod cmsg_client_pics;
+pub mod cmsg_client_request_encrypted_app_ticket;
+pub mod cmsg_client_request_free_license;
+pub mod cmsg_client_store_user_stats;
+pub mod cmsg_clientserver_login;

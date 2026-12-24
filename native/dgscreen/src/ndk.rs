@@ -12,6 +12,16 @@ pub struct Rect { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
 #[derive(Clone, Copy, Default)]
 struct BufferDesc { width: u32, height: u32, layers: u32, format: u32, usage: u64, stride: u32, rfu0: u32, rfu1: u64 }
 
+/// Corners of the colours and brightness of the screen a picture was made on.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Mastering { red: [f32; 2], green: [f32; 2], blue: [f32; 2], white: [f32; 2], max: f32, min: f32 }
+
+/// The brightest point and the brightest average, in nits.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Brightness { point: f32, average: f32 }
+
 type OnTransaction = unsafe extern "C" fn(*mut c_void, *mut c_void);
 
 extern "C" {
@@ -28,11 +38,16 @@ extern "C" {
     fn ASurfaceTransaction_setBuffer(t: *mut c_void, sc: *mut c_void, buffer: *mut c_void, fence: i32);
     fn ASurfaceTransaction_setBufferTransparency(t: *mut c_void, sc: *mut c_void, mode: i8);
     fn ASurfaceTransaction_setGeometry(t: *mut c_void, sc: *mut c_void, from: *const Rect, to: *const Rect, transform: i32);
+    fn ASurfaceTransaction_setDesiredPresentTime(t: *mut c_void, when: i64);
+    fn ASurfaceTransaction_setBufferDataSpace(t: *mut c_void, sc: *mut c_void, space: i32);
+    fn ASurfaceTransaction_setHdrMetadata_smpte2086(t: *mut c_void, sc: *mut c_void, m: *const Mastering);
+    fn ASurfaceTransaction_setHdrMetadata_cta861_3(t: *mut c_void, sc: *mut c_void, m: *const Brightness);
     fn ASurfaceTransaction_setOnComplete(t: *mut c_void, context: *mut c_void, f: OnTransaction);
     fn ASurfaceTransactionStats_getPresentFenceFd(stats: *mut c_void) -> i32;
     fn ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats: *mut c_void, sc: *mut c_void) -> i32;
     fn AHardwareBuffer_allocate(desc: *const BufferDesc, out: *mut *mut c_void) -> i32;
     fn AHardwareBuffer_describe(b: *mut c_void, out: *mut BufferDesc);
+    fn AHardwareBuffer_acquire(b: *mut c_void);
     fn AHardwareBuffer_release(b: *mut c_void);
     fn AHardwareBuffer_lock(b: *mut c_void, usage: u64, fence: i32, rect: *const c_void, out: *mut *mut c_void) -> i32;
     fn AHardwareBuffer_unlock(b: *mut c_void, fence: *mut i32) -> i32;
@@ -40,7 +55,28 @@ extern "C" {
     fn __android_log_write(priority: i32, tag: *const c_char, text: *const c_char) -> i32;
 }
 
+/// The game's log file; what comes before it is known waits.
+static LOG: std::sync::Mutex<(Option<std::fs::File>, Vec<String>)> = std::sync::Mutex::new((None, Vec::new()));
+
+pub fn log_to(file: &str) {
+    use std::io::Write;
+    let Ok(mut l) = LOG.lock() else { return };
+    l.0 = std::fs::OpenOptions::new().append(true).create(true).open(file).ok();
+    for t in std::mem::take(&mut l.1) { if let Some(f) = &mut l.0 { let _ = f.write_all(t.as_bytes()); } }
+}
+
+/// The next game writes to its own file.
+pub fn log_ends() { if let Ok(mut l) = LOG.lock() { *l = (None, Vec::new()); } }
+
 pub fn log(text: &str) {
+    if let Ok(mut l) = LOG.lock() {
+        use std::io::Write;
+        let line = format!("screen: {text}\n");
+        let (file, early) = &mut *l;
+        if let Some(f) = file { let _ = f.write_all(line.as_bytes()); }
+        else if early.len() < 200 { early.push(line); }
+    }
+    if std::env::var_os("DG_TRACE").is_some() { println!("{text}"); }
     if let Ok(c) = std::ffi::CString::new(text) {
         // SAFETY: NUL-terminated strings.
         unsafe { __android_log_write(4, c"dgscreen".as_ptr(), c.as_ptr()) };
@@ -112,6 +148,27 @@ impl Buffer {
         (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
     }
 
+    /// A buffer the graphics chip draws and the display shows.
+    pub fn rendered(width: u32, height: u32) -> Option<Self> {
+        const GPU: u64 = 1 << 8 | 1 << 9;
+        const DISPLAY: u64 = 1 << 11;
+        let tests = if std::env::var_os("DG_SHOTS").is_some() { 3 } else { 0 };
+        let d = BufferDesc { width, height, layers: 1, format: 1, usage: GPU | DISPLAY | tests, ..Default::default() };
+        let mut b = std::ptr::null_mut();
+        // SAFETY: valid description and place for the result.
+        (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
+    }
+
+    pub fn raw(&self) -> *mut c_void { self.0 }
+
+    /// Width, height and Android's format.
+    pub fn kind(&self) -> (u32, u32, u32) {
+        let mut d = BufferDesc::default();
+        // SAFETY: valid buffer.
+        unsafe { AHardwareBuffer_describe(self.0, &mut d) };
+        (d.width, d.height, d.format)
+    }
+
     /// Reads the buffer another process sends right after a BUFFER message.
     pub fn receive(socket: i32) -> Option<Self> {
         let mut b = std::ptr::null_mut();
@@ -154,6 +211,14 @@ impl Buffer {
             draw(std::slice::from_raw_parts_mut(p as *mut u32, (d.stride * d.height) as usize), d.stride as usize);
             AHardwareBuffer_unlock(self.0, std::ptr::null_mut()) == 0
         }
+    }
+}
+
+impl Clone for Buffer {
+    fn clone(&self) -> Self {
+        // SAFETY: valid while self lives.
+        unsafe { AHardwareBuffer_acquire(self.0) };
+        Buffer(self.0)
     }
 }
 
@@ -233,6 +298,26 @@ impl Change {
     pub fn place(&mut self, l: &Layer, from: Rect, to: Rect) { unsafe { ASurfaceTransaction_setGeometry(self.0, l.0, &from, &to, 0) } }
     pub fn buffer(&mut self, l: &Layer, b: &Buffer, ready: Option<OwnedFd>) {
         unsafe { ASurfaceTransaction_setBuffer(self.0, l.0, b.0, ready.map_or(-1, IntoRawFd::into_raw_fd)) }
+    }
+    /// Not before this time of the monotonic clock, in nanoseconds.
+    pub fn when(&mut self, ns: u64) { unsafe { ASurfaceTransaction_setDesiredPresentTime(self.0, ns as i64) } }
+    /// HDR10 (the wide colours of BT.2020 with real brightness), or ordinary colours. [hdr] is what
+    /// the game says about its picture, as in dglink's HDR message.
+    pub fn colours(&mut self, l: &Layer, on: bool, hdr: Option<&[i32; 12]>) {
+        const UNKNOWN: i32 = 0;
+        const BT2020_PQ: i32 = 163_971_072;
+        let hdr = hdr.filter(|_| on);
+        let c = |v: i32| v as f32 / 50_000.0;
+        let m = hdr.filter(|v| v[0] > 0 && v[8] > 0).map(|v| Mastering {
+            red: [c(v[0]), c(v[1])], green: [c(v[2]), c(v[3])], blue: [c(v[4]), c(v[5])], white: [c(v[6]), c(v[7])], max: v[8] as f32, min: v[9] as f32 / 10_000.0,
+        });
+        let b = hdr.filter(|v| v[10] > 0).map(|v| Brightness { point: v[10] as f32, average: v[11] as f32 });
+        let (m, b) = (m.as_ref().map_or(std::ptr::null(), |m| m as *const _), b.as_ref().map_or(std::ptr::null(), |b| b as *const _));
+        unsafe {
+            ASurfaceTransaction_setBufferDataSpace(self.0, l.0, if on { BT2020_PQ } else { UNKNOWN });
+            ASurfaceTransaction_setHdrMetadata_smpte2086(self.0, l.0, m);
+            ASurfaceTransaction_setHdrMetadata_cta861_3(self.0, l.0, b);
+        }
     }
     pub fn rate(&mut self, l: &Layer, hz: f32) {
         if let Some(f) = newer_functions().frame_rate { unsafe { f(self.0, l.0, hz, 0) } }

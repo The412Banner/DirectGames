@@ -16,7 +16,7 @@ jobs:
             def at = Attribute.of('artifactType', String)
             ['release': 'releaseCompileClasspath', 'test': 'releaseUnitTestCompileClasspath'].each { n, c ->
               def out = new File('/tmp/cp/' + n); out.mkdirs(); int i = 0
-              p.configurations.getByName(c).incoming.artifactView { lenient(true); attributes { attribute(at, 'android-classes-jar') } }.files.each { f -> new File(out, String.format('%03d-', i++) + f.parentFile.parentFile.name + '-' + f.name).bytes = f.bytes }
+              p.configurations.getByName(c).incoming.artifactView { lenient(true); attributes { attribute(at, 'android-classes-jar') } }.files.findAll { it.exists() }.each { f -> new File(out, String.format('%03d-', i++) + f.parentFile.parentFile.name + '-' + f.name).bytes = f.bytes }
             } } } } }
           G
           gradle --no-configuration-cache -I /tmp/dump.gradle :app:dumpClasspath

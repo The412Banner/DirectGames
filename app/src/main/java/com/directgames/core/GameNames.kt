@@ -86,6 +86,11 @@ object GameNames {
     /** Names that say what a program does, not which game it is. */
     private val junk = Regex("(?i)launcher|redirector|bootstrap|loader|goldberg|\\bgse\\b|unity|unreal|crash|setup|install|nw\\.?js|electron|project ?name|microsoft|game ?maker|runtime")
 
+    /** Some games are only an engine's own program with their files added, and carry its name. */
+    private val engine = Regex("(?i)l[oöÖ]ve( ?2d)?|godot( engine)?|ren'?py|rpg ?maker.*|adobe (flash|air).*|(flash|macromedia) .*player.*|java.*|openjdk.*|python|mono|monogame|sdl2?|unity ?player|unreal ?engine|wolf ?rpg.*|game")
+
+    fun isEngine(name: String) = engine.matches(name.trim())
+
     fun known(exe: File, product: String?): Known {
         val top = folder(exe)
         val dirs = generateSequence(exe.absoluteFile.parentFile) { if (it == top) null else it.parentFile }.take(5).toList()
@@ -107,7 +112,7 @@ object GameNames {
         // 480 is Valve's test game, used as a stand-in.
         if (steam == 480 || steam == 0) steam = null
         val folder = top?.name?.takeIf { it.lowercase() !in shelves }?.let(::tidy)
-        val said = product?.let(::clean)?.takeIf { it.length in 2..80 && !junk.containsMatchIn(it) }
+        val said = product?.let(::clean)?.takeIf { it.length in 2..80 && !junk.containsMatchIn(it) && !isEngine(it) }
         // The program often spells it "Insane2" where the folder says "Insane 2".
         if (said != null && !(folder != null && key(folder) == key(said))) names += said
         if (folder != null) names += folder

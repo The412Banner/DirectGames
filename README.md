@@ -1,25 +1,33 @@
 # DirectGames
 
-A small Android app that runs Windows games with as few parts as possible between the game and the screen. There is no X11 and no Wayland: Wine talks straight to the app, and a game's frames go to the display without being copied.
+DirectGames is an Android app that plays Windows games. It brings its own Windows environment, connects to your game stores, and sends each game's picture straight to Android's display, without the desktop system that apps of this kind usually put in between.
 
-Private test version. Android 11 or newer, 64-bit ARM.
+It needs Android 11 or newer on a 64-bit ARM phone or handheld. The app is an early test version, and most testing so far has been on Snapdragon devices.
 
-| Folder | What it is |
-|---|---|
-| `app/` | The app: library, components, settings, controllers |
-| `native/dgscreen` | Screen engine inside the app |
-| `native/dgvk` | The Vulkan library games load; hands the screen buffers to the app |
-| `native/dglink`, `dgdriver`, `dgprobe` | Messages, driver loading, driver check |
-| `wine/winedirect.drv` | Our display part for Wine |
-| `wine/winegstreamer` | Our video and sound decoding for Wine, on FFmpeg |
-| `wine/ffmpeg.sh` | Builds the few FFmpeg parts it needs |
-| `app/prebuilt` | The app side of our Direct controller (from Bannerlator, GPL-3.0) |
-| `pack/` | Puts Wine, drivers and translators into the app |
+## What makes it different
 
-Design: [docs/superpowers/specs](docs/superpowers/specs/2026-12-23-directgames-design.md) · Work log: [PROGRESS_LOG.md](PROGRESS_LOG.md)
+- **No X11 and no Wayland.** Similar apps run a Linux display server between Wine and the screen. DirectGames has its own display driver for Wine, WineDirect, which talks to the app directly. The app hands each finished frame to Android without copying it.
+- **One app, set up by itself.** There are no containers to create or manage. Every game gets its own small Windows folder, while the large files behind it are shared.
+- **Mostly Rust.** The screen engine, the Vulkan layer and the store connections are written in Rust. The interface is Kotlin.
 
-## Made by others, used here
+## What it can do
 
-[Wine](https://www.winehq.org) and Valve's [Proton](https://github.com/ValveSoftware/Proton) (LGPL-2.1) · [DXVK](https://github.com/doitsujin/dxvk) with the gplasync patch, and [DXVK-Sarek](https://github.com/pythonlover02/DXVK-Sarek) (zlib) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) (LGPL-2.1) · [FEX](https://github.com/FEX-Emu/FEX) (MIT) · [Mesa Turnip](https://gitlab.freedesktop.org/mesa/mesa) (MIT) · [OpenAL Soft](https://github.com/kcat/openal-soft) (LGPL-2.0) · FreeType, Fontconfig, GnuTLS and their helper libraries · ntsync-android by Joshua Tam (LGPL-3.0)
+- One library for Steam and for games you add yourself; Epic Games, GOG, Amazon and Xbox are built in and still being tested
+- Cloud saves, automatic backups, and saves brought over from other apps
+- DirectX 7 to 12, OpenGL and Vulkan games
+- HDR10, upscaling, screen effects and frame generation
+- Controllers, touch layouts you can edit and share, mouse and keyboard
 
-The idea of handing a game's buffers straight to Android's display was first shown for Winlator by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX). None of its code is used here.
+## What it has in common with others
+
+Like Winlator, Bannerlator, GameNative and other apps of its kind, DirectGames builds on the same open projects: Wine runs the Windows programs, FEX translates PC code for ARM, DXVK and VKD3D-Proton turn DirectX into Vulkan. Game compatibility therefore comes largely from their work. Games that need kernel anti-cheat do not run.
+
+## Credits
+
+[Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton) · [FEX](https://github.com/FEX-Emu/FEX) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) · [Bannerlator](https://github.com/The412Banner/Bannerlator) · [WinNative](https://github.com/WinNative-Emu/WinNative) · [GameNative](https://github.com/utkarshdalal/GameNative) · [Winlator](https://github.com/brunodev85/winlator)
+
+The idea of giving frames straight to Android's display was first shown by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX); none of its code is used. The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
+
+## Licence
+
+[GPL-3.0](LICENSE)

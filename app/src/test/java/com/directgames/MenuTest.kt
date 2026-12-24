@@ -1,0 +1,214 @@
+package com.directgames
+
+import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.test.core.app.ApplicationProvider
+import com.directgames.core.Look
+import com.directgames.ui.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Walks through the menu's lines as a controller does, and looks at what is on screen after each step. */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w800dp-h450dp-land-xhdpi", application = android.app.Application::class)
+class MenuTest {
+    private val rule = createAndroidComposeRule<ComponentActivity>()
+    private val known = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+            shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        }
+    }
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(known).around(rule)
+
+    private val picks = Picks()
+    private val place = ListPlace()
+    private var look by mutableStateOf(Look())
+    private var shape by mutableIntStateOf(0)
+    private var shows by mutableStateOf(setOf("Graph", "Processor", "Graphics", "Memory", "Temperatures", "Power"))
+
+    private fun open(lines: @Composable () -> Unit) {
+        rule.setContent {
+            val input = LocalInputModeManager.current
+            val first = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                input.requestInputMode(InputMode.Keyboard)
+                repeat(20) { withFrameNanos { }; if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect }
+            }
+            AppTheme {
+                CompositionLocalProvider(LocalPicks provides picks) {
+                    Column(Modifier.testTag("menu").width(390.dp).heightIn(max = 290.dp).background(Color(0xF2121828)).padding(10.dp)) {
+                        Lines(place, Modifier.testTag("list").weight(1f, fill = false).focusRequester(first).focusGroup()) { lines() }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+    }
+
+    private fun picture() = open { PictureLines(shape, look, { shape = it }) { look = it } }
+
+    private fun hud() = open {
+        Pick("Style", listOf("Off", "Full", "Tiles", "Pill", "Minimal", "Mega", "Bar").map { Option(it, it) }, "Bar") {}
+        PickSome("Shows", listOf("Graph", "Processor", "Graphics", "Memory", "Temperatures", "Power", "Network", "Clock", "Details").map { Option(it, it) }, shows) { shows = if (it in shows) shows - it else shows + it }
+        Pick("Size", percents(60, 80, 100), 60) {}
+        Pick("Opacity", percents(60, 80, 100), 80) {}
+        Line("Locked in place", "Off") {}
+    }
+
+    private fun press(key: Key, times: Int = 1) = repeat(times) { rule.onRoot().performKeyInput { pressKey(key) }; rule.waitForIdle() }
+
+    private fun focused() = rule.onNode(isFocused())
+    private fun title(name: String) = focused().assert(hasText(name) or hasAnyDescendant(hasText(name)))
+
+    /** The selected line is whole, the top line is whole, and there is no hole below. */
+    private fun tidy(step: String) {
+        val list = rule.onNodeWithTag("list").getUnclippedBoundsInRoot()
+        val at = focused().getUnclippedBoundsInRoot()
+        assertTrue("$step: the selected line is cut: $at in $list", at.top >= list.top - 1.dp && at.bottom <= list.bottom + 1.dp)
+        assertTrue("$step: the top line is cut at ${place.scroll.value} of ${place.tops}", place.tops.any { kotlin.math.abs(it - place.scroll.value) <= 1 })
+        val density = rule.density
+        val all = place.content!!.size.height
+        val hole = place.scroll.value + place.room - all
+        if (all > place.room) assertTrue("$step: $hole empty below", hole <= with(density) { 60.dp.roundToPx() })
+        else assertEquals("$step: scrolled away without need", 0, place.scroll.value)
+    }
+
+    private fun shot(name: String) = rule.runOnIdle {
+        val v = rule.activity.window.decorView
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(b))
+        File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+    }
+
+    @Test fun `up and down through all lines`() {
+        picture()
+        tidy("start"); shot("picture")
+        repeat(8) { press(Key.DirectionDown); tidy("down $it") }
+        shot("picture-end")
+        repeat(8) { press(Key.DirectionUp); tidy("up $it") }
+        title("Shape")
+    }
+
+    @Test fun `every list opens, keeps the controller and gives the place back`() {
+        picture()
+        for (n in 0 until 6) {
+            val before = place.scroll.value
+            press(Key.Enter)
+            assertTrue("list $n is open", picks.open != null || picks.unfolded.isNotEmpty())
+            if (picks.open != null) {
+                tidy("open $n"); shot("open-$n")
+                val name = picks.open!!
+                press(Key.DirectionDown, 12); tidy("$name, its end")
+                assertEquals(name, picks.open)
+                shot("open-$n-end")
+                press(Key.DirectionUp, 12); tidy("$name, its start")
+                press(Key.ButtonB)
+                assertEquals(null, picks.open)
+                title(name); tidy("closed $n")
+                assertEquals("$name: the menu stands where it stood", before, place.scroll.value)
+            }
+            press(Key.DirectionDown); tidy("after $n")
+        }
+        shot("colours")
+    }
+
+    @Test fun `several things in a list are switched without closing it`() {
+        hud()
+        press(Key.DirectionDown); press(Key.Enter)
+        assertEquals("Shows", picks.open)
+        press(Key.Enter)
+        assertEquals("Shows", picks.open)
+        assertTrue("Graph" !in shows)
+        press(Key.DirectionDown, 3); tidy("inside"); shot("hud")
+        press(Key.ButtonB); title("Shows"); tidy("closed")
+        press(Key.DirectionDown, 3); press(Key.DirectionUp, 4); title("Style"); tidy("back at the top")
+        assertEquals(0, place.scroll.value)
+    }
+
+    @Test fun `choosing changes the line and closes the list`() {
+        picture()
+        press(Key.DirectionDown); press(Key.Enter); press(Key.DirectionDown); press(Key.Enter)
+        assertEquals(3, look.scaling)
+        assertEquals(null, picks.open)
+        // Sharpness has come in below.
+        title("Upscaling"); tidy("chosen"); shot("chosen")
+    }
+
+    @Test fun `by touch`() {
+        hud()
+        rule.onNodeWithText("Shows").performTouchInput { click() }; rule.waitForIdle()
+        shot("touch-open")
+        assertEquals("Shows", picks.open)
+        rule.onNodeWithTag("list").performTouchInput { swipeUp() }; rule.waitForIdle()
+        shot("touch-swiped")
+        rule.onNodeWithTag("list").performTouchInput { swipeDown(); swipeDown() }; rule.waitForIdle()
+        shot("touch-back")
+        rule.onNodeWithText("Shows").performTouchInput { click() }; rule.waitForIdle()
+        assertEquals(null, picks.open)
+        assertEquals(0, place.scroll.value)
+    }
+
+    /** A list whose lines open a sheet in its place, as the shared layouts do. By touch: in this test's pop-ups nothing can be selected. */
+    @Composable
+    private fun Swapping(search: String, onClose: () -> Unit) {
+        var look by remember { mutableStateOf<Int?>(null) }
+        val seen = look
+        if (seen != null) Sheet("Seen $seen", { look = null }) { Line("Add") { look = null } }
+        else Sheet("List", onClose, scroll = false, part = search) { SheetList { items(60) { i -> Line("Line $i") { look = i } } } }
+    }
+
+    @Test fun `a list keeps its place while another sheet is shown`() {
+        var open by mutableStateOf(true)
+        var search by mutableStateOf("")
+        rule.setContent { AppTheme { if (open) Swapping(search) { open = false } } }
+        fun settle() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
+        fun at(n: Int) = rule.onNodeWithText("Line $n").getUnclippedBoundsInRoot().top.value
+        settle()
+        val first = at(0)
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(41); settle()
+        val before = at(41)
+        rule.onNodeWithText("Line 41").performTouchInput { click() }; settle()
+        rule.onNodeWithText("Seen 41").assertExists()
+        rule.onNodeWithText("Add").performTouchInput { click() }; settle()
+        assertEquals("the list stands where it stood", before, at(41), 2f)
+        // Another search is another list, and opened anew it begins at the top.
+        rule.runOnIdle { search = "x" }; settle()
+        assertEquals(first, at(0), 2f)
+        rule.runOnIdle { search = "" }; settle()
+        assertEquals(before, at(41), 2f)
+        rule.runOnIdle { open = false }; settle()
+        rule.runOnIdle { open = true }; settle()
+        assertEquals(first, at(0), 2f)
+    }
+}

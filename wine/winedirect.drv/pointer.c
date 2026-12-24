@@ -32,15 +32,31 @@
 
 /* Flags of DG_MOUSE are Windows' own MOUSEEVENTF_ values, flags of DG_KEY its KEYEVENTF_ values. */
 
+/* The app shows the pointer at once, before Windows has moved its own. Where Windows' pointer is in
+ * the end counts, so the app is told when that is another place: a game may keep it in its window. */
 void pointer_input( const struct dg_message *msg )
 {
+    static const DWORD pressed = MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_RIGHTDOWN | MOUSEEVENTF_MIDDLEDOWN |
+                                 MOUSEEVENTF_XDOWN | MOUSEEVENTF_WHEEL;
     INPUT input = { .type = INPUT_MOUSE };
+    POINT pos;
+
+    if ((msg->v[0] & pressed) && !(msg->v[0] & MOUSEEVENTF_MOVE) && msg->v[6] &&
+        NtUserGetCursorPos( &pos ) && (pos.x != msg->v[4] || pos.y != msg->v[5]))
+    {
+        /* A press goes where the user sees the pointer. */
+        input.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+        input.mi.dx = msg->v[4];
+        input.mi.dy = msg->v[5];
+        NtUserSendHardwareInput( SEND_HWMSG_NO_RAW, 0, &input, 0 );
+    }
 
     input.mi.dwFlags = msg->v[0];
     input.mi.dx = msg->v[1];
     input.mi.dy = msg->v[2];
     input.mi.mouseData = msg->v[3];
     NtUserSendHardwareInput( 0, 0, &input, 0 );
+    if (NtUserGetCursorPos( &pos ) && (pos.x != msg->v[4] || pos.y != msg->v[5])) direct_SetCursorPos( pos.x, pos.y );
 }
 
 void key_input( const struct dg_message *msg )
@@ -65,6 +81,28 @@ void text_input( const struct dg_message *msg )
     NtUserSendHardwareInput( 0, 0, &input, 0 );
     input.ki.dwFlags |= KEYEVENTF_KEYUP;
     NtUserSendHardwareInput( 0, 0, &input, 0 );
+}
+
+/* A text cursor was set: somebody can type. */
+BOOL direct_SetIMECompositionRect( HWND hwnd, RECT rect )
+{
+    static HWND last;
+    static ULONG told;
+    struct dg_message msg = { DG_TYPING, { TRUE } };
+    ULONG now = NtGetTickCount();
+
+    /* It comes again with every letter. */
+    if (hwnd != last || now - told > 300) link_send( &msg, -1 );
+    last = hwnd;
+    told = now;
+    return FALSE;
+}
+
+/* A text box that a game draws itself was taken or left. */
+void direct_SetIMEInputActive( HWND hwnd, BOOL active )
+{
+    struct dg_message msg = { DG_TYPING, { active } };
+    link_send( &msg, -1 );
 }
 
 BOOL direct_SetCursorPos( INT x, INT y )
@@ -155,10 +193,12 @@ void direct_SetCursor( HWND hwnd, HCURSOR cursor )
 {
     static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
     static HCURSOR last = (HCURSOR)-1;
-    struct dg_message hide = { DG_CURSOR };
+    struct dg_message hide = { DG_CURSOR }, again = { DG_CURSOR, { -1 } };
 
     pthread_mutex_lock( &mutex );
-    if (cursor != last)
+    /* Another program may have had its own pointer on the screen since. */
+    if (cursor == last) link_send( &again, -1 );
+    else
     {
         last = cursor;
         if (!cursor || !send_cursor_image( cursor )) link_send( &hide, -1 );

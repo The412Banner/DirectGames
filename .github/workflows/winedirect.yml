@@ -58,6 +58,19 @@ jobs:
         run: |
           # Only files that differ are touched, so make sees no change where there is none.
           rsync -rc --delete --exclude='*.o' --exclude='*-windows/' dg/wine/winedirect.drv/ wine/dlls/winedirect.drv/
+      - name: Fixes from newer Wine
+        run: |
+          # An old game's list of input devices was filled far past its end (DiRT Showdown with a controller).
+          python3 - <<'END'
+          p = 'wine/dlls/wow64win/user.c'
+          s = open(p).read()
+          i = s.index('NTSTATUS WINAPI wow64_NtUserGetRawInputDeviceList(')
+          j = s.index('\n}\n', i)
+          part = s[i:j]
+          if 'i < ret' not in part:
+              assert part.count('i < *count') == 1
+              open(p, 'w').write(s[:i] + part.replace('i < *count', 'i < ret') + s[j:])
+          END
       - name: Configure Wine and build its tools
         if: steps.tree.outputs.cache-hit != 'true'
         working-directory: wine
@@ -86,8 +99,9 @@ jobs:
         run: |
           export PATH="$HOME/mingw/bin:$PATH"
           D=dlls/winedirect.drv
-          grep -oE "^$D/[a-z0-9_]+-windows/winedirect\.drv" Makefile | sort -u | tee targets
-          make -j$(nproc) $D/link.o $D/main.o $D/pointer.o $D/window.o $(cat targets) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
+          grep -oE "^$D/[a-z0-9_]+-windows/winedirect\.drv" Makefile | sort -u > targets
+          echo dlls/wow64win/aarch64-windows/wow64win.dll >> targets; cat targets
+          make -j$(nproc) $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $(cat targets) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
           grep -E 'winedirect.*warning' -A3 build.log || true
       - name: Link with the finished Wine
         working-directory: wine
@@ -97,7 +111,7 @@ jobs:
           O=$GITHUB_WORKSPACE/out; mkdir -p $O/aarch64-windows $O/i386-windows $O/aarch64-unix
           U=layer/lib/wine/aarch64-unix; D=dlls/winedirect.drv
           $N/aarch64-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -s \
-            -o $O/aarch64-unix/winedirect.so $D/link.o $D/main.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so
+            -o $O/aarch64-unix/winedirect.so $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so -lm
           $N/llvm-readelf -d $O/aarch64-unix/winedirect.so | grep NEEDED
           for f in $(cat targets); do case $f in *i386*) cp $f $O/i386-windows/;; *) cp $f $O/aarch64-windows/;; esac; done
           file $O/*/*; ls -l $O/*

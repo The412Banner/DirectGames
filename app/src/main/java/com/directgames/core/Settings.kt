@@ -35,9 +35,107 @@ object Settings {
         get() = data.optBoolean("hudLocked")
         set(v) = set("hudLocked", v)
 
+    var hudScale: Int
+        get() = data.optInt("hudScale", 80)
+        set(v) = set("hudScale", v)
+
+    var hudOpacity: Int
+        get() = data.optInt("hudOpacity", 80)
+        set(v) = set("hudOpacity", v)
+
+    /** The parts of the HUD the user took away. */
+    var hudHidden: Set<String>
+        get() = data.optString("hudHidden").split(' ').filter { it.isNotEmpty() }.toSet()
+        set(v) = set("hudHidden", v.joinToString(" ").ifEmpty { null })
+
+    /** Strength of vibration in percent. */
+    var vibration: Int
+        get() = data.optInt("vibration", 100)
+        set(v) = set("vibration", v)
+
+    /** How far a stick must move before it counts, in percent. */
+    var deadZone: Int
+        get() = data.optInt("deadZone")
+        set(v) = set("deadZone", v)
+
+    /** How the app's pages stand: "auto", "landscape" or "portrait". Games are always sideways. */
+    var orientation: String
+        get() = data.optString("orientation").ifEmpty { "auto" }
+        set(v) = set("orientation", v)
+
+    /** Games may show HDR. */
+    var hdr: Boolean
+        get() = data.optBoolean("hdr")
+        set(v) = set("hdr", v)
+
+    /** The phone's keyboard comes up when a text box in Windows is touched. */
+    var autoKeyboard: Boolean
+        get() = data.optBoolean("autoKeyboard", true)
+        set(v) = set("autoKeyboard", v)
+
+    /** What the library shows: "All", "Installed", a store or "Android". */
+    var filter: String
+        get() = data.optString("filter").ifEmpty { "All" }
+        set(v) = set("filter", v)
+
+    /** Steam friends see the user, and chat works. */
+    var steamOnline: Boolean
+        get() = data.optBoolean("steamOnline")
+        set(v) = set("steamOnline", v)
+
+    /** A and B, X and Y change places. */
+    var swapButtons: Boolean
+        get() = data.optBoolean("swapButtons")
+        set(v) = set("swapButtons", v)
+
+    /** Buttons on the screen: "auto" = while no controller is connected, "on" or "off". */
+    var touchButtons: String
+        get() = data.optString("touchButtons").ifEmpty { "auto" }
+        set(v) = set("touchButtons", v)
+
+    /** The on-screen buttons of games without a choice of their own (play/Layout.kt); null = a controller's. */
+    var layout: String?
+        get() = data.optString("layout").ifEmpty { null }
+        set(v) = set("layout", v)
+
+    var touchSize: Int
+        get() = data.optInt("touchSize", 100)
+        set(v) = set("touchSize", v)
+
+    var touchOpacity: Int
+        get() = data.optInt("touchOpacity", 60)
+        set(v) = set("touchOpacity", v)
+
+    /** The screen moves the pointer like a laptop's touchpad. */
+    var touchpad: Boolean
+        get() = data.optBoolean("touchpad")
+        set(v) = set("touchpad", v)
+
+    /** Pointer speed in percent, wherever movement counts and not position. */
+    var pointerSpeed: Int
+        get() = data.optInt("pointerSpeed", 120)
+        set(v) = set("pointerSpeed", v)
+
     var hudPlace: Pair<Float, Float>?
         get() = if (data.has("hudX")) data.optDouble("hudX").toFloat() to data.optDouble("hudY").toFloat() else null
         set(v) { set("hudX", v?.first?.toDouble()); set("hudY", v?.second?.toDouble()) }
+
+    /** Where the in-game menu was left: its tab, and the line used last in each tab. */
+    var menuTab: Int
+        get() = data.optInt("menuTab")
+        set(v) = set("menuTab", v)
+
+    fun menuLine(tab: Int): String? = data.optString("menuLine$tab").ifEmpty { null }
+    fun setMenuLine(tab: Int, line: String) = set("menuLine$tab", line)
+
+    /** Logs of every start, and where they go: Logs.DOCUMENTS, Logs.DOWNLOADS or a folder. */
+    var logs: Boolean
+        get() = data.optBoolean("logs")
+        set(v) = set("logs", v)
+
+    var logPlace: String
+        get() = data.optString("logPlace").ifEmpty { Logs.DOCUMENTS }
+        set(v) = set("logPlace", v)
 
     var autoBackup: Boolean
         get() = data.optBoolean("autoBackup", true)

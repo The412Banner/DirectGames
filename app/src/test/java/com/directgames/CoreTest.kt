@@ -1,7 +1,11 @@
 package com.directgames
 
 import com.directgames.core.*
+import com.directgames.play.Control
+import com.directgames.play.Drawing
 import com.directgames.play.Keys
+import com.directgames.play.Kind
+import com.directgames.play.Layout
 import com.github.luben.zstd.ZstdOutputStream
 import org.junit.Assert.*
 import org.junit.Rule
@@ -256,5 +260,561 @@ class CoreTest {
         assertEquals(mapOf("DXVK_HUD" to "fps", "WINEDLLOVERRIDES" to "d3d9=n,b") to listOf("-dx11"), Runner.startOptions("""DXVK_HUD=fps WINEDLLOVERRIDES="d3d9=n,b" %command% -dx11"""))
         assertEquals(mapOf("A" to "1") to listOf("-x", "B=2"), Runner.startOptions("A=1 -x B=2"))
         assertEquals(mapOf("A" to "1", "B" to "x y"), Runner.variables("A=1\n  B=x y \nnonsense\n=3"))
+    }
+
+    @Test fun `storages are called what they are`() {
+        assertEquals("Internal storage", com.directgames.ui.storageName(false, "Internal shared storage"))
+        assertEquals("SD card", com.directgames.ui.storageName(true, "android"))
+        assertEquals("USB drive", com.directgames.ui.storageName(true, "SanDisk USB drive"))
+        assertEquals("android", com.directgames.ui.storageName(true, "android", twice = true))
+    }
+
+    @Test fun `an engine's name is not a game's`() {
+        for (n in listOf("LÖVE", "love", "Godot Engine", "Adobe Flash Player 32")) assertTrue(n, GameNames.isEngine(n))
+        for (n in listOf("Balatro", "Lovely Planet", "Godotfather", "Gloverdose")) assertFalse(n, GameNames.isEngine(n))
+        val exe = File(temp.newFolder("Games", "Balatro"), "Balatro.exe").apply { writeText("x") }
+        assertEquals("Balatro", GameNames.known(exe, "LÖVE").names.first())
+    }
+
+    @Test fun `the loading bar only goes forward and learns`() {
+        val f = File(temp.root, "start.txt")
+        val first = com.directgames.play.Loading(f, true)
+        val seen = (0..200).map { first.at(it * 100L, it >= 50, if (it < 50) 0 else (it - 50) * 20) }
+        assertEquals(seen.sorted(), seen)
+        assertTrue(seen.first() == 0f && seen.last() < 1f)
+        first.done(3000)
+        assertEquals("5000 3000", f.readText())
+        // The next start takes the same: about two fifths at the picture, half the rest at half the shaders.
+        val next = com.directgames.play.Loading(f, true)
+        next.at(4900, false, 0)
+        assertEquals(0.4f, next.at(5000, true, 0), 0.01f)
+        assertEquals(0.7f, next.at(6000, true, 1500), 0.01f)
+    }
+
+    @Test fun `one Proton under two names`() {
+        assertTrue(Components.sameWine("DroidDeck-Proton 11-19.1", "11.0-19.1-arm64ec"))
+        for (n in listOf("11.0-14.1-arm64ec", "GE-Proton11-19.1", "11.0-3-arm64ec", "Wine 10")) assertFalse(n, Components.sameWine("DroidDeck-Proton 11-19.1", n))
+    }
+
+    @Test fun `games share what never changes and keep the rest`() {
+        fun put(path: String, text: String) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        fun isLink(f: File) = java.nio.file.Files.isSymbolicLink(f.toPath())
+        val wine = put("wine/a.dll", "from wine")
+        val pattern = File(temp.root, "template/one")
+        put("template/one/system.reg", "settings"); put("template/one/ready", "x")
+        val big = put("template/one/drive_c/windows/winsxs/big.dll", "common")
+        put("template/one/drive_c/windows/win.ini", "ini")
+        File(pattern, "drive_c/windows/system32").mkdirs()
+        Sharing.link(File(pattern, "drive_c/windows/system32/a.dll"), wine)
+
+        val game = File(temp.root, "game")
+        Sharing.copy(pattern, game)
+        val mine = File(game, "drive_c/windows/winsxs/big.dll")
+        val a = File(game, "drive_c/windows/system32/a.dll")
+        assertTrue(isLink(mine) && isLink(a))
+        assertFalse(isLink(File(game, "system.reg")) || isLink(File(game, "drive_c/windows/win.ini")) || File(game, "ready").exists())
+
+        // An installer: nothing it writes reaches the common files.
+        Sharing.loosen(File(game, "drive_c"), temp.root)
+        assertFalse(isLink(mine) || isLink(a))
+        a.writeText("from the installer")
+        assertEquals("from wine", wine.readText())
+        // Afterwards what is still the same is shared again, the new file stays.
+        Sharing.thin(game, pattern, File(temp.root, "template"))
+        assertTrue(isLink(mine))
+        assertEquals("from the installer", a.readText())
+        assertFalse(isLink(a))
+
+        // Another Wine with its own pattern; then the first one goes.
+        put("template/two/drive_c/windows/winsxs/big.dll", "common 2")
+        Sharing.link(File(game, "drive_c/windows/winsxs/old.dll"), put("template/one/drive_c/windows/winsxs/old.dll", "only there"))
+        Sharing.thin(game, File(temp.root, "template/two"), File(temp.root, "template"))
+        assertEquals("common 2", mine.readText())
+        Wipe.folder(pattern, temp.root)
+        Sharing.tidy(File(game, "drive_c"), File(temp.root, "template"))
+        assertFalse(isLink(File(game, "drive_c/windows/winsxs/old.dll")))
+        assertEquals("settings", File(game, "system.reg").readText())
+        assertFalse(big.exists())
+    }
+
+    @Test fun `a game follows to another Wine and leaves nothing of the old one behind`() {
+        fun put(path: String, text: String) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        val (one, two) = listOf("one", "two").map { put("wine/$it/nls/c_1252.nls", "table") }
+        val gone = put("wine/one/lib/winex11.drv", "x11")
+        val dxvk = put("dxvk/d3d11.dll", "dxvk")
+        Sharing.link(put("template/two/system32/c_1252.nls", ""), two)
+        Sharing.link(put("template/two/system32/d3d11.dll", ""), put("wine/two/lib/d3d11.dll", "wine's"))
+        val game = File(temp.root, "game")
+        Sharing.link(put("game/system32/c_1252.nls", ""), one)
+        Sharing.link(put("game/system32/winex11.drv", ""), gone)
+        Sharing.link(put("game/system32/d3d11.dll", ""), dxvk)
+        Wipe.folder(File(temp.root, "wine/one"), temp.root)
+
+        val roots = arrayOf(File(temp.root, "template"), File(temp.root, "wine"))
+        Sharing.thin(game, File(temp.root, "template/two"), *roots)
+        Sharing.tidy(game, *roots)
+        assertEquals("table", File(game, "system32/c_1252.nls").readText())
+        assertEquals("dxvk", File(game, "system32/d3d11.dll").readText())
+        assertFalse(java.nio.file.Files.exists(File(game, "system32/winex11.drv").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test fun `registry values are changed in place or added`() {
+        val f = File(temp.root, "user.reg").apply { writeText("WINE REGISTRY Version 2\n\n[Control Panel\\\\Colors] 17\n#time=1\n\"Window\"=\"255 255 255\"\n\"Menu\"=\"1 1 1\"\n\n[Software] 5\n") }
+        Registry(f).set("Control Panel\\Colors", "Window", "48 48 48").set("Control Panel\\Colors", "Hilight", "2 136 209").set("Software\\Classes\\.exe", null, "exefile").set("Control Panel\\Desktop", "Wallpaper", "C:\\a.bmp").save()
+        assertEquals("WINE REGISTRY Version 2\n\n[Control Panel\\\\Colors] 17\n#time=1\n\"Hilight\"=\"2 136 209\"\n\"Window\"=\"48 48 48\"\n\"Menu\"=\"1 1 1\"\n\n[Software] 5\n\n[Software\\\\Classes\\\\.exe] 1\n@=\"exefile\"\n\n[Control Panel\\\\Desktop] 1\n\"Wallpaper\"=\"C:\\\\a.bmp\"\n", f.readText())
+    }
+
+    @Test fun `the desktop is set up once and the user's changes stay`() {
+        fun put(path: String, text: String) = File(temp.root, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        put("w/system.reg", "WINE REGISTRY Version 2\n"); val user = put("w/user.reg", "WINE REGISTRY Version 2\n"); put("files/wfm.exe", "manager")
+        val prefix = File(temp.root, "w"); File(prefix, "drive_c/windows").mkdirs()
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "Baldur's: Gate?", "D:\\bin\\game.exe")
+        assertEquals("manager", File(prefix, "drive_c/windows/wfm.exe").readText())
+        assertTrue("\"Window\"=\"48 48 48\"" in user.readText())
+        val icon = File(prefix, "drive_c/users/Public/Desktop/Baldur's Gate.lnk").readBytes()
+        assertEquals(76, icon[0].toInt())
+        // The texts begin right after the list of folders, whose length does not count itself.
+        val from = 78 + icon[76] + (icon[77].toInt() shl 8)
+        assertEquals("D:\\bin", String(icon, from + 2, icon[from] * 2, Charsets.UTF_16LE))
+        assertTrue("D:\\bin\\game.exe" in String(icon, Charsets.UTF_16LE) || "D:\\bin\\game.exe" in String(icon.drop(1).toByteArray(), Charsets.UTF_16LE))
+        assertEquals(62L + 160 * 720, File(prefix, "drive_c/windows/directgames.bmp").length())
+        user.writeText("mine")
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null)
+        assertEquals("mine", user.readText())
+        // The phone's storages as they are now; the user's own icons stay.
+        val icons = File(prefix, "drive_c/users/Public/Desktop"); File(icons, "Mine.lnk").writeText("x")
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null, listOf("Game folder" to "D:\\", "SD card" to "F:\\"))
+        assertTrue("F:\\" in String(File(icons, "SD card (F).lnk").readBytes(), Charsets.ISO_8859_1).replace("\u0000", ""))
+        WindowsDesktop.prepare(prefix, File(temp.root, "files"), "A", null, listOf("Game folder" to "D:\\"))
+        assertEquals(listOf("Baldur's Gate.lnk", "Computer.lnk", "Game folder (D).lnk", "Mine.lnk"), icons.list()!!.sorted())
+    }
+
+    @Test fun `every game has the same drives`() {
+        fun said(others: List<Pair<String, File>>, game: File?) = Drives.of(File("/in"), File("/in/Download"), others, game).joinToString { "${it.letter}=${it.name}:${it.folder}" }
+        assertEquals("d=Downloads:/in/Download, e=Internal storage:/in, f=SD card:/sd, g=Game folder:/sd/a, h=USB drive:/usb", said(listOf("USB drive" to File("/usb"), "SD card" to File("/sd")), File("/sd/a")))
+        assertEquals("d=Downloads:/in/Download, e=Internal storage:/in, h=USB drive:/usb", said(listOf("USB drive" to File("/usb")), null))
+    }
+
+    @Test fun `what a game draws with has a name`() {
+        assertEquals(listOf("Vulkan", "OpenGL", "D3D8", "D3D12", "DDraw", "D3D9"), listOf(0, 1, 8, 12, 107, 109).map(com.directgames.play.Screen.Stats::name))
+    }
+
+    private class Hand(pad: Boolean) {
+        val out = ArrayList<String>()
+        private val timers = ArrayList<Pair<Long, () -> Unit>>()
+        private var now = 1000L
+        private val touchpad = pad
+        private val t = com.directgames.play.Touch({ f, x, y, w -> out += when (f) { 2 -> "press"; 4 -> "lift"; 8 -> "right"; 16 -> "right up"; 0x800 -> "wheel $w"; 1 -> "by ${x.toInt()},${y.toInt()}"; else -> "at ${x.toInt()},${y.toInt()}" } }, { ms, then -> timers += now + ms to then }, { 1f })
+        fun rest(ms: Long) { now += ms; timers.filter { it.first <= now }.also { timers.removeAll(it.toSet()) }.forEach { it.second() } }
+        fun down(x: Int, y: Int) = t.down(x.toFloat(), y.toFloat(), now, touchpad)
+        fun move(x: Int, y: Int) = t.move(x.toFloat(), y.toFloat())
+        fun second(x: Int, y: Int) = t.second(x.toFloat(), y.toFloat(), now)
+        fun both(x: Int, y: Int, x2: Int, y2: Int) = t.move(x.toFloat(), y.toFloat(), x2.toFloat(), y2.toFloat(), 1080f)
+        fun fewer(first: Boolean = false) = t.fewer(first, now)
+        fun up() = t.up(now)
+        fun said() = out.joinToString("; ").also { out.clear() }
+    }
+
+    @Test fun `far apart a second finger drags`() {
+        val h = Hand(true)
+        // At once, and by whichever of the two moves; a finger that trembles does not.
+        h.down(100, 100); h.rest(60); h.second(900, 300); h.both(103, 100, 905, 303); assertEquals("", h.said())
+        h.both(103, 100, 930, 303); h.both(103, 100, 970, 313); h.fewer(); h.up(); h.rest(50)
+        assertEquals("press; by 40,10; lift", h.said())
+        h.rest(1000); h.down(900, 100); h.second(200, 100); h.both(930, 100, 200, 100); h.both(950, 90, 200, 100); h.fewer(true); h.move(230, 100); h.up(); h.rest(50)
+        assertEquals("press; by 20,-10; lift; by 30,0", h.said())
+        val d = Hand(false)
+        d.down(100, 100); d.rest(60); d.second(900, 300); d.both(100, 100, 930, 300); d.both(100, 100, 940, 300); d.fewer(); d.up()
+        assertEquals("at 100,100; press; by 10,0; lift", d.said())
+    }
+
+    @Test fun `after a long press a second finger drags from anywhere`() {
+        val h = Hand(true)
+        h.down(100, 100); h.rest(500); h.second(200, 100); h.both(100, 100, 230, 100); h.both(100, 100, 240, 105); h.fewer(); h.up()
+        assertEquals("press; by 10,5; lift", h.said())
+    }
+
+    @Test fun `a second finger that taps is the right button`() {
+        for (wait in listOf(40L, 900L)) for (x in listOf(200, 900)) {
+            val h = Hand(true)
+            h.down(100, 100); h.rest(wait); h.second(x, 100); h.rest(60); h.both(101, 100, x + 3, 101); h.fewer(); h.rest(40); h.up(); h.rest(50)
+            assertEquals("right; right up", h.said())
+        }
+        val d = Hand(false)
+        d.down(100, 100); d.rest(600); d.second(300, 100); d.rest(60); d.fewer(); d.rest(50); d.up()
+        assertEquals("at 100,100; press; lift; right; right up", d.said())
+        // Lifted in the other order.
+        val o = Hand(true)
+        o.down(100, 100); o.rest(20); o.second(200, 100); o.rest(60); o.fewer(true); o.rest(20); o.up(); o.rest(50)
+        assertEquals("right; right up", o.said())
+    }
+
+    @Test fun `close together two fingers turn the wheel`() {
+        val h = Hand(true)
+        h.down(100, 100); h.second(200, 100); h.both(100, 150, 200, 150); h.both(100, 190, 200, 190); h.fewer(); h.up(); h.rest(50)
+        assertEquals("wheel 120; wheel 120", h.said())
+        // Once it is the wheel it stays so, however far they go apart.
+        h.rest(1000); h.down(100, 100); h.second(200, 100); h.both(100, 160, 200, 160); h.both(100, 160, 900, 160); h.fewer(); h.up()
+        assertEquals("wheel 120", h.said())
+    }
+
+    @Test fun `two taps of a finger are a double click`() {
+        val d = Hand(false)
+        d.down(100, 100); d.rest(50); d.up(); d.rest(100); d.down(118, 90); d.move(119, 90); d.rest(40); d.up()
+        assertEquals("at 100,100; press; lift; at 100,100; press; lift", d.said())
+        d.rest(1000); d.down(118, 90); d.up()
+        assertEquals("at 118,90; press; lift", d.said())
+    }
+
+    @Test fun `a touchpad clicks, drags and scrolls`() {
+        val h = Hand(true)
+        h.down(100, 100); h.rest(80); h.up(); h.rest(50)
+        assertEquals("press; lift", h.said())
+        // Tap and drag.
+        h.rest(100); h.down(100, 100); h.move(130, 100); h.move(150, 110); h.up()
+        assertEquals("press; by 30,0; by 20,10; lift", h.said())
+        // Only moving.
+        h.rest(1000); h.down(100, 100); h.move(160, 100); h.rest(600); h.up()
+        assertEquals("by 60,0", h.said())
+        // A long press holds the button too, once the finger moves.
+        h.rest(1000); h.down(100, 100); h.rest(500); assertEquals("", h.said()); h.move(140, 100); h.up()
+        assertEquals("press; by 40,0; lift", h.said())
+    }
+
+    @Test fun `direct touch holds the button while the finger stays`() {
+        val h = Hand(false)
+        h.down(10, 20); h.move(50, 60); h.up()
+        assertEquals("at 10,20; press; at 50,60; lift", h.said())
+    }
+
+    private class Pad(w: Float = 832f, h: Float = 468f) {
+        var last = com.directgames.play.PadState()
+        var presses = 0
+        var menus = 0
+        val at = com.directgames.play.controls(w, h, 1f).associateBy { it.id }
+        val f = com.directgames.play.Fingers(at.values.toList(), { last = it }, { presses++ }, { menus++ })
+        fun down(id: Int, name: String) = at.getValue(name).let { f.down(id, it.x, it.y) }
+        fun move(id: Int, name: String) = at.getValue(name).let { f.move(id, it.x, it.y) }
+    }
+
+    @Test fun `a finger slides from button to button`() {
+        val p = Pad()
+        assertTrue(p.down(0, "A"))
+        assertEquals(1, p.last.buttons)
+        p.move(0, "B")
+        assertEquals(2, p.last.buttons)
+        // Off all buttons nothing is held, and the next one is pressed again.
+        p.f.move(0, 416f, 200f)
+        assertEquals(0, p.last.buttons)
+        p.move(0, "R1"); assertEquals(1 shl 5, p.last.buttons)
+        p.move(0, "R2"); assertEquals(1f, p.last.axes[5], 0f); assertEquals(0, p.last.buttons)
+        p.move(0, "cross"); p.f.move(0, p.at.getValue("cross").x + 40, p.at.getValue("cross").y)
+        assertEquals(2, p.last.cross)
+        p.f.move(0, p.at.getValue("cross").x + 30, p.at.getValue("cross").y + 30); assertEquals(6, p.last.cross)
+        p.f.up(0)
+        assertEquals(0, p.last.cross); assertEquals(0f, p.last.axes[5], 0f)
+    }
+
+    @Test fun `between two buttons both are pressed`() {
+        val p = Pad()
+        val (a, b) = p.at.getValue("A") to p.at.getValue("B")
+        p.f.down(0, (a.x + b.x) / 2, (a.y + b.y) / 2)
+        assertEquals(3, p.last.buttons)
+    }
+
+    @Test fun `a stick comes to the finger and goes home`() {
+        val p = Pad()
+        val s = p.at.getValue("LS")
+        // Beside the stick, not on it.
+        assertTrue(p.f.down(3, s.x + 80, s.y - 40))
+        assertEquals(s.x + 80 to s.y - 40, p.f.middle("LS"))
+        assertEquals(0f, p.last.axes[0], 0f)
+        p.f.move(3, s.x + 80 + 300, s.y - 40)
+        assertEquals(1f, p.last.axes[0], 0.001f); assertEquals(0f, p.last.axes[1], 0.001f)
+        // A second thumb plays along.
+        p.down(4, "A"); assertEquals(1, p.last.buttons); assertEquals(1f, p.last.axes[0], 0.001f)
+        p.f.move(3, s.x + 80, s.y - 40 - s.r * com.directgames.play.Fingers.TRAVEL / 2)
+        assertEquals(-0.5f, p.last.axes[1], 0.01f)
+        p.f.up(3)
+        assertNull(p.f.middle("LS")); assertEquals(0f, p.last.axes[1], 0f); assertEquals(1, p.last.buttons)
+        // Far from everything the touch belongs to the game.
+        assertFalse(p.f.down(5, 416f, 200f))
+    }
+
+    @Test fun `the menu key opens only for a finger that began there`() {
+        val p = Pad()
+        p.down(0, "START"); p.move(0, "menu"); p.f.up(0)
+        assertEquals(0, p.menus)
+        p.down(0, "menu"); assertEquals(0, p.menus); p.f.up(0)
+        assertEquals(1, p.menus)
+    }
+
+    @Test fun `the buttons have room on every screen`() {
+        for ((w, h) in listOf(832f to 468f, 640f to 360f, 960f to 432f, 1280f to 800f)) {
+            val all = com.directgames.play.controls(w, h, 1f)
+            for (c in all) assertTrue("${c.id} on $w x $h", c.x - c.r - c.wide >= 0 && c.x + c.r + c.wide <= w && c.y - c.r >= 0 && c.y + c.r <= h)
+            for (a in all) for (b in all) if (a.id < b.id) assertTrue("${a.id} and ${b.id} on $w x $h", kotlin.math.hypot(maxOf(kotlin.math.abs(a.x - b.x) - a.wide - b.wide, 0f), a.y - b.y) > a.r + b.r)
+        }
+    }
+
+    @Test fun `the HUD comes back where it was and stays in reach`() {
+        assertEquals(498.7f, com.directgames.play.Hud.seen(498.7f, 1920, 1100), 0f)
+        assertEquals(-9.6f, com.directgames.play.Hud.seen(-9.6f, 1080, 60), 0f)
+        assertEquals(1824f, com.directgames.play.Hud.seen(5000f, 1920, 1100), 0f)
+        assertEquals(-1004f, com.directgames.play.Hud.seen(-3000f, 1920, 1100), 0f)
+        assertEquals(-30f, com.directgames.play.Hud.seen(-50f, 1080, 60), 0f)
+    }
+
+    @Test fun `frame limits fit the display evenly`() {
+        val odin = listOf(120f, 60f)
+        assertEquals(listOf(60, 30), Pace.steps(2, odin).map { it.fps })
+        assertEquals(listOf(40, 20), Pace.steps(3, odin).map { it.fps })
+        assertEquals(listOf(30), Pace.steps(4, odin).map { it.fps })
+        assertEquals(listOf(72, 45, 30), Pace.steps(2, listOf(60.000004f, 90f, 144.0001f)).map { it.fps })
+        // A limit chosen without frame generation goes to the next even one below.
+        assertEquals(60, Pace.step(0, 2, odin)?.fps)
+        assertEquals(30, Pace.step(40, 2, odin)?.fps)
+        assertEquals(60, Pace.step(90, 2, odin)?.fps)
+        assertEquals("40 → 120", Pace.step(40, 3, odin)?.name)
+    }
+
+    @Test fun `the usual limits end at what the display shows`() {
+        assertEquals(listOf(30, 40, 60, 90, 120), Pace.limits(listOf(60f, 120.00001f)))
+        assertEquals(listOf(30, 40, 60), Pace.limits(listOf(60f)))
+        assertEquals(listOf(30, 40, 60, 90, 120, 144), Pace.limits(listOf(144f)))
+    }
+
+    @Test fun `screen effects are switched by name`() {
+        for (e in Look.EFFECTS) assertEquals(setOf(e), Look().switch(e).effects)
+        assertEquals(Look(), Look().switch("Old TV").switch("Old TV"))
+        assertEquals(setOf("Smooth edges", "Cartoon"), Look(fxaa = true, toon = true).effects)
+    }
+
+    @Test fun `the refresh rate follows what is shown`() {
+        val odin = listOf(120.00001f, 60.000004f)
+        assertEquals(60.000004f, Pace.refresh(60, odin), 0f)
+        assertEquals(60.000004f, Pace.refresh(30, odin), 0f)
+        assertEquals(120.00001f, Pace.refresh(40, odin), 0f)
+        assertEquals(120.00001f, Pace.refresh(0, odin), 0f)
+        assertEquals(120.00001f, Pace.refresh(90, odin), 0f)
+        assertEquals(59.94f, Pace.refresh(60, listOf(59.94f, 119.88f)), 0f)
+    }
+
+    @Test fun `the suggestion is what the game can hold`() {
+        val odin = listOf(120f, 60f)
+        assertEquals("40 ×3 → 120", Pace.suggest(50f, odin)?.full)
+        assertEquals("60 ×2 → 120", Pace.suggest(59.2f, odin)?.full)
+        assertEquals("60 ×2 → 120", Pace.suggest(200f, odin)?.full)
+        assertEquals("30 ×4 → 120", Pace.suggest(33f, odin)?.full)
+        assertNull(Pace.suggest(12f, odin))
+    }
+
+    @Test fun `limits, films and slow scenes do not make a game look slow`() {
+        val odin = listOf(120f, 60f)
+        val r = Pace.Reach()
+        var now = 1L
+        fun play(seconds: Int, fps: Float, limit: Int) = repeat(seconds * 10) { r.add(now, fps, limit); now += 100 }
+        play(5, 50f, 0)
+        assertEquals("40 ×3 → 120", Pace.suggest(r.best, odin)?.full)
+        play(30, 127f, 0)
+        play(600, 30f, 30)
+        assertEquals("60 ×2 → 120", Pace.suggest(r.best, odin)?.full)
+        play(60, 30f, 60)
+        assertEquals("60 ×2 → 120", Pace.suggest(r.best, odin)?.full)
+        // Really too slow for its limit.
+        play(180, 45f, 60)
+        assertEquals("40 ×3 → 120", Pace.suggest(r.best, odin)?.full)
+    }
+
+    @Test fun `the frame limit from before comes back after frame generation`() {
+        val g = GameEntry("a", "A", "/a.exe", limit = 90)
+        val on = g.with(Look(made = Look.WFG)).copy(limit = 30)
+        assertEquals(30, on.with(Look(made = Look.LSFG, times = 4)).limit)
+        assertEquals(g, on.with(Look()))
+        assertEquals(null, GameEntry("a", "A", "/a.exe").with(Look(made = 1)).copy(limit = 30).with(Look()).limit)
+    }
+
+    @Test fun `a list rests with a whole line at the top`() {
+        val P = com.directgames.ui.ListPlace
+        val tops = (0..8).map { it * 54 }
+        val height = 9 * 54 - 6
+        assertEquals(0, P.end(tops, height, 500, 60))
+        assertEquals(4 * 54, P.end(tops, height, 300, 60))
+        // The first line has dropped its list down: no empty panel below the others.
+        assertEquals(261 + 2 * 54 + 48 - 300, P.end(listOf(0, 261, 315, 369), 261 + 2 * 54 + 48, 300, 60))
+        assertEquals(54, P.after(tops, 10))
+        assertEquals(0, P.after(tops, 2))
+        // A line near the bottom drops 165 down: it moves up, line first.
+        assertEquals(3 * 54, P.show(tops, 0, 4 * 54, 4 * 54 + 213, 300))
+        // Too tall to fit: its own line stays at the top.
+        assertEquals(4 * 54, P.show(tops, 0, 4 * 54, 4 * 54 + 400, 300))
+        assertEquals(54, P.show(tops, 3 * 54, 54, 54 + 48, 300))
+        assertEquals(0, P.show(tops, 0, 54, 54 + 213, 300))
+    }
+
+    @Test fun `picture choices are kept`() {
+        val l = Look(scaling = 4, sharpness = 75, fxaa = true, gamma = 120, made = Look.LSFG, times = 3, model = 2)
+        assertEquals(l, Look.from(org.json.JSONObject(l.toJson().toString())))
+        assertEquals(Look(), Look.from(null))
+        assertEquals(0, Look().toJson().length())
+        assertEquals(17, l.values().size)
+        assertEquals(0f, l.values(made = 0)[13], 0f)
+    }
+
+    @Test fun `a keyboard and a mouse on the screen`() {
+        var keys = emptySet<Int>()
+        val turned = ArrayList<Pair<Float, Float>>()
+        val all = com.directgames.play.keyControls(832f, 468f, 1f)
+        val f = com.directgames.play.Fingers(all, { keys = it.keys }, look = { x, y -> turned += x to y })
+        fun at(id: String) = all.first { it.id == id }
+        // Two controls never cover each other.
+        for (a in all) for (b in all) if (a.id < b.id) assertTrue("${a.id} and ${b.id}", kotlin.math.abs(a.x - b.x) > a.wide + b.wide + (a.r + b.r) * 0.8f || kotlin.math.abs(a.y - b.y) > (a.r + b.r) * 0.8f)
+        assertTrue(f.down(1, at("WASD").x, at("WASD").y))
+        f.move(1, at("WASD").x + 40, at("WASD").y - 40)
+        assertEquals(setOf(0x11, 0x20), keys)
+        // Shooting and aiming with one thumb; it does not slide on to another button.
+        f.down(2, at("left").x, at("left").y)
+        f.move(2, at("right").x, at("right").y)
+        assertEquals(setOf(0x11, 0x20, com.directgames.play.Act.LEFT), keys)
+        assertEquals(at("right").x - at("left").x, turned.single().first)
+        f.up(2); f.up(1)
+        assertTrue(keys.isEmpty())
+        assertTrue(!f.down(3, 416f, 200f))
+    }
+
+    @Test fun `a layout with pictures is read and written as Bannerlator does`() {
+        val b64 = java.util.Base64.getEncoder()
+        fun png(t: String) = b64.encodeToString(t.toByteArray())
+        fun button(icon: Int, more: String = "") = """{"type":"BUTTON","shape":"SQUARE","bindings":["KEY_E"],"scale":1,"x":0.2,"y":0.2,"toggleSwitch":false,"text":"","iconId":$icon$more}"""
+        val text = """{"id":7,"name":"Pictures","format":"bannerlator.icpx","formatVersion":1,"minReaderVersion":1,"customAccentEnabled":true,"customAccentColor":-1638656,
+            "customIcons":[{"id":101,"png":"${png("one")}"},{"id":200,"png":"${png("two")}"},{"id":102,"png":"${png("nobody's")}"},{"id":300,"png":"${png("too high")}"},{"id":103,"png":"%%"},{"id":104,"file":"../../../x"}],
+            "elements":[${button(101, ""","customIconTintEnabled":false,"customIconAsButton":true""")},${button(-56)},${button(9)},${button(102 + 3)},${button(300)},${button(0)},
+            {"type":"DYNAMIC_STICK","shape":"CIRCLE","bindings":["KEY_W","KEY_D","KEY_S","KEY_A"],"scale":1,"x":0.5,"y":0.5,"toggleSwitch":false,"text":"","iconId":101}]}"""
+        val l = Layout.read(org.json.JSONObject(text), "x")
+        // 200 was -56 while the number was one byte; what is missing, unused or out of range is left out.
+        assertEquals(listOf(101, 200, 9, 0, 0, 0), l.items.dropLast(1).map { it.drawing.picture })
+        assertEquals(setOf(101, 200), l.pictures.keys)
+        assertEquals("two", String(l.pictures.getValue(200).bytes))
+        assertEquals(0xFFE6FF00.toInt(), l.accent)
+        // Bannerlator's way unless the file says otherwise: tinted, inside the button.
+        assertEquals(Drawing(101, tint = false, bare = true), l.items[0].drawing)
+        assertEquals(Drawing(200, tint = true, bare = false), l.items[1].drawing)
+        assertTrue(l.items[0].drawing.alone && !l.items[1].drawing.alone && !l.items[2].drawing.alone && l.items[2].drawing.tinted)
+        // Bannerlator draws no pictures on sticks, so its number there means nothing.
+        assertEquals(0, l.items.last().drawing.picture)
+
+        // Ours has them, under names of their own, and the number of every picture is one Bannerlator can find.
+        val mine = l.with(l.items.dropLast(1) + l.items.last().copy(drawing = Drawing(200, 101)))
+        val o = mine.toJson()
+        val all = (0 until o.getJSONArray("elements").length()).map { o.getJSONArray("elements").getJSONObject(it) }
+        assertEquals("bannerlator.icpx", o.getString("format"))
+        assertEquals(setOf(101, 200), o.getJSONArray("customIcons").let { a -> (0 until a.length()).map { a.getJSONObject(it).getInt("id") } }.toSet())
+        assertEquals(listOf(101, 200, 9, 0, 0, 0, 0), all.map { it.getInt("iconId") })
+        val again = Layout.read(org.json.JSONObject(o.toString()), "x")
+        assertEquals(mine.items.map { it.copy(area = null, radius = null) }, again.items.map { it.copy(area = null, radius = null) })
+        assertEquals(mine.pictures, again.pictures)
+        assertEquals(l.accent, again.accent)
+        // A picture that got lost is not named, or Bannerlator would refuse the file.
+        assertEquals(listOf(0, 200), Layout("x", "x", l.items.take(2), l.pictures - 101).toJson().getJSONArray("elements").let { a -> (0..1).map { a.getJSONObject(it).getInt("iconId") } })
+        // Without pictures it stays a plain .icp.
+        assertFalse(l.with(l.items.drop(2)).toJson().has("format"))
+        // In our own folder the pictures are files beside it.
+        val kept = mine.toJson(kept = true)
+        assertFalse(kept.toString().contains(png("one")))
+        assertEquals(mine.pictures, Layout.read(org.json.JSONObject(kept.toString()), "x").pictures)
+    }
+
+    @Test fun `a picture keeps its shape and its room on a button`() {
+        fun c(kind: Kind, wide: Float, corner: Float, d: Drawing) = Control("x", kind, emptyList(), 0f, 0f, 30f, wide, corner = corner, drawing = d).fit(200, 100)
+        fun near(w: Float, h: Float, now: Pair<Float, Float>) { assertEquals(w, now.first, 0.1f); assertEquals(h, now.second, 0.1f) }
+        near(25f, 12.5f, c(Kind.BUTTON, 0f, 1f, Drawing(100)))
+        near(20f, 10f, c(Kind.BUTTON, 0f, 1f, Drawing(100, bare = false)))
+        near(20f, 10f, c(Kind.BUTTON, 0f, 1f, Drawing(9)))
+        near(45f, 22.5f, c(Kind.BUTTON, 30f, 0.35f, Drawing(100)))
+        near(22.5f, 11.25f, c(Kind.BUTTON, 30f, 0.35f, Drawing(9)))
+        near(30f, 15f, c(Kind.STICK, 0f, 1f, Drawing(100, 101)))
+        // A picture that does nothing lies over the cross, and a finger goes through it.
+        val cross = com.directgames.play.Item(Kind.CROSS, com.directgames.play.Act.ARROWS, 0.2f, 0.7f)
+        val all = Layout("x", "x", listOf(com.directgames.play.Item(Kind.BUTTON, emptyList(), 0.2f, 0.6f, drawing = Drawing(100)), cross)).controls(832f, 468f, 1f)
+        assertEquals(listOf(Kind.CROSS, Kind.BUTTON, Kind.MENU), all.map { it.kind })
+        var keys = emptySet<Int>()
+        assertTrue(com.directgames.play.Fingers(all, { keys = it.keys }).down(1, 0.2f * 832, 0.6f * 468))
+        assertEquals(setOf(com.directgames.play.Act.ARROWS[0]), keys)
+    }
+
+    @Test fun `a layout from Winlator is read, played and written again`() {
+        val text = """{"id":8,"name":"Test","cursorSpeed":1,"groups":[{"name":"off","visible":false}],"customIcons":[{"id":"100","png":"aGk="}],"elements":[
+            {"type":"D_PAD","shape":"CIRCLE","bindings":["KEY_W","KEY_D","KEY_S","KEY_A"],"scale":1,"x":0.1,"y":0.7,"toggleSwitch":false,"text":"","iconId":0},
+            {"type":"BUTTON","shape":"RECT","bindings":["KEY_CTRL","NONE","NONE","NONE"],"scale":2,"x":0.9,"y":0.7,"toggleSwitch":true,"text":"","iconId":100,"combos":[[0,["KEY_UP"]]]},
+            {"type":"DYNAMIC_STICK","shape":"CIRCLE","bindings":["GAMEPAD_LEFT_THUMB_UP","GAMEPAD_LEFT_THUMB_RIGHT","GAMEPAD_LEFT_THUMB_DOWN","GAMEPAD_LEFT_THUMB_LEFT"],"scale":1,"x":0.5,"y":0.5,"areaWidthRatio":0.3,"areaHeightRatio":0.6,"stickRadiusRatio":0.05},
+            {"type":"RANGE_BUTTON","shape":"CIRCLE","bindings":["NONE","NONE","NONE","NONE"],"scale":0.85,"x":0.5,"y":0.06,"range":"FROM_0_TO_9"},
+            {"type":"BUTTON","shape":"CIRCLE","bindings":["KEY_E"],"scale":1,"x":0.2,"y":0.2,"groupId":"off"},
+            {"type":"BUTTON","shape":"CIRCLE","bindings":["SOMETHING_NEW"],"scale":1,"x":0.2,"y":0.2}]}"""
+        val l = com.directgames.play.Layout.read(org.json.JSONObject(text), "x")
+        assertEquals(7, l.items.size)
+        assertTrue(l.pad)
+        val b = l.items[1]
+        assertEquals(listOf(0x1d, 0x148), b.acts)
+        // Our own older files have the number as text; their pictures were always shown alone.
+        assertEquals(com.directgames.play.Drawing(100, bare = true), b.drawing)
+        assertEquals(listOf(2, 3, 4, 5), l.items.drop(3).map { it.acts.single() })
+        val again = com.directgames.play.Layout.read(l.toJson(), "x")
+        assertEquals(l.items.map { it.copy(area = null, radius = null) }, again.items.map { it.copy(area = null, radius = null) })
+        assertEquals(l.pictures, again.pictures)
+        // One tap keeps it pressed, the next lets go; the cross presses W and D together.
+        var keys = emptySet<Int>()
+        val all = l.controls(832f, 468f, 1f)
+        val f = com.directgames.play.Fingers(all, { keys = it.keys })
+        f.down(1, all[1].x, all[1].y); f.up(1)
+        assertEquals(setOf(0x1d, 0x148), keys)
+        f.down(2, all[0].x + 30, all[0].y - 30)
+        assertEquals(setOf(0x1d, 0x148, 0x11, 0x20), keys)
+        f.up(2); f.down(1, all[1].x, all[1].y); f.up(1)
+        assertTrue(keys.isEmpty())
+    }
+
+    @Test fun `saves of other apps find their place`() {
+        fun p(n: String) = com.directgames.core.Saves.place(n, "xuser")
+        assertEquals("windows/users/xuser/Documents/My Games/A/1.sav", p("/drive_c/users/steamuser/Documents/My Games/A/1.sav"))
+        assertEquals("windows/users/xuser/AppData/Local/A/1.sav", p("drive_c/users/xuser/AppData/Local/A/1.sav"))
+        assertEquals("windows/users/Public/Documents/x", p("drive_c/users/Public/Documents/x"))
+        assertEquals("windows/ProgramData/Steam/e/1/s", p("/drive_c/ProgramData/Steam/e/1/s"))
+        // Packed anew, with a folder around it, or only the user's part.
+        assertEquals("windows/users/xuser/Saved Games/A/s", p("My backup/drive_c/users/abc/Saved Games/A/s"))
+        assertEquals("windows/users/xuser/AppData/Roaming/A/s", p("AppData\\Roaming\\A\\s"))
+        assertNull(p("drive_c/users/xuser/Desktop/Game.lnk"))
+        assertNull(p("readme.txt")); assertNull(p("drive_c/users/../../x")); assertNull(p("drive_c/windows/system.ini"))
+    }
+
+    @Test fun `logs keep five starts and no secrets`() {
+        val d = java.nio.file.Files.createTempDirectory("logs").toFile()
+        for (i in 1..7) java.io.File(d, "2026-12-2${i}_10-00-00").apply { mkdirs() }.resolve("wine.log").writeText("x")
+        java.io.File(d, "mine").mkdirs()
+        com.directgames.core.Logs.prune(d, 4)
+        assertEquals(listOf("2026-12-24_10-00-00", "2026-12-25_10-00-00", "2026-12-26_10-00-00", "2026-12-27_10-00-00", "mine"), d.list()!!.sorted())
+        d.deleteRecursively()
+    }
+
+    @Test fun `nothing personal stays in a log`() {
+        val s = com.directgames.core.Scrub
+        s.learn(listOf("SomePlayer", "x", null))
+        s.own(listOf(java.net.InetAddress.getByName("2001:db8:12:34:5:6:7:8"), java.net.InetAddress.getByName("203.0.113.9"), java.net.InetAddress.getByName("192.168.1.5")))
+        assertEquals("env appId=1 steamId=76561********5729 user=<redacted:account>", s.line("env appId=1 steamId=76561197960265729 user=someplayer"))
+        assertEquals("token len=5 prefix=<redacted:token> suffix=<redacted:token>", s.line("token len=5 prefix=eyJhbGciOiJF suffix=SJ9.e30.AAAA"))
+        assertEquals("Using JWT <redacted:jwt>", s.line("Using JWT 25484942796017334"))
+        assertEquals("[U:1:****6789] ok", s.line("[U:1:23456789] ok"))
+        assertEquals("saved to 'C:\\Steam/userdata/<redacted:account>/7/remotecache.vdf'", s.line("saved to 'C:\\Steam/userdata/23456789/7/remotecache.vdf'"))
+        assertEquals("local state for user <redacted:account>", s.line("local state for user 23456789"))
+        assertEquals("1", s.number("76561197960265729"))
+        assertEquals("version 11.0.19.1 and 10.0.22631.1", s.line("version 11.0.19.1 and 10.0.22631.1"))
+        assertEquals("mail <redacted:email>", s.line("mail a.b@c.example"))
+        assertEquals("WN_STEAM_TOKEN=<redacted:token>", s.line("WN_STEAM_TOKEN=abcdefgh"))
+        assertEquals("-AUTH_PASSWORD=<redacted:token> -x", s.line("-AUTH_PASSWORD=1234567890 -x"))
+        assertEquals("from <redacted:ip> and <redacted:ip> to <redacted:home-ip>", s.line("from 2001:db8:12:34:aaaa::1 and 203.0.113.9 to 192.168.1.5"))
+        // What a log is read for stays.
+        val plain = "0184:err:ole:com_get_class_object class {77a1c827-fcd2-4689-8915-9d613cc5fa3e} not registered"
+        assertEquals(plain, s.line(plain))
+        assertEquals("EResult=5 cmp2-lax1.steamserver.net:27018 key=english Z:\\storage\\Games\\a.exe", s.line("EResult=5 cmp2-lax1.steamserver.net:27018 key=english Z:\\storage\\Games\\a.exe"))
+        assertEquals("{<redacted:guid>}", s.line("{77a1c827-fcd2-4689-8915-9d613cc5fa3e}", strict = true))
     }
 }

@@ -3,7 +3,6 @@ package com.directgames.ui
 import android.widget.Toast
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,17 +20,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.directgames.MainActivity
+import com.directgames.R
 import com.directgames.core.*
 import com.directgames.play.GameActivity
 import com.directgames.play.Hud
+import com.directgames.stores.CloudSaves
+import com.directgames.stores.Downloads
+import com.directgames.stores.StoreId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** A page of lines. [top] stays where it is, only the lines move; always whole ones, as in the menus. */
 @Composable
-private fun Page(content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+internal fun Page(key: Any? = null, focus: FocusRequester? = null, top: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val place = remember(key) { ListPlace() }
+    CompositionLocalProvider(LocalPicks provides remember(key) { Picks() }) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(4.dp))
+            top?.invoke()
+            Lines(place, Modifier.weight(1f).fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).focusGroup(), content)
+        }
+    }
 }
 
 @Composable
@@ -39,16 +50,15 @@ private fun Heading(text: String) = Text(text, Modifier.padding(start = 6.dp, to
 
 private const val RECOMMENDED = "Recommended"
 
+/** The kinds of parts, with what is used unless a game says otherwise. */
 @Composable
-fun ComponentsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
+private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<PartType?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addType by remember { mutableStateOf<PartType?>(null) }
-    Page {
-        key(version) { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
-        Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
-    }
+    version.let { for (t in PartType.entries) Line(t.title, Settings.part(t) ?: RECOMMENDED) { open = t } }
+    Row(Modifier.padding(top = 8.dp)) { PillButton("Add component", main = true) { files { adding = true } } }
     open?.let { t ->
         PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
             Settings.setPart(t, it); version++; open = null
@@ -93,21 +103,21 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
             val offers by produceState<List<Offer>?>(null, from) {
                 value = runCatching { withContext(Dispatchers.IO) { from.offers(t) } }.onFailure { android.util.Log.w("DirectGames", "repo", it); problem = true }.getOrNull()
             }
-            val have = remember { Components.list(t).map { it.name }.toSet() }
+            val have = remember { Components.list(t) }
             Sheet(from.title, { repo = null }, scroll = false) {
                 val list = offers
                 when {
                     problem -> Text("No connection", Modifier.padding(12.dp), color = Color.White)
                     list == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
                     list.isEmpty() -> Text("Nothing for this phone yet", Modifier.padding(12.dp), color = Color.White)
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(list, key = { it.url }) { o -> Line(o.name, if (o.name in have) "Installed" else null) { install(o.name) { Components.download(o) { progress = it } } } }
+                    else -> SheetList {
+                        items(list, key = { it.url }) { o -> Line(o.name, have.firstOrNull { it.name == o.name || t == PartType.WINE && Components.sameWine(it.name, o.name) }?.let { if (it.ours) "Built in" else "Added" }) { install(o.name) { Components.download(o) { progress = it } } } }
                     }
                 }
             }
         }
         else -> Sheet(t.title, { if (start == null) type = null else onClose() }) {
-            Line("📁 From this phone") { local = true }
+            Line("From this phone", icon = { Drawn(R.drawable.folder) }) { local = true }
             for (r in Repo.of(t)) Line(r.title) { repo = r }
         }
     }
@@ -128,7 +138,7 @@ fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> U
     Sheet(type.title, onClose, bottom = if (onAdd != null) ({ PillButton("Add", main = true) { onAdd() } }) else null) {
         Line(none, chosen = current == null) { onChoose(null) }
         if (type == PartType.DRIVER) Line(Components.PHONE_DRIVER, chosen = current == Components.PHONE_DRIVER) { onChoose(Components.PHONE_DRIVER) }
-        for (p in parts) Line(p.name, chosen = current == p.name) { onChoose(p.name) }
+        for (p in parts) Line(p.name, if (p.ours) "Built in" else "Added", chosen = current == p.name) { onChoose(p.name) }
         if (removable && parts.any { !it.ours }) {
             Heading("Remove")
             for (p in parts.filter { !it.ours }) Line(p.name, warn = true) { remove = p }
@@ -136,46 +146,62 @@ fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> U
     }
 }
 
-/** A list of fixed choices. */
+private val sizes = GameEntry.SIZES.map { Option<String?>(it, it) }
+private val syncs = Sync.entries.map { Option<String?>(it.title, it.id) }
+private val arts = listOf(Option("3D", "3d"), Option("Flat", "flat"), Option("Off", "off"))
+private fun recommended(what: String? = null) = Option<String?>(RECOMMENDED, null, what)
+
+/** The installed parts of one kind, as a drop-down list. */
 @Composable
-private fun <T> Choices(title: String, items: List<Pair<String, T>>, current: T, onClose: () -> Unit, onChoose: (T) -> Unit) = Sheet(title, onClose) {
-    for ((name, value) in items) Line(name, chosen = value == current) { onChoose(value) }
+private fun PartPick(title: String, type: PartType, now: String?, set: (String?) -> Unit) = Pick(
+    title,
+    listOf(recommended()) + (if (type == PartType.DRIVER) listOf(Option<String?>(Components.PHONE_DRIVER, Components.PHONE_DRIVER)) else emptyList()) +
+        Components.list(type).map { Option<String?>(it.name, it.name, if (it.ours) "Built in" else "Added") },
+    now,
+) { set(it) }
+
+/** The refresh rates of the display at its present size. */
+private fun rates(activity: MainActivity): List<Float> {
+    val d = runCatching { activity.display }.getOrNull() ?: return listOf(60f)
+    return d.supportedModes.filter { it.physicalWidth == d.mode.physicalWidth && it.physicalHeight == d.mode.physicalHeight }.map { it.refreshRate }
 }
 
-private val limits = listOf(0, 30, 40, 60, 90, 120)
-private val syncs = listOf<Pair<String, String?>>(RECOMMENDED to null) + Sync.entries.map { it.title to it.id }
-private fun limitName(v: Int) = if (v == 0) "Off" else "$v FPS"
-
-private val arts = listOf("3D" to "3d", "Flat" to "flat", "Off" to "off")
-private fun onOff(v: Boolean) = if (v) "On" else "Off"
+fun onOff(v: Boolean) = if (v) "On" else "Off"
 
 @Composable
-fun SettingsPage(activity: MainActivity) {
+fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("Picture", "Games", "Art", "About")
+    val names = listOf("Screen", "Games", "Controls", "Components", "Art", "Logs")
     val turn by activity.turn
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
     val first = remember { FocusRequester() }
     FocusFirst(first, tab)
-    Page {
-        TabRow(names, tab) { tab = it }
-        Column(Modifier.focusRequester(first).focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            key(version) {
+    Page(tab, first, { TabRow(names, tab, keys = 2) { tab = it } }) {
+        run {
+            version.let {
                 when (tab) {
                     0 -> {
-                        Line("Picture size", Settings.size ?: "$RECOMMENDED (${GameEntry.DEFAULT_SIZE})") { open = "size" }
-                        Line("Frame limit", limitName(Settings.limit)) { open = "limit" }
-                        Line("HUD", Hud.name(Settings.hud)) { open = "hud" }
+                        Pick("Orientation", listOf(Option("Auto", "auto"), Option("Landscape", "landscape"), Option("Portrait", "portrait")), Settings.orientation) { Settings.orientation = it; activity.turn(); version++ }
+                        Pick("Picture size", listOf(recommended(GameEntry.DEFAULT_SIZE)) + sizes, Settings.size) { Settings.size = it; version++ }
+                        LimitPick(Settings.limit, null, Look(), 0, remember { rates(activity) }) { Settings.limit = it ?: 0; version++ }
+                        if (remember { Hdr.possible(activity) }) Line("HDR", onOff(Settings.hdr)) { Settings.hdr = !Settings.hdr; version++ }
+                        Pick("HUD", Hud.sizes.map { Option(Hud.name(it), it) }, Settings.hud) { Settings.hud = it; version++ }
                     }
                     1 -> {
-                        Line("Sync", Sync.byId(Settings.sync)?.title ?: "$RECOMMENDED (${Sync.ESYNC.title})") { open = "sync" }
+                        Pick("Sync", listOf(recommended(Sync.ESYNC.title)) + syncs, Settings.sync) { Settings.sync = it; version++ }
                         Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
                     }
                     2 -> {
-                        Line("Game art", arts.first { it.second == Settings.art }.first) { open = "art" }
+                        // The editor may have been at work meanwhile.
+                        val visits by activity.visits
+                        ControlLines(Settings.layout, false, version + visits, { version++ }, {}, { files { com.directgames.play.EditorActivity.open(activity, null) } }) { Settings.layout = it }
+                    }
+                    3 -> ComponentLines(activity, files)
+                    4 -> {
+                        Pick("Game art", arts, Settings.art) { Settings.art = it; version++ }
                         Line("Previews", onOff(Settings.previews)) { Settings.previews = !Settings.previews; version++ }
                         if (Settings.previews) {
                             Line("Preview sound", onOff(Settings.previewSound)) { Settings.previewSound = !Settings.previewSound; version++ }
@@ -183,24 +209,33 @@ fun SettingsPage(activity: MainActivity) {
                         }
                     }
                     else -> {
-                        Line("Logs") { open = "logs" }
+                        Line("Record logs", onOff(Settings.logs)) { if (Settings.logs) { Settings.logs = false; version++ } else files { Settings.logs = true; version++ } }
+                        val own = Settings.logPlace.takeIf { it != Logs.DOCUMENTS && it != Logs.DOWNLOADS }
+                        Pick("Save logs in", listOf(Option("Documents", Logs.DOCUMENTS), Option("Downloads", Logs.DOWNLOADS)) + Option(own?.let { File(it).name } ?: "Choose a folder", own ?: "", if (own != null) "Own" else null), Settings.logPlace) { v -> if (v.isEmpty() || v == own) files { open = "place" } else { Settings.logPlace = v; version++ } }
+                        Line("Share logs") { files { open = "logs" } }
                         Text("DirectGames ${activity.packageManager.getPackageInfo(activity.packageName, 0).versionName}  ·  ${Phone.current.shortName}", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         }
     }
-    fun done() { version++; open = "" }
     when (open) {
-        "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, Settings.size, { open = "" }) { Settings.size = it; done() }
-        "limit" -> Choices("Frame limit", limits.map { limitName(it) to it }, Settings.limit, { open = "" }) { Settings.limit = it; done() }
-        "sync" -> Choices("Sync", syncs, Settings.sync, { open = "" }) { Settings.sync = it; done() }
-        "hud" -> Choices("HUD", Hud.sizes.map { Hud.name(it) to it }, Settings.hud, { open = "" }) { Settings.hud = it; done() }
-        "art" -> Choices("Game art", arts, Settings.art, { open = "" }) { Settings.art = it; done() }
-        "logs" -> Sheet("Logs", { open = "" }) {
-            val logs = remember { Logs.all(activity) }
-            if (logs.isEmpty()) Text("No logs yet", Modifier.padding(12.dp), color = Color.White)
-            for (l in logs) Line(l.nameWithoutExtension, "Share") { Logs.share(activity, l) }
+        "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }
+        "logs" -> {
+            var busy by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            Sheet("Share logs", { open = "" }) {
+                val games = remember { Logs.games() }
+                fun send(make: () -> File) { busy = true; scope.launch { val r = withContext(Dispatchers.IO) { runCatching(make) }; busy = false; open = ""; r.onSuccess { Logs.share(activity, it) }.onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show() } } }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
+                else {
+                    if (games.isEmpty()) Text("No game logs yet", Modifier.padding(12.dp), color = Color.White)
+                    for (g in games) Line(g.name, day(File(g, "current/info.txt").lastModified())) {
+                        send { Logs.pack(activity, g) }
+                    }
+                    Line("The app itself") { send { Logs.packApp(activity) } }
+                }
+            }
         }
     }
 }
@@ -210,19 +245,26 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
     var game by remember { mutableStateOf(start) }
     var open by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    var adding by remember { mutableStateOf(false) }
+    val rates = remember { rates(activity) }
     fun keep(how: (GameEntry) -> GameEntry) { Library.change(game.id, how)?.let { game = it } }
     fun save(how: (GameEntry) -> GameEntry) { keep(how); open = "" }
 
-    val type = PartType.entries.firstOrNull { it.name == open }
     val slot = Slot.entries.firstOrNull { it.name == open }
     when {
-        type != null -> PartChooser(type, game.parts[type], RECOMMENDED, { open = "" }) { n -> save { it.copy(parts = if (n == null) it.parts - type else it.parts + (type to n)) } }
         slot != null -> ArtChooser(game, slot, { open = "" }) { game = it }
+        open == "lossless" -> LosslessPicker({ open = "" }) { f ->
+            open = ""
+            adding = true
+            scope.launch {
+                val wrong = withContext(Dispatchers.IO) { Lossless.add(f) }
+                adding = false
+                if (wrong != null) Toast.makeText(activity, wrong, Toast.LENGTH_LONG).show()
+            }
+        }
         open == "match" -> MatchChooser(game, { open = "" }) { game = it }
         open == "clip" -> ClipChooser(game, { open = "" }) { c -> save { it.copy(clip = c) } }
-        open == "size" -> Choices("Picture size", listOf<Pair<String, String?>>(RECOMMENDED to null) + GameEntry.SIZES.map { it to it }, game.size, { open = "" }) { v -> save { it.copy(size = v) } }
-        open == "limit" -> Choices("Frame limit", listOf<Pair<String, Int?>>(RECOMMENDED to null) + limits.map { limitName(it) to it }, game.limit, { open = "" }) { v -> save { it.copy(limit = v) } }
-        open == "sync" -> Choices("Sync", syncs, game.sync, { open = "" }) { v -> save { it.copy(sync = v) } }
         open == "windows" -> WindowsPartsSheet(activity, game, { open = "" }) { g -> keep { it.copy(windowsParts = g.windowsParts) } }
         open == "installer" -> FilePicker("Run installer", { open = "" }, folder = false, accept = { it.extension.lowercase() in setOf("exe", "msi", "bat", "cmd") }, start = File(game.exe).parentFile) { f -> open = ""; onClose(); GameActivity.open(activity, game, f) }
         open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
@@ -231,45 +273,71 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
         open == "remove" -> {
             var saves by remember { mutableStateOf(false) }
-            Sheet("Remove ${game.name}?", { open = "" }, bottom = {
+            // Only a folder our own download list made is taken away with the game.
+            val files = remember { Downloads.ours(game) }
+            Sheet((if (files != null) "Uninstall " else "Remove ") + "${game.name}?", { open = "" }, bottom = {
                 PillButton("Keep") { open = "" }
-                PillButton("Remove", main = true) { Library.remove(game, saves); onClose() }
-            }) { Line("Delete its saves too", chosen = saves) { saves = !saves } }
+                PillButton(if (files != null) "Uninstall" else "Remove", main = true) {
+                    Library.remove(game, saves)
+                    if (files != null) kotlin.concurrent.thread(name = "uninstall") { Wipe.folder(files, files.parentFile!!) }
+                    onClose()
+                }
+            }) { if (game.app == null) Line("Delete its saves too", chosen = saves) { saves = !saves } }
         }
-        else -> Sheet(game.name, onClose, tabs = listOf("Game", "Picture", "System", "Art"), tab = tab, onTab = { tab = it }) {
-            fun part(t: PartType) = game.parts[t] ?: RECOMMENDED
-            when (tab) {
-                0 -> {
+        // Android runs it; only its place in the library is ours.
+        game.app != null -> Sheet(game.name, onClose, tabs = listOf("Game", "Art"), tab = tab, onTab = { tab = it }) {
+            if (tab == 0) {
+                Line("Name", game.name) { open = "name" }
+                Line("Remove", warn = true) { open = "remove" }
+            } else ArtLines(game) { open = it }
+        }
+        else -> { val tabs = listOf("Game", "Store", "Frames", "Picture", "System", "Art").filter { it != "Store" || game.origin != null }
+        Sheet(game.name, onClose, tabs = tabs, tab = tab, onTab = { tab = it }) {
+            @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t]) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
+            when (tabs[tab]) {
+                "Store" -> StoreLines(activity, game, onClose) { o -> keep { it.copy(origin = it.origin?.copy(options = o)) } }
+                "Game" -> {
                     Line("Saves") { open = "saves" }
                     Line("Name", game.name) { open = "name" }
                     Line("Start options", game.arguments.ifEmpty { "None" }) { open = "arguments" }
+                    LayoutLines(game.layout, true, { onClose(); com.directgames.play.EditorActivity.open(activity, game.id) }) { l -> keep { it.copy(layout = l) } }
                     Line("Run installer") { open = "installer" }
-                    Line("Use recommended") { save { it.copy(size = null, limit = null, parts = emptyMap(), sync = null, windowsParts = null) } }
-                    Line("Remove", warn = true) { open = "remove" }
+                    Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null) } }
+                    Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
                 }
-                1 -> {
-                    Line("Picture size", game.size ?: RECOMMENDED) { open = "size" }
-                    Line("Frame limit", game.limit?.let(::limitName) ?: RECOMMENDED) { open = "limit" }
-                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D)) Line(t.title, part(t)) { open = t.name }
+                "Frames" -> {
+                    LimitPick(game.limit, Settings.limit, game.look, game.hz, rates) { v -> keep { it.copy(limit = v) } }
+                    MadeLines(game.look, adding, { open = "lossless" }) { l -> keep { it.with(l) } }
+                    RefreshPick(game.hz, rates) { v -> keep { it.copy(hz = v) } }
+                    VsyncPick(game.vsync) { v -> keep { it.copy(vsync = v) } }
                 }
-                2 -> {
-                    for (t in listOf(PartType.WINE, PartType.FEX)) Line(t.title, part(t)) { open = t.name }
-                    Line("Sync", Sync.byId(game.sync)?.title ?: RECOMMENDED) { open = "sync" }
+                "Picture" -> {
+                    Pick("Picture size", listOf(recommended(Settings.size ?: GameEntry.DEFAULT_SIZE)) + sizes, game.size) { v -> keep { it.copy(size = v) } }
+                    PictureLines(game.shape, game.look, { v -> keep { it.copy(shape = v) } }) { l -> keep { it.copy(look = l) } }
+                }
+                "System" -> {
+                    for (t in listOf(PartType.DRIVER, PartType.DXVK, PartType.VKD3D, PartType.WINE, PartType.FEX)) part(t)
+                    PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
+                    Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
+                    Line("Open desktop") { onClose(); GameActivity.open(activity, game, desktop = true) }
                     Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                     Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
                 }
-                else -> {
-                    Line("Game", game.title ?: "Not found") { open = "match" }
-                    for (s in Slot.entries) Line(s.title, if (s in game.ownArt) (if (Artwork.file(game, s).isFile) "Own" else "None") else if (Artwork.file(game, s).isFile) "Automatic" else "Not found") { open = s.name }
-                    Line("Preview", when (game.clip) { null -> "Automatic"; "" -> "None"; else -> "Own" }) { open = "clip" }
-                }
+                else -> ArtLines(game) { open = it }
             }
-        }
+        } }
     }
 }
 
 @Composable
-private fun TextSheet(title: String, start: String, onClose: () -> Unit, lines: Int = 1, example: String? = null, onDone: (String) -> Unit) {
+private fun ArtLines(game: GameEntry, open: (String) -> Unit) {
+    Line("Game", game.title ?: "Not found") { open("match") }
+    for (s in Slot.entries) Line(s.title, if (s in game.ownArt) (if (Artwork.file(game, s).isFile) "Own" else "None") else if (Artwork.file(game, s).isFile) "Automatic" else "Not found") { open(s.name) }
+    Line("Preview", when (game.clip) { null -> "Automatic"; "" -> "None"; else -> "Own" }) { open("clip") }
+}
+
+@Composable
+internal fun TextSheet(title: String, start: String, onClose: () -> Unit, lines: Int = 1, example: String? = null, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(start) }
     Sheet(title, onClose, bottom = { PillButton("Done", main = true) { onDone(text) } }) {
         OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().padding(6.dp), singleLine = lines == 1, minLines = lines, placeholder = example?.let { { Text(it) } }, keyboardOptions = KeyboardOptions(imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default, autoCorrectEnabled = false), keyboardActions = KeyboardActions(onDone = { onDone(text) }))
@@ -307,16 +375,26 @@ private fun WindowsPartsSheet(activity: MainActivity, start: GameEntry, onClose:
     }
 }
 
-private fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(t))
+internal fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(t))
+
+/** How a game's saves stand in its store's cloud. */
+private fun cloud(s: CloudSaves.State) = when { s.both -> "Which saves?"; s.problem != null -> s.problem; s.at > 0 -> "Cloud, " + day(s.at); else -> "Not in the cloud yet" }
 
 /** All games with the date of their newest backup. */
 @Composable
 fun SavesPage(activity: MainActivity, games: List<GameEntry>, files: (() -> Unit) -> Unit, onChange: () -> Unit) {
     var open by remember { mutableStateOf<GameEntry?>(null) }
     var version by remember { mutableIntStateOf(0) }
-    Page {
+    // One tab for what the user added, one for each store there are games of.
+    val kinds = remember(games) { listOf<StoreId?>(null).filter { games.any { g -> g.origin == null } } + StoreId.entries.filter { s -> games.any { it.origin?.store == s } } }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val turn by activity.turn
+    var seen by remember { mutableIntStateOf(turn) }
+    LaunchedEffect(turn) { if (turn != seen) { if (kinds.isNotEmpty()) tab = Math.floorMod(tab + turn - seen, kinds.size); seen = turn } }
+    val kind = kinds.getOrNull(tab.coerceIn(0, maxOf(0, kinds.size - 1)))
+    Page(kind, top = if (games.isEmpty()) null else ({ TabRow(kinds.map { it?.short ?: "Added" }, kinds.indexOf(kind), keys = 2) { tab = it } })) {
         if (games.isEmpty()) Text("No games yet", Modifier.padding(12.dp), color = Color.White)
-        key(version) { for (g in games) Line(g.name, Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None") { files { open = g } } }
+        version.let { for (g in games.filter { it.origin?.store == kind }) Line(g.name, CloudSaves.state(g)?.takeIf { CloudSaves.on(g) }?.let(::cloud) ?: Saves.list(g).firstOrNull()?.let { day(it.date) } ?: "None", icon = g.origin?.let { o -> { Drawn(o.store.picture, 22) } }) { files { open = g } } }
     }
     open?.let { g -> SavesSheet(activity, g, { open = null; version++ }) { g2 -> Library.change(g.id) { it.copy(saveFolder = g2.saveFolder) }?.let { open = it }; onChange() } }
 }
@@ -329,27 +407,47 @@ fun SavesSheet(activity: MainActivity, game: GameEntry, onClose: () -> Unit, onC
     var ask by remember { mutableStateOf<Saves.Backup?>(null) }
     var mode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var version by remember { mutableIntStateOf(0) }
     fun run(done: String, work: () -> Any?) {
         busy = true
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { work() } }
-            busy = false; mode = ""; ask = null
+            busy = false; mode = ""; ask = null; version++
             list = Saves.list(game)
             Toast.makeText(activity, r.fold({ if (it == null) "Nothing to back up yet" else done }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
         }
     }
+    // What was brought in is offered for use at once.
+    fun bring(f: File) {
+        busy = true
+        scope.launch {
+            val r = runCatching { withContext(Dispatchers.IO) { Saves.take(game, f) } }
+            busy = false; mode = ""; list = Saves.list(game); version++
+            r.onSuccess { ask = it }.onFailure { Toast.makeText(activity, it.message ?: "That did not work", Toast.LENGTH_LONG).show() }
+        }
+    }
+    val others by produceState(emptyList<File>(), version) { value = withContext(Dispatchers.IO) { runCatching { Saves.others(game) }.getOrDefault(emptyList()) } }
     val chosen = ask
     when {
         busy -> Sheet(game.name, {}) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
         chosen != null -> Sheet(day(chosen.date), { ask = null }) {
             Line("Restore") { run("Restored") { Saves.restore(game, chosen.file); Unit } }
+            Line("Export for Bannerlator") { run("Saved in Download/Winlator/Backups/GameSaves") { Saves.export(game, chosen.file) } }
             Line("Delete", warn = true) { chosen.file.delete(); list = Saves.list(game); ask = null }
         }
-        mode == "import" -> FilePicker("Import backup", { mode = "" }, folder = false, accept = { it.extension.equals("zip", true) }) { f -> run("Imported") { Saves.take(game, f) } }
+        mode == "import" -> FilePicker("Import backup", { mode = "" }, folder = false, accept = { it.extension.equals("zip", true) }) { f -> bring(f) }
         mode == "folder" -> FilePicker("Extra save folder", { mode = "" }, folder = true, accept = { false }, start = File(game.exe).parentFile) { f -> mode = ""; onChange(game.copy(saveFolder = f.path)) }
         else -> Sheet(game.name, onClose, bottom = { PillButton("Import") { mode = "import" }; PillButton("Back up now", main = true) { run("Backed up") { Saves.backUp(game, automatic = false) } } }) {
+            val state = remember(busy, version) { CloudSaves.state(game) }
+            if (state != null && CloudSaves.on(game)) {
+                if (state.both) {
+                    Line("Use this device's saves") { run("Saves are in the cloud") { CloudSaves.up(game); Unit } }
+                    Line("Use the cloud's saves") { run("Saves are here") { CloudSaves.down(game); Unit } }
+                } else Line("Sync with the cloud", cloud(state)) { run("Checked") { CloudSaves.sync(game, null); Unit } }
+            }
             for (b in list) Line(day(b.date), if (b.automatic) "Automatic" else null) { ask = b }
             if (list.isEmpty()) Text("No backups yet", Modifier.padding(12.dp), color = Color.White)
+            for (f in others) Line("From Bannerlator", day(f.lastModified())) { bring(f) }
             Line("Extra save folder", game.saveFolder?.let { File(it).name } ?: "None") { if (game.saveFolder == null) mode = "folder" else onChange(game.copy(saveFolder = null)) }
         }
     }

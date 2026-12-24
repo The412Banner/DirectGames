@@ -31,25 +31,35 @@
 enum dg_kind
 {
     DG_HELLO = 1,    /* version, role, pid, hwnd                          process -> app */
-    DG_WELCOME = 2,  /* width, height, refresh in millihertz              app -> process */
+    DG_WELCOME = 2,  /* width, height, refresh in millihertz, for an HDR display its highest, highest
+                      * average and lowest brightness (the last * 10000)  app -> process */
     /* windows */
-    DG_WINDOW = 10,  /* hwnd, x, y, width, height, visible */
+    DG_WINDOW = 10,  /* hwnd, x, y, width, height, visible, its edges can be pulled, it has a title bar */
     DG_PIXELS = 11,  /* hwnd, width, height                    + memory file */
     DG_DAMAGE = 12,  /* hwnd, x, y, width, height */
     DG_GONE = 13,    /* hwnd */
     DG_ORDER = 14,   /* total, first, up to 13 hwnds, topmost first */
     DG_CLIENT = 15,  /* hwnd, x, y, width, height, visible, top-level hwnd */
-    DG_CURSOR = 16,  /* width, height, hot x, hot y            + memory file, width 0 hides it */
+    DG_CURSOR = 16,  /* width, height, hot x, hot y            + memory file; width 0 hides it,
+                      * -1: this process' last one again */
     DG_WARP = 17,    /* x, y */
     DG_CLIP = 18,    /* on, x, y, width, height */
     DG_MODE = 19,    /* width, height of the desktop */
     DG_DESKTOP = 20, /* this process takes the input */
     DG_ALPHA = 21,   /* hwnd, whole-window alpha 0-255, pixels carry alpha */
+    DG_TYPING = 22,  /* 1 = a text box was taken, 0 = left */
+    DG_CLIPBOARD = 23, /* this process keeps the clipboard */
+    DG_COPIED = 24,  /* bytes                                  + memory file with UTF-16 text */
+    DG_WANTED = 25,  /* a program pastes the text the app has offered */
     /* input */
-    DG_MOUSE = 30,   /* flags, x, y, wheel */
+    DG_MOUSE = 30,   /* flags, x, y, wheel, where the shown pointer is then: x, y, visible.
+                      * Answered with DG_WARP when it is somewhere else. */
     DG_KEY = 31,     /* scan code, flags */
     DG_TEXT = 32,    /* one UTF-16 unit */
     DG_CLOSE = 33,   /* ask the front window to close */
+    DG_OFFER = 34,   /* Android's clipboard holds a text */
+    DG_PASTE = 35,   /* bytes; the text itself                 + memory file */
+    DG_MOVE = 36,    /* hwnd, x, y: put this window there */
 };
 
 enum dg_role { DG_ROLE_WINDOWS = 1, DG_ROLE_FRAMES = 2 };

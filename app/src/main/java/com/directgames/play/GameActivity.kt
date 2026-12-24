@@ -1,65 +1,95 @@
 package com.directgames.play
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.PointerIcon
 import android.view.SurfaceHolder
+import android.view.Display
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.directgames.core.*
+import com.directgames.stores.CloudSaves
+import com.directgames.stores.Engine
+import com.directgames.stores.Launch
+import com.directgames.stores.Shelf
+import com.directgames.stores.Start
+import com.directgames.stores.StoreId
 import com.directgames.ui.GameOverlay
+import com.directgames.ui.LineMemory
+import com.directgames.ui.ListPlace
+import com.directgames.ui.Note
+import com.directgames.ui.Picks
+import com.directgames.ui.SteamPlace
 import kotlin.concurrent.thread
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** One running game, full screen. */
 class GameActivity : ComponentActivity() {
     companion object {
-        /** Starts [game], or [program] in the game's Windows folder. */
-        fun open(context: Context, game: GameEntry, program: java.io.File? = null) =
-            context.startActivity(Intent(context, GameActivity::class.java).putExtra("game", game.id).putExtra("program", program?.path))
+        private const val CLOSING = "Closing the game"
+
+        /** Starts [game], or [program] in the game's Windows folder, or only its [desktop]. */
+        fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false, /** How a Steam game starts this time. */ how: String? = null) =
+            context.startActivity(Intent(context, GameActivity::class.java).putExtra("how", how).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
     }
 
     var game by mutableStateOf<GameEntry?>(null); private set
     var loading by mutableStateOf(true); private set
     var menu by mutableStateOf(false)
+    /** The menu opens again as it was left. */
+    val picks = Picks()
+    val lines = List(6) { t -> LineMemory(Settings.menuLine(t)) }
+    val places = List(6) { ListPlace() }
     var problem by mutableStateOf<String?>(null); private set
     var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
+
+    /** Only the game's Windows desktop is open. */
+    val desktop get() = intent.getBooleanExtra("desktop", false)
 
     private lateinit var view: GameView
     private var hud: Hud? = null
     @Volatile private var engine: String? = null
     private lateinit var cover: ComposeView
+    private lateinit var buttons: OnScreen
     private var pads: Pads? = null
     @Volatile private var runner: Runner? = null
     @Volatile private var ending = false
+    /** The game is being closed. */
+    var leaving by mutableStateOf(false); private set
     private var relative = false
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }
+        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }?.let { g -> val how = intent.getStringExtra("how"); if (how == null) g else g.copy(origin = g.origin?.copy(options = g.origin.options + ("start" to how))) }
         if (entry == null) { finish(); return }
         game = entry
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
         view = GameView(this).apply {
             isFocusable = true
+            // The game draws its own pointer.
+            pointerIcon = PointerIcon.getSystemIcon(this@GameActivity, PointerIcon.TYPE_NULL)
             isFocusableInTouchMode = true
             defaultFocusHighlightEnabled = false
             holder.addCallback(object : SurfaceHolder.Callback {
@@ -71,34 +101,95 @@ class GameActivity : ComponentActivity() {
             setOnGenericMotionListener { _, e -> mouse(e) }
             setOnCapturedPointerListener { _, e -> captured(e); true }
         }
+        buttons = OnScreen(this, { s -> if (inGame && buttons.layout.pad) pads?.screen(s) }, finger, { relative || Settings.touchpad || !buttons.layout.pad }, { keyboard() }) { buttons.release(); menu = true }
+        buttons.layout = Layout.of(entry.layout)
+        buttons.visibility = View.GONE
         cover = ComposeView(this).apply { setContent { GameOverlay(this@GameActivity) } }
-        val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "")
+        val counter = Hud(this, Phone.current.shortName, Components.chosen(PartType.WINE, entry.parts[PartType.WINE])?.name ?: "", entry.hudPlace ?: Settings.hudPlace) { x, y ->
+            // Each game keeps its own place; a new game starts with the last one.
+            Settings.hudPlace = x to y
+            keep { it.copy(hudPlace = x to y) }
+        }
         counter.holder.visibility = View.GONE
         hud = counter
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            addView(buttons, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(counter.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
         view.requestFocus()
 
         val (w, h) = Runner.size(entry).split('x').map { it.toInt() }
-        val hz = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60f
-        if (!Screen.start(Runner.SOCKET, w, h, hz)) { problem = "The screen could not be started"; loading = false; return }
-        choose(entry.limit ?: Settings.limit)
+        val now = display?.mode
+        modes = display?.supportedModes.orEmpty().filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now.physicalHeight }
+        val hz = rates.max()
+        if (!Screen.start(Runner.SOCKET, w, h, hz, Hdr.nits(this))) { problem = "The screen could not be started"; loading = false; return }
+        limit = entry.limit ?: Settings.limit
+        getSystemService(DisplayManager::class.java).registerDisplayListener(watcher, ui)
+        clip.addPrimaryClipChangedListener(clipChanged)
+        pace()
+        Screen.shape(entry.shape)
+        Screen.options(entry.vsync, entry.graph)
+        applyLook(entry)
+        if (entry.origin?.store == StoreId.STEAM) Engine.listeners += news
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
         thread(name = "game") { play(entry) }
         ui.post(tick)
     }
 
+    /** What is being downloaded, and how far the start or the download has come. */
     var step by mutableStateOf(""); private set
+    var progress by mutableStateOf(0f); private set
 
     /** Gets [parts] that are not there yet. Without a connection the game starts without them. */
     private fun fetch(parts: Set<WindowsPart>) {
         for (p in parts.filter { !it.installed }) {
-            runCatching { p.install { f -> ui.post { step = "${p.title}  ${(f * 100).toInt()} %" } } }.onFailure { android.util.Log.w("DirectGames", "component", it) }
+            runCatching { p.install { f -> ui.post { step = p.title; progress = f } } }.onFailure { android.util.Log.w("DirectGames", "component", it) }
         }
-        ui.post { step = "" }
+        ui.post { step = ""; progress = 0f }
+    }
+
+    /** Both the saves here and those in the cloud are new: the user says which count. */
+    class Question(val here: Long, val there: Long) { internal val answer = java.util.concurrent.CompletableFuture<CloudSaves.Side>() }
+    var question by mutableStateOf<Question?>(null); private set
+    fun answer(s: CloudSaves.Side) { question?.answer?.complete(s); question = null }
+
+    private fun saves(entry: GameEntry, choose: Boolean) {
+        if (!CloudSaves.on(entry) || !Launch.online(this)) return
+        ui.post { step = "Syncing saves with ${entry.origin!!.store.title}" }
+        CloudSaves.sync(entry, if (choose) { h, t -> val q = Question(h, t); ui.post { question = q }; q.answer.get() } else null)
+        ui.post { step = if (leaving) CLOSING else "" }
+    }
+
+    /** What the game's store does before the start: saves, its own helpers, the arguments. */
+    private fun ready(entry: GameEntry): Start {
+        saves(entry, true)
+        Engine.watch("start", object : Engine.Watcher {
+            override fun at(done: Long, total: Long) { ui.post { fetching = true; progress = if (total > 0) done.toFloat() / total else 0f } }
+            override fun says(what: String?) { ui.post { step = what ?: "" } }
+        })
+        try { return Launch.prepare(entry).also { s ->
+            if (ending) throw java.io.IOException("Stopped")
+            s.note?.let { n -> ui.post { notes += Note(n, "", null) } } } } finally {
+            Engine.watch("start", null)
+            ui.post { step = ""; fetching = false; startedAt = System.currentTimeMillis() }
+        }
+    }
+    private var fetching = false
+
+    /** What Steam has to say while the game runs. */
+    val notes = androidx.compose.runtime.mutableStateListOf<Note>()
+    val steam = SteamPlace()
+    /** Why Steam would not have it. */
+    @Volatile private var refused: String? = null
+    private val news = { s: StoreId, what: String, o: org.json.JSONObject ->
+        if (s == StoreId.STEAM) ui.post { when (what) {
+            "achievement" -> notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"))
+            "message" -> if (!menu) notes += Note(o.optString("name"), o.optString("text"), null)
+            "start" -> if (!leaving) { if (o.optBoolean("wrong")) refused = o.optString("text"); if (loading) step = o.optString("text") }
+        } }
+        Unit
     }
 
     private fun play(entry: GameEntry, extra: Set<WindowsPart> = emptySet()) {
@@ -106,57 +197,137 @@ class GameActivity : ComponentActivity() {
             fetch(Runner.windowsParts(entry) + extra)
             if (ending) { ui.post { finish() }; return }
             val began = System.currentTimeMillis()
-            Library.change(entry.id) { it.copy(lastPlayed = began) }
+            val shaders = Runner.knowsShaders(entry)
+            val fresh = Loading(java.io.File(Runner.caches(entry), "start.txt"), shaders)
+            ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
+            if (!desktop) Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program, extra)
+            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
             runner = r
+            Screen.log(r.record.screen.path)
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
             // Wine's desktop stays open when the game is gone, so the game itself is watched.
             var quiet = 0
+            // Kept here: the count goes with the game's window.
+            var frames = 0L
             while (r.isAlive() && quiet < 5) {
                 Thread.sleep(1000)
                 val s = Screen.stats()
+                frames = maxOf(frames, s.frames)
                 val early = System.currentTimeMillis() - began < 8_000
                 quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
-                if (engine == null && s.games > 0) engine = r.engine()
             }
-            val shown = Screen.stats().frames > 0
-            val why = r.reason()
+            val shown = frames > 0
+            if (shown || ending) ui.post { closing() }
+            val why = refused ?: r.reason()
+            if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
+                ui.post { step = "Syncing saves with Xbox" }
+                runCatching { Shelf.store(StoreId.XBOX).ask("saves", Launch.args(entry).put("wine", r.toJson().get("wine")).put("env", r.toJson().get("env")), "saves") }.onFailure { android.util.Log.w("DirectGames", "saves", it) }
+                ui.post { step = CLOSING }
+            }
             val missing = r.missing()
             r.stop()
+            Logs.end(this, r.record, entry, frames, if (ending) "closed by the user" else if (shown) "by itself" else why)
             // The log names a file we can bring: get it and try once more.
-            if (!shown && !ending && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
+            if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
                 runner = null
                 play(entry, extra + missing)
                 return
             }
-            if (Settings.autoBackup && program == null) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
+            if (entry.origin != null && program == null && !desktop) {
+                if (entry.origin.store == StoreId.XBOX || entry.origin.store == StoreId.STEAM) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
+                if (shown) saves(entry, false)
+            }
+            if (Settings.autoBackup && program == null && !desktop) ui.post { step = "Backing up saves" }
+            if (Settings.autoBackup && program == null && !desktop) runCatching { Saves.backUp(entry, automatic = true) }.onFailure { android.util.Log.w("DirectGames", "backup", it) }
             ui.post {
-                if (ending || shown || program != null) finish() else { problem = why; loading = false }
+                if (ending || shown || program != null || desktop) finish() else { problem = why; loading = false }
             }
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)
-            ui.post { problem = e.message ?: "The game did not start"; loading = false }
+            if (entry.origin?.store == StoreId.STEAM || entry.origin?.store == StoreId.XBOX) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
+            ui.post { if (ending) finish() else { problem = e.message ?: "The game did not start"; loading = false } }
         }
     }
 
-    val log get() = runner?.log
+    /** Hands over what is known about this start. */
+    fun shareLogs() {
+        val r = runner?.record ?: return
+        thread(name = "logs") { runCatching { r.dir?.parentFile?.let { Logs.pack(this, it) } ?: Logs.copy(this, r.wine) }.onSuccess { f -> ui.post { Logs.share(this, f) } } }
+    }
+    val logged get() = runner != null
 
     private val tick = object : Runnable {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
-            if (loading && !ending && (s.games > 0 || s.windows) && !preparing(s)) { loading = false; step = ""; hud?.holder?.visibility = View.VISIBLE }
-            engine?.let { if (it != shownEngine) { shownEngine = it; hud?.engine(it) } }
-            if (relative != s.relative) {
-                relative = s.relative
-                if (relative && hasMouse()) view.requestPointerCapture() else view.releasePointerCapture()
+            if (s.fps > 0) reach.add(System.currentTimeMillis(), s.fps, allowed)
+            openGl = s.openGl
+            engine = if (s.games > 0) Screen.Stats.name(s.api) + (if (s.hdr) " HDR" else "") else null
+            exchange(s)
+            if (loading && !ending && !leaving) bar?.let { l ->
+                val now = System.currentTimeMillis()
+                val there = s.games > 0 || s.windows
+                if (fetching || question != null) startedAt = now
+                else if (fullAt == 0L) {
+                    progress = l.at(now - startedAt, there, s.built)
+                    if (there && !preparing(s)) { l.done(s.built); progress = 1f; fullAt = now }
+                } else if (now - fullAt >= 250) { loading = false; step = ""; if (!desktop) hud?.holder?.visibility = View.VISIBLE }
             }
+            showButtons()
+            // On the desktop there is nothing to count until a game runs in it.
+            if (desktop && !loading) hud?.holder?.visibility = if (s.games > 0) View.VISIBLE else View.GONE
+            engine?.let { e ->
+                val label = if (s.made) "$e + ${Look.MADE[game?.look?.made ?: 0]}" else e
+                if (label != shownEngine) { shownEngine = label; hud?.engine(label) }
+            }
+            relative = s.relative
+            // A game that turns the view with the mouse gets all of it; the menu gets it back.
+            val hold = relative && inGame && hasMouse()
+            if (hold != view.hasPointerCapture()) { if (hold) view.requestPointerCapture() else view.releasePointerCapture() }
             ui.postDelayed(this, 100)
         }
     }
 
+    private var typing = 0
+    private var wanted = 0
+    private var copies = 0
+    /** The user has just touched something; a game may also turn typing on by itself. */
+    private var pressedAt = 0L
+    /** The keyboard came up by itself. */
+    private var called = false
+
+    /** Text boxes and the clipboard. */
+    private fun exchange(s: Screen.Stats) {
+        if (s.typing != typing) {
+            typing = s.typing
+            if (typing > 0) { if (Settings.autoKeyboard && inGame && !view.typing && !hasKeys() && System.currentTimeMillis() - pressedAt < 1500) { keyboard(); called = true } }
+            else if (called) { called = false; view.typing = false; getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(view.windowToken, 0) }
+        }
+        if (s.wanted != wanted) { wanted = s.wanted; clip.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.let { Screen.paste(it.toString()) } }
+        if (s.copies != copies) {
+            copies = s.copies
+            Screen.copied()?.takeIf { it.isNotEmpty() }?.let { clip.setPrimaryClip(ClipData.newPlainText("", it)); offered = clip.primaryClipDescription?.timestamp ?: 0 }
+        }
+    }
+
+    private val clip get() = getSystemService(ClipboardManager::class.java)
+    private var offered = 0L
+
+    /** Windows learns that the phone has a text. The text is read only when somebody pastes it. */
+    private fun offerClip() {
+        val d = runCatching { clip.primaryClipDescription }.getOrNull() ?: return
+        if (d.timestamp == offered || !d.hasMimeType("text/*")) return
+        offered = d.timestamp
+        Screen.offer()
+    }
+    private val clipChanged = ClipboardManager.OnPrimaryClipChangedListener { offerClip() }
+
+    private var bar: Loading? = null
+    private var known = false
+    private var startedAt = 0L
+    private var fullAt = 0L
     private var built = 0
     private var builtAt = 0L
     private var pictureAt = 0L
@@ -170,32 +341,156 @@ class GameActivity : ComponentActivity() {
         if (pictureAt == 0L) { pictureAt = now; builtAt = now }
         if (s.built != built) { built = s.built; builtAt = now }
         // The first time there is no list yet, and a game that builds all the time must not wait for ever.
-        if (runner?.known != true || now - pictureAt > 60_000) return false
-        val busy = s.building > 0 || now - builtAt < 800
-        if (busy && s.built > 0) step = "Shaders ${s.built}"
-        return busy
+        if (!known || now - pictureAt > 60_000) return false
+        return s.building > 0 || now - builtAt < 800
     }
 
-    fun choose(fps: Int) { limit = fps; Screen.limit(fps.toFloat()) }
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Everything chosen in the menu counts at once and stays with the game. */
+    private fun keep(how: (GameEntry) -> GameEntry) {
+        val now = game?.let(how) ?: return
+        game = now
+        writer.execute { Library.change(now.id, how) }
+    }
+
+    fun choose(fps: Int) { limit = fps; keep { it.copy(limit = fps) }; pace() }
+    fun hz(v: Int) { keep { it.copy(hz = v) }; pace() }
+
+    /** The suggestion, taken as a whole. */
+    fun take(s: Pace.Step) {
+        limit = s.fps
+        keep { it.with(it.look.copy(times = s.times)).copy(limit = s.fps) }
+        pace()
+        game?.let(::applyLook)
+    }
+
+    private var modes = emptyList<Display.Mode>()
+    val rates get() = modes.map { it.refreshRate }.ifEmpty { listOf(60f) }
+
+    /** What the game can do, for the suggestion. */
+    val reach = Pace.Reach()
+
+    /** The frame limit, the pictures made in between and the refresh rate, made to fit each other. */
+    private fun pace() {
+        val g = game ?: return
+        val fixed = modes.filter { it.refreshRate.roundToInt() == g.hz }
+        val usable = fixed.map { it.refreshRate }.ifEmpty { rates }
+        val making = g.look.making
+        val step = if (making) Pace.step(limit, g.look.times, usable) else null
+        val fps = step?.fps ?: limit
+        val shown = if (step != null) fps * step.times else fps
+        allowed = fps
+        Screen.limit(fps.toFloat())
+        val want = Pace.refresh(shown, usable)
+        window.attributes = window.attributes.apply { preferredDisplayModeId = modes.firstOrNull { it.refreshRate == want }?.modeId ?: 0 }
+        this.shown = shown
+        Screen.refresh(display?.refreshRate ?: want, shown.toFloat())
+    }
+
+    private var shown = 0
+    /** The frame limit in force, 0 = none. */
+    private var allowed = 0
+    private val watcher = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { this@GameActivity.getDisplay()?.takeIf { it.displayId == id }?.let { Screen.refresh(it.refreshRate, shown.toFloat()) } }
+    }
+    fun vsync(v: Int) { keep { it.copy(vsync = v) }; game?.let { Screen.options(it.vsync, it.graph) } }
+    fun graph(on: Boolean) { keep { it.copy(graph = on) }; game?.let { Screen.options(it.vsync, it.graph) } }
+    /** Upscaling, effects and frame generation, changed at once. */
+    fun look(l: Look) { keep { it.with(l) }; limit = game?.limit ?: Settings.limit; pace(); game?.let(::applyLook) }
+
+    private fun applyLook(g: GameEntry) = writer.execute {
+        val shaders = if (g.look.made == Look.LSFG) runCatching { Lossless.ready() }.getOrNull() else null
+        val made = if (g.look.made == Look.LSFG && shaders == null) 0 else g.look.made
+        val driver = Components.chosen(PartType.DRIVER, g.lookDriver ?: g.parts[PartType.DRIVER])
+        Screen.look(g.look.values(made), shaders?.path, driver?.let { Components.driverFile(it.dir) }?.path)
+    }
+
+    /** Takes the user's Lossless.dll in, which needs a few seconds; LSFG then starts by itself. */
+    fun lossless(file: java.io.File, then: (String?) -> Unit) {
+        adding = true
+        thread(name = "lossless") {
+            val wrong = Lossless.add(file)
+            ui.post { adding = false; then(wrong); if (wrong == null) game?.let { look(it.look) } }
+        }
+    }
+
+    var adding by mutableStateOf(false); private set
+
+    fun shape(v: Int) { keep { it.copy(shape = v) }; Screen.shape(v) }
+
+    /** The running game draws with OpenGL. */
+    var openGl by mutableStateOf(false); private set
     private var shownEngine: String? = null
 
-    fun nextHud() {
-        hudSize = Hud.sizes[(Hud.sizes.indexOf(Settings.hud) + 1) % Hud.sizes.size]
-        Settings.hud = hudSize
+    fun chooseHud(size: String) {
+        hudSize = size
+        Settings.hud = size
         hud?.apply()
+    }
+
+    fun redrawHud() = hud?.apply()
+
+    /** The on-screen buttons are shown at the moment. */
+    var touching by mutableStateOf(false); private set
+
+    private fun showButtons() {
+        val want = !loading && problem == null && (arranging || !menu) && !(desktop && !arranging) && when (Settings.touchButtons) {
+            "on" -> true
+            "off" -> false
+            else -> InputDevice.getDeviceIds().none { Pads.isPad(InputDevice.getDevice(it)) } && !(hasMouse() && hasKeys())
+        }
+        if (want != (buttons.visibility == View.VISIBLE)) {
+            if (!want) buttons.release()
+            buttons.visibility = if (want) View.VISIBLE else View.GONE
+        }
+        val used = want || menu && touching && Settings.touchButtons != "off"
+        if (used != touching) { touching = used; if (!used) pads?.screen(null) }
+    }
+
+    fun redrawButtons() = buttons.build()
+
+    /** Which buttons are on the screen in this game. */
+    val layout get() = game?.layout
+    fun layout(id: String?) { buttons.release(); pads?.screen(null); keep { it.copy(layout = id) }; buttons.layout = Layout.of(id) }
+
+    /** The buttons are being changed. */
+    var editor by mutableStateOf<LayoutEditor?>(null); private set
+    private val arranging get() = editor != null
+
+    fun editLayout() {
+        menu = false
+        val (w, h) = buttons.sizeDp
+        val l = Layout.of(game?.layout)
+        if (!l.own && w > 0) layout(Layout.copy(l, w, h).id)
+        editor = LayoutEditor(buttons) { editor = null; showButtons() }
+        showButtons()
     }
 
     fun keyboard() {
         menu = false
+        menuInFront(false)
         view.requestFocus()
         view.typing = true
+        called = false
         getSystemService(InputMethodManager::class.java).let { it.restartInput(view); it.showSoftInput(view, 0) }
     }
 
-    fun quit() {
-        ending = true
+    private fun closing() {
         menu = false
+        leaving = true
         loading = true
+        step = CLOSING
+        hud?.holder?.visibility = View.GONE
+    }
+
+    fun quit() {
+        answer(CloudSaves.Side.NEITHER)
+        Engine.takeIf { game?.origin != null }?.halt("start")
+        ending = true
+        closing()
         thread(name = "quit") {
             // First politely, so that the game can save.
             Screen.close()
@@ -209,17 +504,16 @@ class GameActivity : ComponentActivity() {
         }
     }
 
-    /** The system bars come back first; otherwise Android leaves its buttons where they were sideways. */
-    override fun finish() {
-        window.insetsController?.show(WindowInsets.Type.systemBars())
-        super.finish()
-    }
-
     override fun onDestroy() {
         ui.removeCallbacks(tick)
+        Engine.listeners -= news
+        writer.shutdown()
         pads?.close()
         ending = true
+        question?.answer?.complete(CloudSaves.Side.NEITHER)
         runner?.let { r -> thread { r.stop() } }
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(watcher)
+        clip.removePrimaryClipChangedListener(clipChanged)
         if (game != null) Screen.stop()
         stopService(Intent(this, PlayService::class.java))
         super.onDestroy()
@@ -227,15 +521,31 @@ class GameActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
-        if (focus) window.insetsController?.apply {
-            hide(WindowInsets.Type.systemBars())
-            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        if (focus) { window.whole(); offerClip() }
     }
 
     // ---- input
 
-    private val inGame get() = !menu && problem == null
+    private val inGame get() = !menu && problem == null && editor == null && !loading
+
+    /** Something in the menu is selected; [lost] goes up when a button finds nothing selected. */
+    var selected = false
+    var lost by mutableIntStateOf(0); private set
+
+    /**
+     * While the menu is open the game's view must not take the buttons: after a screenshot or a
+     * touch Android gives them to the first view that wants them.
+     */
+    fun menuInFront(open: Boolean) {
+        view.isFocusable = !open
+        view.isFocusableInTouchMode = !open
+        if (open) cover.requestFocus() else {
+            selected = false
+            view.requestFocus()
+            lines.forEachIndexed { t, l -> l.last?.let { if (it != Settings.menuLine(t)) Settings.setMenuLine(t, it) } }
+        }
+    }
+
     private var select = false
     private var start = false
 
@@ -251,7 +561,20 @@ class GameActivity : ComponentActivity() {
             return true
         }
         if (!inGame) {
-            if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) { menu = false; view.requestFocus(); return true }
+            if (loading && problem == null && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)) {
+                if (!down && !leaving) { if (question != null) answer(CloudSaves.Side.NEITHER) else quit() }
+                return true
+            }
+            editor?.let { ed -> if (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B) { if (e.action == KeyEvent.ACTION_UP) ed.done(); return true } }
+            if (menu && down && e.repeatCount == 0 && (e.keyCode == KeyEvent.KEYCODE_BUTTON_B || e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+                if (picks.open != null) picks.open = null else { menu = false; view.requestFocus() }
+                return true
+            }
+            // A touch or a screenshot takes the selection away; the next button brings it back to the same line.
+            if (!selected && Pads.isPad(e.device)) {
+                if (down && e.repeatCount == 0) { cover.requestFocus(); lost++ }
+                return true
+            }
             return super.dispatchKeyEvent(e)
         }
         when (e.keyCode) {
@@ -272,58 +595,21 @@ class GameActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(e)
     }
 
+    private fun hasKeys() = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.let { d -> !d.isVirtual && d.isExternal && d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC } == true }
     private fun hasMouse() = InputDevice.getDeviceIds().any { InputDevice.getDevice(it)?.let { d -> !d.isVirtual && d.sources and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE } == true }
 
-    private var lastX = 0f
-    private var lastY = 0f
-    private var downX = 0f
-    private var downY = 0f
-    private var downAt = 0L
-    private var held = false
-    private var two = false
-
-    private fun to(x: Float, y: Float) = Screen.pointer(Screen.MOVE or Screen.ABSOLUTE, x, y, 0)
+    private val finger = Touch(Screen::pointer, { ms, then -> ui.postDelayed(then, ms) }) { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
     private fun touch(e: MotionEvent) {
+        pressedAt = System.currentTimeMillis()
         if (e.source and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE) { mouse(e); return }
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                lastX = e.x; lastY = e.y; downX = e.x; downY = e.y; downAt = e.eventTime; two = false
-                if (!relative) { to(e.x, e.y); Screen.pointer(Screen.LEFT_DOWN, 0f, 0f, 0); held = true }
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
-                two = true
-                if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
-            }
-            MotionEvent.ACTION_MOVE -> {
-                if (relative) {
-                    // Whole steps only, the rest is kept for the next event.
-                    val dx = ((e.x - lastX) * 1.2f).toInt(); val dy = ((e.y - lastY) * 1.2f).toInt()
-                    if (dx != 0) lastX = e.x
-                    if (dy != 0) lastY = e.y
-                    if (dx != 0 || dy != 0) Screen.pointer(Screen.MOVE, dx.toFloat(), dy.toFloat(), 0)
-                } else if (!two) to(e.x, e.y)
-            }
-            MotionEvent.ACTION_UP -> {
-                val tap = e.eventTime - downAt < 300 && abs(e.x - downX) < 24 && abs(e.y - downY) < 24
-                if (two) { if (e.eventTime - downAt < 400) click(Screen.RIGHT_DOWN, Screen.RIGHT_UP) }
-                else if (held) Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0)
-                else if (tap) click(Screen.LEFT_DOWN, Screen.LEFT_UP)
-                held = false
-            }
-            MotionEvent.ACTION_CANCEL -> if (held) { Screen.pointer(Screen.LEFT_UP, 0f, 0f, 0); held = false }
-        }
-    }
-
-    private fun click(down: Int, up: Int) {
-        Screen.pointer(down, 0f, 0f, 0)
-        ui.postDelayed({ Screen.pointer(up, 0f, 0f, 0) }, 40)
+        finger.touch(e, relative || Settings.touchpad, minOf(view.width, view.height).toFloat())
     }
 
     private fun mouse(e: MotionEvent): Boolean {
         if (e.source and InputDevice.SOURCE_MOUSE != InputDevice.SOURCE_MOUSE) return false
         when (e.actionMasked) {
-            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_HOVER_ENTER -> to(e.x, e.y)
+            MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_HOVER_ENTER -> Screen.pointer(Screen.MOVE or Screen.ABSOLUTE, e.x, e.y, 0)
             else -> buttons(e)
         }
         return true
@@ -339,6 +625,7 @@ class GameActivity : ComponentActivity() {
             MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE -> when (e.actionButton) {
                 MotionEvent.BUTTON_PRIMARY -> Screen.pointer(if (down) Screen.LEFT_DOWN else Screen.LEFT_UP, 0f, 0f, 0)
                 MotionEvent.BUTTON_SECONDARY -> Screen.pointer(if (down) Screen.RIGHT_DOWN else Screen.RIGHT_UP, 0f, 0f, 0)
+                MotionEvent.BUTTON_BACK, MotionEvent.BUTTON_FORWARD -> Screen.pointer(if (down) Screen.SIDE_DOWN else Screen.SIDE_UP, 0f, 0f, if (e.actionButton == MotionEvent.BUTTON_BACK) 1 else 2)
                 MotionEvent.BUTTON_TERTIARY -> Screen.pointer(if (down) Screen.MIDDLE_DOWN else Screen.MIDDLE_UP, 0f, 0f, 0)
             }
             MotionEvent.ACTION_SCROLL -> Screen.pointer(Screen.WHEEL, 0f, 0f, (e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120).toInt())

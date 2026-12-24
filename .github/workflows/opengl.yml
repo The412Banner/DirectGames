@@ -1,0 +1,38 @@
+name: opengl
+on:
+  push:
+    paths: ['wine/opengl/**', '.github/workflows/opengl.yml']
+  workflow_dispatch:
+concurrency:
+  group: opengl-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  MESA: d8cfbe8276693d0c97bc270baa354840799c1f01
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: done
+        with:
+          path: out
+          key: opengl-${{ env.MESA }}-${{ hashFiles('wine/opengl/**') }}
+      - uses: actions/cache@v4
+        if: steps.done.outputs.cache-hit != 'true'
+        with:
+          path: ~/.cache/ccache
+          key: opengl-ccache-${{ env.MESA }}-${{ github.sha }}
+          restore-keys: opengl-ccache-${{ env.MESA }}-
+      - name: Build
+        if: steps.done.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build flex bison glslang-tools ccache
+          pip3 install --break-system-packages -q meson mako pyyaml packaging
+          git init -q mesa && git -C mesa fetch -q --depth=1 https://gitlab.freedesktop.org/mesa/mesa.git "$MESA" && git -C mesa checkout -q FETCH_HEAD
+          sh wine/opengl/build.sh "$PWD/mesa" "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" "$PWD/out"
+          ccache -s | head -8
+          ls -l out/lib
+      - uses: actions/upload-artifact@v4
+        with: { name: opengl-android-arm64, path: out, retention-days: 90 }

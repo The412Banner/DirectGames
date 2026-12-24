@@ -1,7 +1,8 @@
 //! One thread that owns the whole screen: it takes frames and windows from the Wine processes,
 //! hands them to the display and passes the input on.
 
-use crate::desktop::{fit, Area, Desktop, Game, Pixels};
+use crate::desktop::{fit, inside, Area, Desktop, Game, Pixels, Shape};
+use crate::post::{self, Job, Look, Made, Picture, Post, Work};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
 use std::collections::{HashMap, VecDeque};
@@ -20,8 +21,24 @@ pub enum Event {
     Send(Message),
     /// Frames per second, 0 = no limit.
     Limit(f32),
+    Shape(Shape),
+    /// The display's refresh rate, and the pictures a second that will be shown (0 = any number).
+    Refresh { hz: f32, shown: f32 },
+    /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
+    Options([i32; 2]),
+    /// Effects, enlargement and frame generation, where LSFG's shaders are, and the driver file
+    /// for all of it (None = the phone's own). The driver counts from the first use on.
+    Look(Look, Option<String>, Option<String>),
+    /// Frames that were worked on.
+    Made(Made),
+    /// The thread that does so has ended.
+    PostGone,
+    /// The phone has a text to paste; or here it is.
+    Offer,
+    Paste(String),
     Taken { chain: u64, epoch: u32 },
-    Shown { chain: u64, epoch: u32, before: Option<usize>, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
+    /// `number`: the game wants to know when this frame appeared (0 = no).
+    Shown { chain: u64, epoch: u32, before: Option<Pic>, number: i32, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
     WindowsTaken { epoch: u32 },
     WindowsShown { epoch: u32, before: Option<usize>, previous: Option<OwnedFd> },
     Stop,
@@ -48,6 +65,17 @@ pub struct Stats {
     /// Shaders being built at the moment, and built since the start.
     pub building: i32,
     pub built: i32,
+    /// What the shown game draws with, see dgvk's api.rs.
+    pub api: i32,
+    /// The game's picture is HDR.
+    pub hdr: bool,
+    /// Goes up each time a text box is taken; below 0 while typing is over.
+    pub typing: i32,
+    /// Goes up when Windows wants the phone's text, and when a text was copied in Windows.
+    pub wanted: i32,
+    pub copied: (i32, String),
+    /// Pictures are made in between.
+    pub made: bool,
 }
 
 #[derive(Clone)]
@@ -63,30 +91,51 @@ impl Handle {
     }
 }
 
-struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool }
+/// What a game's layer shows: one of the game's own buffers or one of ours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pic { Game(usize), Ours(usize) }
+
+struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool, number: i32 }
 
 /// The screen buffers of one game window.
 struct Chain {
     window: i32,
+    api: i32,
     size: (i32, i32),
+    /// The picture is HDR10, and what the game says about it.
+    hdr: bool,
+    about: Option<[i32; 12]>,
     expected: usize,
     buffers: Vec<Buffer>,
     layer: Option<Layer>,
     epoch: u32,
     pending: VecDeque<Frame>,
     waiting: bool,
-    /// The buffer handed to the display last.
-    last: Option<usize>,
+    /// The picture handed to the display last, and its size.
+    last: Option<Pic>,
+    source: (i32, i32),
+    /// The number of the frame being worked on.
+    number: i32,
+    /// Frames being worked on, finished pictures waiting for the display, and ours it holds.
+    working: usize,
+    /// When the frame being worked on was handed over, and whether newer ones were shown meanwhile.
+    sent: Instant,
+    passed: bool,
+    out: VecDeque<Picture>,
+    ours: Vec<usize>,
     /// Buffers the display may still read.
     held: Vec<usize>,
     /// Buffers to hand back, not before the given time.
     back: VecDeque<(Instant, usize, Option<OwnedFd>)>,
     next_back: Instant,
-    placed: Option<(Area, i32)>,
+    placed: Option<(Area, i32, (i32, i32))>,
     live: bool,
     /// When frames appeared on the display, and when the game finished them. Without vsync a game
     /// may draw more than the display can show.
     times: VecDeque<u64>,
+    last_vsync: u64,
+    /// The time between two pictures of the display, as measured (nanoseconds).
+    beat: f64,
     made: VecDeque<u64>,
     began: Instant,
     /// Frames handed over whose time on screen is not known yet, oldest first.
@@ -112,27 +161,74 @@ struct Overlay {
     count: i64,
 }
 
-struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool }
+/// `resting`: out of sight in a game, because nobody has moved it for a while.
+struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool, resting: bool, moved: Instant }
+
+/// How often a window that is being resized gets a new size. Windows paints only when nothing else is
+/// waiting: with every small movement passed on it would never come to it.
+const STEP: Duration = Duration::from_millis(40);
+
+/// A window has a new size and its program has not finished painting it: since when, and its last sign.
+struct Unfinished { since: Instant, painted: Option<Instant> }
+
+impl Unfinished {
+    fn wait(&self, now: Instant) -> bool {
+        now - self.since < Duration::from_millis(60) && self.painted.map_or(true, |t| now - t < Duration::from_millis(6))
+    }
+}
 
 struct Engine {
     listener: OwnedFd,
     events: mpsc::Receiver<Event>,
     me: Handle,
     hz: f32,
+    shown: f32,
     started: Instant,
     surface: Option<(Window, i32, i32)>,
     epoch: u32,
     connections: Vec<Connection>,
     next_id: u64,
     input: Option<u64>,
+    /// Who keeps Windows' clipboard, and whether the phone has something for it.
+    clipboard: Option<u64>,
+    offered: bool,
+    /// The display's brightness for HDR games: highest, highest average, lowest * 10000.
+    nits: [i32; 3],
+    /// How far the pointer was moved to take a window's edge; until the button goes up.
+    taken: (i32, i32),
+    /// The left button is down; the user is changing a window's size with it; when the last step of
+    /// that went out, and whether the pointer has moved on since.
+    left: bool,
+    sizing: bool,
+    stepped: Instant,
+    owed: bool,
+    unfinished: Option<Unfinished>,
     owner: HashMap<i32, u64>,
     desktop: Desktop,
     chains: HashMap<u64, Chain>,
     windows: Overlay,
     cursor: Cursor,
+    /// The last pointer of each process, None = hidden, and whose is shown.
+    cursors: HashMap<u64, Option<(Buffer, (i32, i32))>>,
+    pointing: u64,
     clip: bool,
+    /// The part of the desktop the pointer is kept in.
+    fence: Area,
+    /// The user's limit in frames per second (0 = none), and the one in force.
+    asked: f32,
     limit: Option<Duration>,
+    shape: Shape,
+    options: [i32; 2],
+    /// What to do with frames before they are shown; `post` exists from the first time on.
+    look: Look,
+    shaders: Option<String>,
+    looking: bool,
+    post: Option<Post>,
+    failures: u32,
     stats_due: Instant,
+    /// Every ten seconds the log tells how evenly the display was fed.
+    told: Instant,
+    late: u32,
     /// Set DG_TRACE to print every message (for the headless test).
     trace: bool,
     /// Set DG_SHOTS to a folder to save a picture of the game every two seconds (also for tests).
@@ -140,7 +236,7 @@ struct Engine {
 }
 
 /// Starts the engine. `name` is the socket the Wine processes connect to.
-pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Handle> {
+pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> std::io::Result<Handle> {
     let listener = dglink::listen(name)?;
     // SAFETY: a new descriptor.
     let wake = unsafe { OwnedFd::from_raw_fd(libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)) };
@@ -152,11 +248,11 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32) -> std::io::Result<Ha
         // SAFETY: raises only this thread's priority; refused quietly where not allowed.
         unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8) };
         Engine {
-            listener, events, me, hz, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None,
+            listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None, clipboard: None, offered: false, nits, taken: (0, 0), left: false, sizing: false, stepped: now, owed: false, unfinished: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
-            cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false },
-            clip: false, limit: None, stats_due: now, trace: std::env::var_os("DG_TRACE").is_some(),
+            cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -188,7 +284,9 @@ impl Engine {
             }
             for p in fds[2..].iter().filter(|p| p.revents != 0) { self.read(p.fd); }
             self.give_back();
-            if self.windows.dirty { self.draw_windows(); }
+            let now = Instant::now();
+            if self.owed && now - self.stepped >= STEP { self.step(); }
+            if self.windows.dirty && !self.unfinished.as_ref().is_some_and(|u| u.wait(now)) { self.unfinished = None; self.draw_windows(); }
             self.write_stats();
         }
     }
@@ -196,7 +294,8 @@ impl Engine {
     fn wait_time(&self) -> libc::timespec {
         let now = Instant::now();
         let next = self.chains.values().filter_map(|c| c.back.front().map(|b| b.0)).min();
-        let d = next.map_or(Duration::from_millis(250), |t| t.saturating_duration_since(now)).min(Duration::from_millis(250));
+        let most = Duration::from_millis(if self.owed || self.unfinished.is_some() { 4 } else { 250 });
+        let d = next.map_or(most, |t| t.saturating_duration_since(now)).min(most);
         libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
     }
 
@@ -207,18 +306,75 @@ impl Engine {
             Event::Stop => return false,
             Event::Surface(s) => self.set_surface(s),
             Event::Send(m) => self.to_input(&m),
-            Event::Limit(f) => self.limit = (f > 0.0).then(|| Duration::from_secs_f32(1.0 / f)),
+            Event::Limit(f) => { self.asked = f; self.set_limit(); }
+            Event::Shape(s) => {
+                self.shape = s;
+                self.windows.dirty = true;
+                self.replace_all();
+                self.move_cursor();
+            }
+            Event::Options(o) => {
+                self.options = o;
+                for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
+            }
+            Event::Refresh { hz, shown } => {
+                if shown != self.shown { log(&format!("meant to show {shown:.0} a second (0 = any number)")); }
+                self.shown = shown;
+                if (hz - self.hz).abs() > 0.5 && hz > 1.0 {
+                    log(&format!("the display now runs at {hz:.1} Hz"));
+                    self.hz = hz;
+                    // The frame generation plans with it.
+                    if self.looking { self.look.apply(self.hz, self.shaders.as_deref()); }
+                }
+                for c in self.chains.values_mut() { (c.placed, c.beat) = (None, 1e9 / self.hz as f64); }
+                self.set_limit();
+            }
+            Event::Look(look, shaders, driver) => {
+                (self.look, self.shaders, self.failures) = (look, shaders, 0);
+                log(&format!("chosen: {:?}", self.look));
+                self.looking = self.look.apply(self.hz, self.shaders.as_deref());
+                if self.looking && self.post.is_none() { let me = self.me.clone(); self.post = Post::start(driver, move |m| me.post(m.map_or(Event::PostGone, Event::Made))); }
+                self.set_limit();
+                self.pump_all();
+            }
+            Event::Made(m) => self.finished(m),
+            Event::PostGone => {
+                log("effects and frame generation have stopped");
+                (self.post, self.looking) = (None, false);
+                self.set_limit();
+                let limit = self.limit;
+                for c in self.chains.values_mut() {
+                    (c.working, c.passed, c.ours) = (0, false, Vec::new());
+                    c.out.clear();
+                    let shown = c.last;
+                    for b in c.held.clone() { if shown != Some(Pic::Game(b)) { c.release(b, None, limit); } }
+                }
+                self.pump_all();
+            }
             Event::Pointer { flags, x, y, wheel } => self.pointer(flags, x, y, wheel),
+            Event::Offer => { self.offered = true; self.to_clipboard(&Message::new(kind::OFFER, &[]), None); }
+            Event::Paste(text) => {
+                let units: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_ne_bytes).collect();
+                if let Some(f) = memory_file(&units) { self.to_clipboard(&Message::new(kind::PASTE, &[units.len() as i32]), Some(f.as_raw_fd())); }
+            }
             Event::Taken { chain, epoch } => {
                 if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) { c.waiting = false; }
                 self.pump(chain);
             }
-            Event::Shown { chain, epoch, before, appeared, previous } => {
+            Event::Shown { chain, epoch, before, number, appeared, previous } => {
                 let limit = self.limit;
+                if number != 0 { self.tell_shown(chain, number, appeared.as_ref()); }
                 if let Some(c) = self.chains.get_mut(&chain) {
                     c.count(appeared);
                     if c.epoch == epoch {
-                        if let Some(b) = before { c.release(b, previous, limit); }
+                        match before {
+                            Some(Pic::Game(b)) => c.release(b, previous, limit),
+                            Some(Pic::Ours(n)) => {
+                                c.ours.retain(|&o| o != n);
+                                if let Some(p) = &self.post { p.work(Work::Back { buffer: n, fence: previous }); }
+                            }
+                            None => {}
+                        }
                     }
                 }
             }
@@ -246,6 +402,8 @@ impl Engine {
             c.waiting = false;
             c.placed = None;
             c.last = None;
+            if let Some(p) = &self.post { c.drop_pictures(p); }
+            // Frames still being worked on come back on their own.
             for b in std::mem::take(&mut c.held) { c.back.push_back((Instant::now(), b, None)); }
             for f in std::mem::take(&mut c.pending) { c.back.push_back((Instant::now(), f.buffer, f.ready)); }
         }
@@ -257,24 +415,60 @@ impl Engine {
         if let Some(c) = self.connections.iter().find(|c| Some(c.id) == self.input) { let _ = dglink::send(c.fd.as_raw_fd(), m, None); }
     }
 
+    fn to_clipboard(&self, m: &Message, file: Option<RawFd>) {
+        if let Some(c) = self.connections.iter().find(|c| Some(c.id) == self.clipboard) { let _ = dglink::send(c.fd.as_raw_fd(), m, file); }
+    }
+
+    /// The game learns when its frame `number` appears.
+    fn tell_shown(&self, chain: u64, number: i32, appeared: Option<&OwnedFd>) {
+        if let Some(c) = self.connections.iter().find(|c| c.id == chain) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::SHOWN, &[number]), appeared.map(AsRawFd::as_raw_fd)); }
+    }
+
+    /// Windows does what the event says, and answers when its pointer is not where ours is.
+    fn to_mouse(&self, flags: i32, x: i32, y: i32, wheel: i32) {
+        self.to_input(&Message::new(kind::MOUSE, &[flags, x, y, wheel, self.cursor.x, self.cursor.y, (self.cursor.image.is_some() && !self.clip) as i32]));
+    }
+
+    /// Passes on where the pointer has got to.
+    fn step(&mut self) {
+        (self.owed, self.stepped) = (false, Instant::now());
+        self.to_mouse(0x8001, self.cursor.x, self.cursor.y, 0);
+    }
+
     fn pointer(&mut self, flags: i32, x: f32, y: f32, wheel: i32) {
         const MOVE: i32 = 1;
+        const LEFT_DOWN: i32 = 2;
+        const LEFT_UP: i32 = 4;
         const ABSOLUTE: i32 = 0x8000;
+        (self.cursor.moved, self.cursor.resting) = (Instant::now(), false);
         let (w, h) = (self.desktop.w, self.desktop.h);
         let (mut mx, mut my) = (0, 0);
         if flags & ABSOLUTE != 0 {
             let Some((_, dw, dh)) = self.surface else { return };
-            let a = fit((w, h), (dw, dh));
+            let a = fit((w, h), (dw, dh), self.shape);
             mx = ((x - a.x as f32) * w as f32 / a.w.max(1) as f32) as i32;
             my = ((y - a.y as f32) * h as f32 / a.h.max(1) as f32) as i32;
-            (mx, my) = (mx.clamp(0, w - 1), my.clamp(0, h - 1));
-            (self.cursor.x, self.cursor.y) = (mx, my);
+            (mx, my) = ((mx + self.taken.0).clamp(0, w - 1), (my + self.taken.1).clamp(0, h - 1));
+            (self.cursor.x, self.cursor.y) = self.fence.nearest(mx, my);
         } else if flags & MOVE != 0 {
             (mx, my) = (x as i32, y as i32);
-            self.cursor.x = (self.cursor.x + mx).clamp(0, w - 1);
-            self.cursor.y = (self.cursor.y + my).clamp(0, h - 1);
+            (self.cursor.x, self.cursor.y) = self.fence.nearest(self.cursor.x + mx, self.cursor.y + my);
         }
-        self.to_input(&Message::new(kind::MOUSE, &[flags, mx, my, wheel]));
+        if flags & LEFT_DOWN != 0 && self.cursor.image.is_some() {
+            if let Some((gx, gy)) = self.desktop.grip(self.cursor.x, self.cursor.y) {
+                self.taken = (gx - self.cursor.x, gy - self.cursor.y);
+                (self.cursor.x, self.cursor.y) = (gx, gy);
+                self.to_mouse(MOVE | ABSOLUTE, gx, gy, 0);
+            }
+        }
+        if self.sizing && flags & !ABSOLUTE == MOVE {
+            self.owed = true;
+            return self.move_cursor();
+        }
+        if self.owed { self.step(); }
+        if flags & LEFT_DOWN != 0 { self.left = true; }
+        self.to_mouse(flags, mx, my, wheel);
+        if flags & LEFT_UP != 0 { (self.taken, self.left, self.sizing) = ((0, 0), false, false); }
         self.move_cursor();
     }
 
@@ -296,7 +490,13 @@ impl Engine {
         let Some(i) = self.connections.iter().position(|c| c.fd.as_raw_fd() == fd) else { return };
         let c = self.connections.remove(i);
         if self.input == Some(c.id) { self.input = None; }
-        if let Some(chain) = self.chains.remove(&c.id) {
+        if self.clipboard == Some(c.id) { self.clipboard = None; }
+        self.cursors.remove(&c.id);
+        if let Some(mut chain) = self.chains.remove(&c.id) {
+            if let Some(p) = &self.post {
+                chain.drop_pictures(p);
+                p.work(Work::Forget(chain.buffers.iter().map(|b| b.raw() as usize).collect()));
+            }
             log(&format!("game window {:#x} closed after {} frames", chain.window, chain.frames));
         }
         let gone: Vec<i32> = self.owner.iter().filter(|(_, &o)| o == c.id).map(|(&w, _)| w).collect();
@@ -318,16 +518,17 @@ impl Engine {
                 self.connections[i].role = v[1];
                 match v[1] {
                     dglink::ROLE_WINDOWS => {
-                        let welcome = Message::new(kind::WELCOME, &[self.desktop.w, self.desktop.h, (self.hz * 1000.0) as i32]);
+                        let welcome = Message::new(kind::WELCOME, &[self.desktop.w, self.desktop.h, (self.hz * 1000.0) as i32, self.nits[0], self.nits[1], self.nits[2]]);
                         return dglink::send(fd, &welcome, None).is_ok();
                     }
                     dglink::ROLE_FRAMES => {
                         let now = Instant::now();
                         self.chains.insert(id, Chain {
-                            window: v[3], size: (0, 0), expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
-                            pending: VecDeque::new(), waiting: false, last: None, held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
+                            window: v[3], api: v[4], size: (0, 0), hdr: false, about: None, expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
+                            pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), number: 0, working: 0, sent: now, passed: false, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
+                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
                         });
+                        if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
                     }
                     dglink::ROLE_SHADERS => {}
                     _ => return false,
@@ -340,7 +541,15 @@ impl Engine {
             (dglink::ROLE_FRAMES, kind::SWAPCHAIN) => {
                 let Some(c) = self.chains.get_mut(&id) else { return false };
                 if !(1..=16).contains(&v[2]) || v[0] <= 0 || v[1] <= 0 { return false; }
-                (c.size, c.expected) = ((v[0], v[1]), v[2] as usize);
+                (c.size, c.expected, c.hdr) = ((v[0], v[1]), v[2] as usize, v[3] == 1);
+                if c.hdr { log(&format!("window {:#x} shows HDR10", c.window)); }
+            }
+            (dglink::ROLE_FRAMES, kind::HDR) => {
+                let Some(c) = self.chains.get_mut(&id) else { return false };
+                let mut about = [0; 12];
+                about.copy_from_slice(&v[..12]);
+                if c.about != Some(about) { log(&format!("the game's HDR picture: up to {} nits, brightest point {}, average {}", v[8], v[10], v[11])); }
+                (c.about, c.placed) = (Some(about), None);
             }
             (dglink::ROLE_FRAMES, kind::BUFFER) => {
                 // The handle is the very next packet; the sender writes it at once.
@@ -367,13 +576,22 @@ impl Engine {
                         if let Some(f) = c.pending.pop_back() { c.release(f.buffer, f.ready, self.limit); }
                     }
                 }
-                c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0 });
+                c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0, number: v[2] });
                 self.pump(id);
             }
             (dglink::ROLE_WINDOWS, kind::WINDOW) => {
                 self.owner.insert(v[0], id);
                 let w = self.desktop.windows.entry(v[0]).or_default();
-                (w.area, w.visible) = (Area::from(&v[1..5]), v[5] != 0);
+                if w.visible && v[5] != 0 && (w.area.w, w.area.h) != (v[3], v[4]) {
+                    self.sizing = self.left;
+                    let since = self.unfinished.as_ref().map_or_else(Instant::now, |u| u.since);
+                    self.unfinished = Some(Unfinished { since, painted: None });
+                }
+                (w.area, w.visible, w.pulls) = (Area::from(&v[1..5]), v[5] != 0, v[6] != 0);
+                // Only as it opens; later the user puts it where he likes.
+                if w.visible && v[7] != 0 && !std::mem::replace(&mut w.settled, true) {
+                    if let Some((x, y)) = inside(w.area, self.desktop.w, self.desktop.h) { let _ = dglink::send(fd, &Message::new(kind::MOVE, &[v[0], x, y]), None); }
+                }
                 self.windows.dirty = true;
             }
             (dglink::ROLE_WINDOWS, kind::PIXELS) => {
@@ -386,7 +604,10 @@ impl Engine {
                 (w.alpha, w.blend) = (v[1].clamp(0, 255) as u32, v[2] != 0);
                 self.windows.dirty = true;
             }
-            (dglink::ROLE_WINDOWS, kind::DAMAGE) => (self.windows.dirty, self.windows.painted) = (true, true),
+            (dglink::ROLE_WINDOWS, kind::DAMAGE) => {
+                (self.windows.dirty, self.windows.painted) = (true, true);
+                if let Some(u) = &mut self.unfinished { u.painted = Some(Instant::now()); }
+            }
             (dglink::ROLE_WINDOWS, kind::GONE) => {
                 self.owner.remove(&v[0]);
                 self.desktop.windows.remove(&v[0]);
@@ -416,12 +637,31 @@ impl Engine {
                     self.windows.last = None;
                     self.windows.dirty = true;
                     self.replace_all();
+                    self.fence = Area { x: 0, y: 0, w: v[0], h: v[1] };
+                    self.agree();
                 }
             }
-            (dglink::ROLE_WINDOWS, kind::DESKTOP) => self.input = Some(id),
+            (dglink::ROLE_WINDOWS, kind::DESKTOP) => { self.input = Some(id); self.agree(); }
+            (dglink::ROLE_WINDOWS, kind::TYPING) => {
+                let mut s = self.me.stats.lock().unwrap();
+                s.typing = if v[0] != 0 { s.typing.abs() + 1 } else { -s.typing.abs() };
+            }
+            (dglink::ROLE_WINDOWS, kind::CLIPBOARD) => {
+                self.clipboard = Some(id);
+                if self.offered { self.to_clipboard(&Message::new(kind::OFFER, &[]), None); }
+            }
+            (dglink::ROLE_WINDOWS, kind::WANTED) => self.me.stats.lock().unwrap().wanted += 1,
+            (dglink::ROLE_WINDOWS, kind::COPIED) => {
+                if let Some(text) = extra.and_then(|f| read_text(&f, v[0])) {
+                    let mut s = self.me.stats.lock().unwrap();
+                    s.copied = (s.copied.0 + 1, text);
+                }
+            }
             (dglink::ROLE_WINDOWS, kind::CURSOR) => {
+                if v[0] < 0 && self.pointing == id { return true; }
+                self.pointing = id;
                 let image = extra.filter(|_| v[0] > 0).and_then(|f| Pixels::open(&f, v[0], v[1]));
-                self.cursor.image = image.and_then(|p| {
+                let new = image.and_then(|p| {
                     let b = Buffer::drawable(p.w as u32, p.h as u32)?;
                     b.paint(|out, stride| for y in 0..p.h {
                         let at = y as usize * stride;
@@ -431,19 +671,31 @@ impl Engine {
                             let m = |c: u32| (c & 0xff) * a / 255;
                             *d = a << 24 | m(s) << 16 | m(s >> 8) << 8 | m(s >> 16);
                         }
-                    }).then_some(b)
+                    }).then_some((b, (v[2], v[3])))
                 });
-                self.cursor.hot = (v[2], v[3]);
+                if v[0] >= 0 { self.cursors.insert(id, new); }
+                let now = self.cursors.get(&id).cloned().flatten();
+                self.cursor.hot = now.as_ref().map_or((0, 0), |c| c.1);
+                self.cursor.image = now.map(|c| c.0);
                 self.cursor.layer = None;
                 self.move_cursor();
             }
             (dglink::ROLE_WINDOWS, kind::WARP) => { (self.cursor.x, self.cursor.y) = (v[0], v[1]); self.move_cursor(); }
             (dglink::ROLE_WINDOWS, kind::CLIP) => {
+                let all = Area { x: 0, y: 0, w: self.desktop.w, h: self.desktop.h };
+                self.fence = Some(Area::from(&v[1..5])).filter(|a| v[0] != 0 && a.w > 0 && a.h > 0).unwrap_or(all);
                 self.clip = v[0] != 0 && (v[3] < self.desktop.w || v[4] < self.desktop.h || self.cursor.image.is_none());
             }
             _ => { log(&format!("unexpected message {} (role {role})", m.kind)); return false; }
         }
         true
+    }
+
+    /// After a start or a change of the desktop's size both pointers go to the same place.
+    fn agree(&mut self) {
+        (self.cursor.x, self.cursor.y) = self.fence.nearest(self.cursor.x, self.cursor.y);
+        if self.input.is_some() { self.to_mouse(0x8001, self.cursor.x, self.cursor.y, 0); }
+        self.move_cursor();
     }
 
     // ---- games
@@ -457,7 +709,7 @@ impl Engine {
     /// Where a game goes on the display, or None while its window is hidden.
     fn place_of(&self, c: &Chain) -> Option<(Area, i32)> {
         let (_, w, h) = self.surface.as_ref()?;
-        let d = fit((self.desktop.w, self.desktop.h), (*w, *h));
+        let d = fit((self.desktop.w, self.desktop.h), (*w, *h), self.shape);
         let g = self.desktop.games.get(&c.window).copied().filter(|g| g.top != 0)
             .unwrap_or(Game { area: Area { x: 0, y: 0, w: self.desktop.w, h: self.desktop.h }, visible: true, top: 0 });
         if !g.visible || g.area.w <= 0 || g.area.h <= 0 { return None; }
@@ -476,45 +728,125 @@ impl Engine {
         let Some(layer) = c.layer.as_ref().filter(|_| c.last.is_some()) else { return };
         let mut t = Change::new();
         t.visible(layer, place.is_some());
-        if let Some((a, z)) = place { put(&mut t, layer, c.size, a, z); }
-        c.placed = place;
+        if let Some((a, z)) = place { put(&mut t, layer, c.source, a, z); }
+        let source = c.source;
+        c.placed = place.map(|(a, z)| (a, z, source));
         t.apply();
+    }
+
+    fn pump_all(&mut self) {
+        let ids: Vec<u64> = self.chains.keys().copied().collect();
+        for id in ids { self.pump(id); }
+    }
+
+    /// Frame generation fills the display up, so the game draws only its share.
+    fn set_limit(&mut self) {
+        let hdr = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).is_some_and(|(_, c)| c.hdr);
+        let share = if self.looking && self.look.made != 0 && !hdr { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
+        let f = match (self.asked > 0.0, share > 0.0) { (true, true) => self.asked.min(share), (_, true) => share, _ => self.asked };
+        let beat = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).map_or(1e9 / self.hz as f64, |(_, c)| c.beat);
+        self.limit = (f > 0.0).then(|| Duration::from_nanos(on_the_beat(1e9 / f as f64, beat) as u64));
+    }
+
+    fn finished(&mut self, m: Made) {
+        if m.failed { self.failures += 1; } else { self.failures = 0; }
+        if self.failures == 5 {
+            log("effects and frame generation are switched off: they do not work here");
+            self.looking = false;
+            self.set_limit();
+        }
+        let (limit, epoch) = (self.limit, self.epoch);
+        // Its pictures in between have times of their own; for the game it is done.
+        if let Some(n) = self.chains.get_mut(&m.chain).map(|c| std::mem::take(&mut c.number)).filter(|&n| n != 0) { self.tell_shown(m.chain, n, None); }
+        match self.chains.get_mut(&m.chain) {
+            Some(c) => {
+                c.working = c.working.saturating_sub(1);
+                // After a change of the surface everything held has been given back already.
+                if c.held.contains(&m.index) && m.epoch == epoch { c.release(m.index, m.done, limit); }
+                // Something newer is on the display already: these would step back in time.
+                if std::mem::take(&mut c.passed) {
+                    if let Some(p) = &self.post { for x in m.pictures { p.work(Work::Back { buffer: x.number, fence: x.ready }); } }
+                } else { c.out.extend(m.pictures); }
+            }
+            None => if let Some(p) = &self.post {
+                for x in m.pictures { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
+            },
+        }
+        self.pump(m.chain);
     }
 
     fn pump(&mut self, id: u64) {
         let Some(c) = self.chains.get(&id) else { return };
         let place = self.place_of(c);
-        let (epoch, hz) = (self.epoch, self.hz);
+        // Only the newest game picture is worked on; a launcher behind it stays as it is.
+        let looking = self.looking && self.post.is_some() && !c.hdr && self.chains.iter().all(|(&k, c)| k <= id || !c.live);
+        let (epoch, hz, shown) = (self.epoch, self.hz, self.shown);
         let Some(c) = self.chains.get_mut(&id) else { return };
         let Some(place) = place else {
             // Nothing to show it on: keep the game running at an easy pace.
+            let unseen = c.pending.iter().map(|f| f.number).max().unwrap_or(0);
             for f in std::mem::take(&mut c.pending) { c.back.push_back((Instant::now() + Duration::from_millis(16), f.buffer, f.ready)); }
+            if let Some(p) = &self.post { for x in std::mem::take(&mut c.out) { p.work(Work::Back { buffer: x.number, fence: x.ready }); } }
+            if unseen != 0 { self.tell_shown(id, unseen, None); }
             return;
         };
-        if c.waiting || c.pending.is_empty() { return; }
+        let period = c.beat as u64;
+        // One frame ahead of the display, so that the next picture is ready when it is wanted.
+        if let Some(post) = self.post.as_ref().filter(|_| looking && c.working == 0 && c.out.len() <= (self.look.made != 0) as usize) {
+            if let Some(f) = c.pending.pop_front() {
+                c.held.push(f.buffer);
+                (c.working, c.sent, c.number) = (c.working + 1, Instant::now(), f.number);
+                post.work(Work::Frame(Job {
+                    chain: id, epoch, index: f.buffer, buffer: c.buffers[f.buffer].clone(), ready: f.ready, shown: (place.0.w, place.0.h),
+                    last_vsync: c.last_vsync, period,
+                }));
+            }
+        }
+        if c.waiting { return; }
+        // Pictures that are overdue make room for newer ones.
+        while c.out.len() > 1 && c.out[1].when > 0 && c.out[1].when + period / 2 < post::now() {
+            self.late += 1;
+            if let (Some(p), Some(x)) = (&self.post, c.out.pop_front()) { p.work(Work::Back { buffer: x.number, fence: x.ready }); }
+        }
+        // Getting ready the first time can take a second or two; until then the game is shown as it is.
+        let slow = c.working > 0 && c.sent.elapsed() > Duration::from_millis(80);
+        if c.out.is_empty() && (c.pending.is_empty() || (looking || c.working > 0) && !slow) { return; }
         if c.layer.is_none() {
             c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
             c.epoch = epoch;
         }
         let Some(layer) = &c.layer else { log("no display layer"); return };
-        let Some(f) = c.pending.pop_front() else { return };
         let mut t = Change::new();
-        t.buffer(layer, &c.buffers[f.buffer], f.ready);
-        if c.placed != Some(place) {
+        let (pic, source, number) = match c.out.pop_front() {
+            Some(x) => {
+                t.buffer(layer, &x.buffer, x.ready);
+                if x.when > 0 { t.when(x.when - period / 2); }
+                c.ours.push(x.number);
+                (Pic::Ours(x.number), x.size, 0)
+            }
+            None => {
+                let Some(f) = c.pending.pop_front() else { return };
+                t.buffer(layer, &c.buffers[f.buffer], f.ready);
+                c.held.push(f.buffer);
+                c.passed = c.working > 0;
+                (Pic::Game(f.buffer), c.size, f.number)
+            }
+        };
+        if c.placed != Some((place.0, place.1, source)) {
             t.opaque(layer, true);
             t.visible(layer, true);
-            t.rate(layer, hz);
-            put(&mut t, layer, c.size, place.0, place.1);
-            c.placed = Some(place);
+            t.colours(layer, c.hdr, c.about.as_ref());
+            t.rate(layer, if shown > 0.0 { shown } else { hz });
+            put(&mut t, layer, source, place.0, place.1);
+            c.placed = Some((place.0, place.1, source));
         }
         let (me, before) = (self.me.clone(), c.last);
         t.report(layer, move |r| me.post(match r {
             Report::Taken => Event::Taken { chain: id, epoch },
-            Report::Shown { appeared, previous } => Event::Shown { chain: id, epoch, before, appeared, previous },
+            Report::Shown { appeared, previous } => Event::Shown { chain: id, epoch, before, number, appeared, previous },
         }));
         t.apply();
-        c.held.push(f.buffer);
-        c.last = Some(f.buffer);
+        (c.last, c.source) = (Some(pic), source);
         c.waiting = true;
         if !c.live {
             c.live = true;
@@ -545,7 +877,19 @@ impl Engine {
     // ---- ordinary windows and the pointer
 
     fn draw_windows(&mut self) {
-        let Some((window, w, h)) = &self.surface else { self.windows.dirty = false; return };
+        let Some((window, w, h)) = &self.surface else {
+            // Tests have no display; they get a picture of the windows. What is drawn too early for the next one waits.
+            self.windows.dirty = self.shots.as_ref().is_some_and(|s| s.1 > Instant::now());
+            if let Some((folder, due)) = self.shots.as_mut().filter(|s| s.1 <= Instant::now()) {
+                *due = Instant::now() + Duration::from_secs(1);
+                let (d, chains) = (&self.desktop, &self.chains);
+                if let Some(b) = Buffer::drawable(d.w as u32, d.h as u32) {
+                    b.paint(|out, stride| { d.draw(out, stride, |hwnd| chains.values().any(|c| c.live && c.window == hwnd)); });
+                    b.save(&format!("{folder}/windows-{:03}.raw", self.started.elapsed().as_secs()));
+                }
+            }
+            return;
+        };
         let d = &self.desktop;
         let o = &mut self.windows;
         if o.waiting { return; }
@@ -571,7 +915,7 @@ impl Engine {
         t.buffer(l, &o.buffers[n], None);
         t.opaque(l, false);
         t.visible(l, true);
-        put(&mut t, l, (d.w, d.h), fit((d.w, d.h), (*w, *h)), Z_WINDOWS);
+        put(&mut t, l, (d.w, d.h), fit((d.w, d.h), (*w, *h), self.shape), Z_WINDOWS);
         let (me, epoch, before) = (self.me.clone(), self.epoch, o.last);
         t.report(l, move |r| me.post(match r {
             Report::Taken => Event::WindowsTaken { epoch },
@@ -590,7 +934,7 @@ impl Engine {
     fn move_cursor(&mut self) {
         let Some((window, w, h)) = &self.surface else { return };
         let c = &mut self.cursor;
-        let Some(image) = &c.image else {
+        let Some(image) = c.image.as_ref().filter(|_| !c.resting) else {
             if let Some(l) = c.layer.as_ref().filter(|_| c.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
             c.shown = false;
             return;
@@ -603,10 +947,12 @@ impl Engine {
             t.opaque(l, false);
         }
         let Some(l) = &c.layer else { return };
-        let d = fit((self.desktop.w, self.desktop.h), (*w, *h));
+        let d = fit((self.desktop.w, self.desktop.h), (*w, *h), self.shape);
         let (iw, ih) = image.size();
-        let k = d.w as f32 / self.desktop.w.max(1) as f32;
-        let at = Area { x: d.x + ((c.x - c.hot.0) as f32 * k) as i32, y: d.y + ((c.y - c.hot.1) as f32 * k) as i32,
+        let (kx, ky) = (d.w as f32 / self.desktop.w.max(1) as f32, d.h as f32 / self.desktop.h.max(1) as f32);
+        // The arrow itself keeps its proportions.
+        let k = kx.min(ky);
+        let at = Area { x: d.x + (c.x as f32 * kx - c.hot.0 as f32 * k) as i32, y: d.y + (c.y as f32 * ky - c.hot.1 as f32 * k) as i32,
             w: ((iw as f32 * k) as i32).max(1), h: ((ih as f32 * k) as i32).max(1) };
         t.visible(l, true);
         put(&mut t, l, (iw, ih), at, Z_CURSOR);
@@ -614,20 +960,42 @@ impl Engine {
         c.shown = true;
     }
 
+    fn tell(&mut self, now: Instant) {
+        if now - self.told < Duration::from_secs(10) { return; }
+        self.told = now;
+        let late = std::mem::take(&mut self.late);
+        let Some(c) = self.chains.values().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) else { return };
+        let Some(&end) = c.times.back() else { return };
+        let recent: Vec<u64> = c.times.iter().rev().take_while(|&&t| end - t < 10_000_000_000).copied().collect();
+        let mut stood = [0u32; 6];
+        for w in recent.windows(2) { stood[(((w[0] - w[1]) as f64 / c.beat).round() as usize).clamp(1, 6) - 1] += 1; }
+        log(&format!("last 10 s: game {:.1} a second, display {:.1} at {:.2} Hz; pictures that stood for 1, 2, 3, 4, 5, more refreshes: {stood:?}; {late} left out late; limit {:?}",
+            pace(&c.made).0, pace(&c.times).0, 1e9 / c.beat, self.limit));
+    }
+
     fn write_stats(&mut self) {
         let now = Instant::now();
         if now < self.stats_due { return; }
         self.stats_due = now + Duration::from_millis(250);
+        for c in self.chains.values_mut() { c.read_times(); }
+        // Someone who plays with a controller does not want an arrow in the middle of the picture.
+        if !self.cursor.resting && self.cursor.shown && now - self.cursor.moved > Duration::from_secs(4) && self.chains.values().any(|c| c.live) { self.cursor.resting = true; self.move_cursor(); }
+        self.set_limit();
+        self.tell(now);
         let mut s = self.me.stats.lock().unwrap();
         s.processes = self.connections.iter().filter(|c| c.role == dglink::ROLE_WINDOWS).count() as i32;
         s.games = self.chains.values().filter(|c| c.live).count() as i32;
         s.windows = self.windows.shown;
         s.relative = self.clip || (self.cursor.image.is_none() && s.games > 0);
-        for c in self.chains.values_mut() { c.read_times(); }
-        if let Some(c) = self.chains.values().max_by_key(|c| (c.live, c.times.back().copied(), c.frames)) {
+        // A game inside a launcher or a test program draws beside it: the newest picture that moves counts.
+        let moves = |c: &Chain| c.live && c.made.back().is_some_and(|&t| now.duration_since(c.began).as_nanos() as u64 <= t + 1_000_000_000);
+        if let Some((_, c)) = self.chains.iter().max_by_key(|(&id, c)| if moves(c) { (2, id) } else { (c.live as u64, c.times.back().copied().unwrap_or(0)) }) {
             (s.fps, s.slow_ms) = pace(&c.made);
             s.shown = pace(&c.times).0;
             (s.frames, s.width, s.height) = (c.frames, c.size.0, c.size.1);
+            s.api = c.api;
+            s.hdr = c.live && c.hdr;
+            s.made = self.looking && self.look.made != 0 && !c.hdr && post::making();
         }
         if s.games == 0 && (self.windows.shown || self.chains.is_empty()) {
             // No 3D picture: the game paints its window. Nothing painted for a second is 0.
@@ -638,6 +1006,27 @@ impl Engine {
             (s.frames, s.width, s.height) = (o.count as _, self.desktop.w, self.desktop.h);
         }
     }
+}
+
+/// A file in memory holding `bytes`, to go beside a message.
+fn memory_file(bytes: &[u8]) -> Option<OwnedFd> {
+    use std::io::Write;
+    // SAFETY: a new descriptor that nobody else owns.
+    let fd = unsafe { libc::syscall(libc::SYS_memfd_create, c"text".as_ptr(), 1) } as i32;
+    if fd < 0 { return None; }
+    let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
+    f.write_all(bytes).ok()?;
+    Some(f.into())
+}
+
+/// Text of `bytes` bytes in Windows' UTF-16, up to its end mark.
+fn read_text(f: &OwnedFd, bytes: i32) -> Option<String> {
+    use std::os::unix::fs::FileExt;
+    if !(2..=4 << 20).contains(&bytes) { return None; }
+    let mut b = vec![0u8; bytes as usize];
+    std::fs::File::from(f.try_clone().ok()?).read_exact_at(&mut b, 0).ok()?;
+    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).take_while(|&u| u != 0).collect();
+    Some(String::from_utf16_lossy(&units))
 }
 
 fn put(t: &mut Change, l: &Layer, size: (i32, i32), a: Area, z: i32) {
@@ -657,6 +1046,12 @@ impl Chain {
         self.back.push_back((due, buffer, fence));
     }
 
+    /// Hands all pictures of ours back.
+    fn drop_pictures(&mut self, post: &Post) {
+        for n in std::mem::take(&mut self.ours) { post.work(Work::Back { buffer: n, fence: None }); }
+        for p in std::mem::take(&mut self.out) { post.work(Work::Back { buffer: p.number, fence: p.ready }); }
+    }
+
     fn drawn(&mut self, now: Instant) {
         self.made.push_back(1 + now.duration_since(self.began).as_nanos() as u64);
         if self.made.len() > 10_000 { self.made.pop_front(); }
@@ -672,7 +1067,11 @@ impl Chain {
     fn read_times(&mut self) {
         while let Some(f) = self.unread.front() {
             match ndk::fence_time(f) {
-                Some(t) => self.times.push_back(t),
+                Some(t) => {
+                    self.beat = measured(self.beat, t.saturating_sub(self.last_vsync));
+                    self.times.push_back(t);
+                    self.last_vsync = t;
+                }
                 None if self.unread.len() < 16 => break,
                 None => {}
             }
@@ -680,6 +1079,20 @@ impl Chain {
         }
         while self.times.len() > 10_000 { self.times.pop_front(); }
     }
+}
+
+/// The display's rhythm after two pictures `gap` apart. Only gaps of a few whole beats tell something.
+fn measured(beat: f64, gap: u64) -> f64 {
+    let n = (gap as f64 / beat).round();
+    if !(1.0..=4.0).contains(&n) || (gap as f64 / n - beat).abs() > beat * 0.02 { return beat; }
+    beat + (gap as f64 / n - beat) * 0.02
+}
+
+/// The time between two frames, in step with the display when it is meant to be: a limit of 60 on a
+/// display that really runs at 59.9 would otherwise show a frame twice every few seconds.
+fn on_the_beat(wanted: f64, beat: f64) -> f64 {
+    let n = (wanted / beat).round().max(1.0);
+    if (wanted - n * beat).abs() < wanted * 0.01 { n * beat } else { wanted }
 }
 
 /// Frames per second over the last second, and the averages of the slowest 1 %, 0.1 % and 0.01 % of
@@ -703,6 +1116,35 @@ fn pace(times: &VecDeque<u64>) -> (f32, [f32; 3]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_shown_when_it_is_painted() {
+        let t = Instant::now();
+        let ms = |n| t + Duration::from_millis(n);
+        let u = |painted| Unfinished { since: t, painted };
+        assert!(u(None).wait(ms(30)) && !u(None).wait(ms(61)), "not for ever");
+        assert!(u(Some(ms(20))).wait(ms(24)) && !u(Some(ms(20))).wait(ms(27)));
+    }
+
+    #[test]
+    fn text_goes_both_ways() {
+        let units: Vec<u8> = "Käse 🧀".encode_utf16().chain([0, 65]).flat_map(u16::to_ne_bytes).collect();
+        let f = memory_file(&units).unwrap();
+        assert_eq!(read_text(&f, units.len() as i32).unwrap(), "Käse 🧀");
+        assert!(read_text(&f, units.len() as i32 + 2).is_none() && read_text(&f, -1).is_none());
+    }
+
+    #[test]
+    fn the_limit_follows_the_display() {
+        let real = 1e9 / 119.6;
+        let mut beat = 1e9 / 120.0;
+        for _ in 0..500 { beat = measured(beat, (real * 2.0) as u64); }
+        assert!((beat - real).abs() < 1000.0, "{beat}");
+        assert_eq!(measured(beat, 0), beat);
+        assert_eq!(measured(beat, (real * 1.5) as u64), beat);
+        assert!((on_the_beat(1e9 / 60.0, beat) - 2.0 * beat).abs() < 1.0);
+        assert_eq!(on_the_beat(1e9 / 50.0, beat), 1e9 / 50.0);
+    }
 
     #[test]
     fn pace_of_even_and_uneven_frames() {

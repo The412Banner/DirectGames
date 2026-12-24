@@ -8,6 +8,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import com.directgames.core.Paths
+import com.directgames.core.Settings
 import com.winlator.star.inputcontrols.BannerinWriter
 import java.io.File
 import java.net.DatagramPacket
@@ -56,6 +57,11 @@ class Pads(private val context: Context) {
     }
 
     private val places = Array(PLACES) { State() }
+    private val opened = BooleanArray(PLACES)
+    /** The buttons on the screen; they play together with the first controller. */
+    private var screen: PadState? = null
+
+    private fun open(n: Int) { if (!opened[n]) { opened[n] = true; BannerinWriter.nativeOpen(n, folder.path) } }
     private val socket = runCatching { DatagramSocket(PORT, InetAddress.getByName("127.0.0.1")) }.getOrNull()
 
     init { if (socket != null) thread(name = "vibration", isDaemon = true) { listen(socket) } }
@@ -68,9 +74,17 @@ class Pads(private val context: Context) {
             this.device = device
             digital = InputDevice.getDevice(device)?.motionRanges?.none { it.axis == MotionEvent.AXIS_LTRIGGER || it.axis == MotionEvent.AXIS_BRAKE } ?: false
         }
-        BannerinWriter.nativeOpen(free, folder.path)
+        open(free)
         publish(free)
         return free
+    }
+
+    /** The state of the on-screen buttons; null when they are put away. */
+    fun screen(s: PadState?) {
+        if (s == null && screen == null) return
+        screen = s
+        open(0)
+        publish(0)
     }
 
     fun connect() {
@@ -80,8 +94,27 @@ class Pads(private val context: Context) {
     private fun publish(n: Int) {
         val p = places[n]
         val a = p.axes
-        BannerinWriter.nativePublish(n, p.buttons, a[0], a[1], a[2], a[3], a[4], a[5], p.keys or p.hat)
+        val t = screen.takeIf { n == 0 }
+        // Of two sticks the one that is moved further counts.
+        fun stick(at: Int) = calm(a[at], a[at + 1]).let { real -> t?.let { it.axes[at] to it.axes[at + 1] }?.takeIf { kotlin.math.hypot(it.first, it.second) > kotlin.math.hypot(real.first, real.second) } ?: real }
+        val (lx, ly) = stick(0)
+        val (rx, ry) = stick(2)
+        val buttons = p.buttons or (t?.buttons ?: 0)
+        BannerinWriter.nativePublish(n, if (Settings.swapButtons) swapped(buttons) else buttons, lx, ly, rx, ry, maxOf(a[4], t?.axes?.get(4) ?: 0f), maxOf(a[5], t?.axes?.get(5) ?: 0f), p.keys or p.hat or (t?.cross ?: 0))
     }
+
+    /** A stick near its middle counts as let go; beyond that it still reaches everything. */
+    private fun calm(x: Float, y: Float): Pair<Float, Float> {
+        val zone = Settings.deadZone / 100f
+        val far = kotlin.math.hypot(x, y)
+        if (zone <= 0f) return x to y
+        if (far <= zone) return 0f to 0f
+        val k = ((far - zone) / (1f - zone)).coerceAtMost(1f) / far
+        return x * k to y * k
+    }
+
+    /** A with B and X with Y. */
+    private fun swapped(b: Int) = (b and 0xf.inv()) or ((b and 0x5) shl 1) or ((b and 0xa) shr 1)
 
     fun key(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN
@@ -148,7 +181,7 @@ class Pads(private val context: Context) {
 
     fun close() {
         socket?.close()
-        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); if (p.device != null) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
+        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); if (opened[n]) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
     }
 
     // ---- vibration
@@ -168,7 +201,9 @@ class Pads(private val context: Context) {
 
     private fun effect(power: Int, ms: Int) = VibrationEffect.createOneShot(ms.coerceIn(20, 10_000).toLong(), (power / 257).coerceIn(1, 255))
 
-    private fun vibrate(n: Int, strong: Int, weak: Int, ms: Int) {
+    private fun vibrate(n: Int, fullStrong: Int, fullWeak: Int, ms: Int) {
+        val strong = fullStrong * Settings.vibration / 100
+        val weak = fullWeak * Settings.vibration / 100
         val p = places[n]
         val device = p.device?.let { InputDevice.getDevice(it) }
         val stop = strong < 512 && weak < 512

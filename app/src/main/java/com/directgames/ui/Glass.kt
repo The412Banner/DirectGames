@@ -18,6 +18,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,14 +44,20 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import com.directgames.play.whole
 import com.directgames.play.Pads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -64,8 +74,50 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
         primary = Cyan, onPrimary = Color(0xFF00252C), secondary = Indigo, onSecondary = Color.White, background = Night, onBackground = Color.White,
         surface = Color(0xFF131A2A), onSurface = Color.White, onSurfaceVariant = Color(0xFFB6C2D9), outline = Color(0x40FFFFFF), error = Color(0xFFFF8A8A),
     ),
-    content = content,
-)
+) {
+    val stays = remember { Stays() }
+    CompositionLocalProvider(LocalStays provides stays) { SameSize(content); Forget(stays) }
+}
+
+/** What a [Sheet] remembers while another one takes its place: where its list stands and the line that was used last. */
+class Stay {
+    val place = ListPlace()
+    val list = LazyListState()
+    val lines = LineMemory()
+}
+
+/** Remembered until no sheet is open any more. */
+class Stays {
+    private val all = HashMap<Any, Stay>()
+    var open by mutableIntStateOf(0)
+    fun of(key: Any) = all.getOrPut(key) { Stay() }
+    fun clear() = all.clear()
+}
+
+val LocalStays = staticCompositionLocalOf { Stays() }
+val LocalStay = staticCompositionLocalOf<Stay?> { null }
+
+/** One sheet goes and the next one comes in the same step, so this sees none open only when that is so. */
+@Composable
+private fun Forget(stays: Stays) { if (stays.open == 0) SideEffect { if (stays.open == 0) stays.clear() } }
+
+/** Points to an inch of real screen, and the size of letters against Android's usual one, for everybody. */
+private const val POINTS = 162f
+private const val LETTERS = 0.86f
+
+/**
+ * Everything is equally large on every screen, whatever sizes are chosen in Android's settings: it
+ * goes by the screen's real size, kept within what fits a small phone and a television.
+ */
+@Composable
+fun SameSize(content: @Composable () -> Unit) {
+    val m = LocalContext.current.resources.displayMetrics
+    LocalConfiguration.current
+    val short = minOf(m.widthPixels, m.heightPixels).toFloat()
+    val inch = minOf(m.xdpi, m.ydpi).takeIf { it in 90f..900f } ?: m.densityDpi.toFloat()
+    val points = (short / inch * POINTS).coerceIn(430f, 560f)
+    CompositionLocalProvider(LocalDensity provides remember(short, points) { Density(short / points, LETTERS) }, content = content)
+}
 
 /** True unless Android's animations are switched off. */
 @Composable
@@ -100,6 +152,8 @@ fun Modifier.choice(shape: Shape = RoundedCornerShape(14.dp), grow: Float = 1.03
 @Composable
 fun rememberPicture(file: File?, width: Int, version: Any? = null): ImageBitmap? {
     var picture by remember(file?.path) { mutableStateOf<ImageBitmap?>(null) }
+    // A store's picture has arrived.
+    com.directgames.stores.Shelf.pictures
     LaunchedEffect(file?.path, file?.lastModified(), version) {
         picture = withContext(Dispatchers.IO) {
             if (file == null || !file.isFile) null else runCatching {
@@ -143,64 +197,109 @@ fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = fals
     }
 }
 
-/** One line of a list: a title, and its value or a mark on the right. */
+/** One line of a list: a title, and its value or a mark on the right. [open]: it drops something down. */
 @Composable
-fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, open: Boolean? = null, /** Tells lines with the same title apart. */ id: String = title, onClick: () -> Unit) {
+    val lines = LocalLines.current
     Row(
-        Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.015f, focus, onLong = onLong, onClick = onClick)
+        Modifier.fillMaxWidth().then(if (lines != null && lines.last == id) Modifier.focusRequester(lines.focus) else Modifier)
+            .choice(RoundedCornerShape(14.dp), 1.015f, focus, onFocus = { lines?.used(id) }, onLong = onLong) { lines?.used(id); onClick() }
             .background(if (chosen) Cyan.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f)).heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        icon?.invoke()
         Text(title, Modifier.weight(1f), color = if (warn) MaterialTheme.colorScheme.error else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         if (chosen) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
+        if (open != null) Text(if (open) "▴" else "▾", color = Color.White.copy(alpha = 0.45f))
     }
 }
 
-/** Puts the controller's focus on the first choice as soon as there is one. */
+/** Puts the controller's focus on [better] if that is there, else on the first choice, as soon as there is one. */
 @Composable
-fun FocusFirst(on: FocusRequester, key: Any?) {
+fun FocusFirst(on: FocusRequester, key: Any?, better: FocusRequester? = null) {
     val input = LocalInputModeManager.current
     LaunchedEffect(key) {
         // After a touch Android hides the focus until a button is pressed; with a controller
         // attached it is wanted at once. Lists that are still loading get a few more tries.
         if (InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) }) input.requestInputMode(InputMode.Keyboard)
+        // A list that has just been put back shows its lines with the next frame.
+        withFrameNanos { }
         repeat(20) {
+            if (better != null && runCatching { better.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             if (runCatching { on.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             delay(80)
         }
     }
 }
 
-/** Tabs in a row; they share the width when [fill] is set. */
+/** Sideways and with a controller: then its buttons are worth showing. */
 @Composable
-fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, onPick: (Int) -> Unit) {
+fun showsKeys(): Boolean {
+    val wide = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+    return wide && remember { InputDevice.getDeviceIds().any { Pads.isPad(InputDevice.getDevice(it)) } }
+}
+
+@Composable
+private fun showsWide() = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+
+/** The name of a controller's button, as a small sign. */
+@Composable
+fun KeySign(name: String) = Text(
+    name, Modifier.border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(7.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+    color = Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+)
+
+/** Tabs in a row; they share the width when [fill] is set. [keys]: the controller's shoulder that turns them (1 or 2). */
+@Composable
+fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, keys: Int = 0, onPick: (Int) -> Unit) {
+    val signs = keys > 0 && names.size > 1 && showsKeys()
+    if (signs) Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { KeySign("L$keys"); Tabs(names, now, if (fill) Modifier.weight(1f) else Modifier, fill, onPick); KeySign("R$keys") }
+    else Tabs(names, now, modifier, fill, onPick)
+}
+
+@Composable
+private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolean, onPick: (Int) -> Unit) {
     Row(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         names.forEachIndexed { i, name ->
             Box(
-                (if (fill) Modifier.weight(1f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPick(i) }
+                // Longer words get more of the row.
+                (if (fill) Modifier.weight(name.length + 3f) else Modifier).choice(RoundedCornerShape(24.dp)) { onPick(i) }
                     .then(if (i == now) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
                     .heightIn(min = 48.dp).padding(horizontal = if (fill) 2.dp else 18.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(name, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (fill) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium) }
+            ) { Text(name, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (!fill) MaterialTheme.typography.bodyMedium else if (names.sumOf { it.length } > 32 && !showsWide()) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge) }
         }
     }
 }
 
 /** The controller's shoulder buttons inside a panel: -1 for the tab before, 1 for the one after. */
-private fun shoulder(e: KeyEvent): Int = when (e.key) {
+fun shoulder(e: KeyEvent): Int = when (e.key) {
     Key.ButtonL1, Key.ButtonL2 -> -1
     Key.ButtonR1, Key.ButtonR2 -> 1
     else -> 0
 }
 
+/** A long list in a [Sheet]. */
+@Composable
+fun SheetList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) = LazyColumn(modifier, LocalStay.current?.list ?: rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    // The place in the code tells sheets with the same title apart.
+    val stays = LocalStays.current
+    val key = listOf(currentCompositeKeyHashCode, title, tab, part)
+    val stay = remember(key) { stays.of(key) }
+    DisposableEffect(stays) { stays.open++; onDispose { stays.open-- } }
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) { SameSize {
+        // A panel is a window of its own; without this it brings Android's bars back.
+        val view = LocalView.current
+        SideEffect { (view.parent as? DialogWindowProvider)?.window?.whole() }
         val start = remember { FocusRequester() }
-        FocusFirst(start, title to tab)
-        Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
+        val picks = remember(tab) { Picks() }
+        FocusFirst(start, Triple(title, tab, part), stay.lines.focus)
+        Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = if (tabs.isEmpty()) Alignment.Center else Alignment.TopCenter) {
             Column(
                 // Taps on the panel itself must not close it.
                 Modifier.widthIn(max = 520.dp).fillMaxWidth()
@@ -216,10 +315,13 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
                     Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                if (tabs.isNotEmpty()) TabRow(tabs, tab, onPick = onTab)
-                Column(Modifier.weight(1f, fill = false).focusRequester(start).focusGroup().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                if (tabs.isNotEmpty()) TabRow(tabs, tab, keys = 1, onPick = onTab)
+                CompositionLocalProvider(LocalPicks provides picks, LocalStay provides stay, LocalLines provides stay.lines, LocalPlace provides null) {
+                    val list = Modifier.weight(1f, fill = false).focusRequester(start).focusGroup()
+                    if (scroll) Lines(stay.place, list, content) else Column(list, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
+                }
                 if (bottom != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), content = bottom)
             }
         }
-    }
+    } }
 }

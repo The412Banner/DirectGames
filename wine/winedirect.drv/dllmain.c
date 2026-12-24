@@ -26,6 +26,10 @@
 
 static DWORD WINAPI listen_thread( void *arg )
 {
+    WCHAR hdr[4];
+
+    /* DXVK 2.4 reads the display's brightness with this library, but does not load it itself. */
+    if (GetEnvironmentVariableW( L"DXVK_HDR", hdr, ARRAY_SIZE(hdr) ) == 1 && hdr[0] == '1') LoadLibraryW( L"setupapi.dll" );
     /* Returns only when the app has gone away. */
     WINE_UNIX_CALL( winedirect_unix_listen, NULL );
     TerminateProcess( GetCurrentProcess(), 1 );

@@ -69,12 +69,19 @@ void link_send( const struct dg_message *msg, int fd )
     while (sendmsg( link_fd, &hdr, MSG_NOSIGNAL ) == -1 && errno == EINTR) continue;
 }
 
-BOOL link_receive( struct dg_message *msg )
+BOOL link_receive( struct dg_message *msg, int *fd )
 {
+    union control control;
+    struct iovec iov = { msg, sizeof(*msg) };
+    struct msghdr hdr = { .msg_iov = &iov, .msg_iovlen = 1, .msg_control = control.bytes,
+                          .msg_controllen = sizeof(control.bytes) };
+    struct cmsghdr *c;
     ssize_t n;
 
-    do n = recv( link_fd, msg, sizeof(*msg), MSG_WAITALL );
+    *fd = -1;
+    do n = recvmsg( link_fd, &hdr, MSG_CMSG_CLOEXEC );
     while (n == -1 && errno == EINTR);
+    if (n > 0 && (c = CMSG_FIRSTHDR( &hdr )) && c->cmsg_type == SCM_RIGHTS) memcpy( fd, CMSG_DATA( c ), sizeof(int) );
     return n == sizeof(*msg);
 }
 
@@ -91,8 +98,9 @@ BOOL link_open(void)
     if ((link_fd = socket( AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0 )) == -1) return FALSE;
     if (!connect( link_fd, (struct sockaddr *)&addr, offsetof( struct sockaddr_un, sun_path ) + 1 + len ))
     {
+        int fd;
         link_send( &hello, -1 );
-        if (link_receive( &welcome ) && welcome.kind == DG_WELCOME) return TRUE;
+        if (link_receive( &welcome, &fd ) && welcome.kind == DG_WELCOME) return TRUE;
     }
     close( link_fd );
     link_fd = -1;

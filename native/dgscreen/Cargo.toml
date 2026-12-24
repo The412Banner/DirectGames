@@ -11,3 +11,7 @@ crate-type = ["cdylib", "rlib"]
 jni.workspace = true
 libc.workspace = true
 dglink = { path = "../dglink" }
+dgdriver = { path = "../dgdriver" }
+ash.workspace = true
+bwl_fx.workspace = true
+bwl_framegen.workspace = true

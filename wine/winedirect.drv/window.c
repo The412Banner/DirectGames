@@ -50,6 +50,21 @@ static BOOL is_shown( HWND hwnd )
            !(NtUserGetWindowLongW( NtUserGetAncestor( hwnd, GA_ROOT ), GWL_STYLE ) & WS_MINIMIZE);
 }
 
+static BOOL desktop_is( const WCHAR *wanted, ULONG size )
+{
+    HDESK desktop = NtUserGetThreadDesktop( GetCurrentThreadId() );
+    WCHAR name[64];
+
+    return NtUserGetObjectInformation( desktop, UOI_NAME, name, sizeof(name), NULL ) && !memcmp( name, wanted, size );
+}
+
+/* The desktop with a taskbar has a background and icons; behind a game nobody would see them. */
+static BOOL is_user_desktop( HWND hwnd )
+{
+    static const WCHAR shellW[] = {'s','h','e','l','l',0};
+    return hwnd == NtUserGetDesktopWindow() && desktop_is( shellW, sizeof(shellW) );
+}
+
 static void send_order(void)
 {
     ULONG count = 256, shown = 0, i;
@@ -66,6 +81,7 @@ static void send_order(void)
     }
     for (i = 0; i < count; i++)
         if (list[i] != HWND_BOTTOM && NtUserIsWindowVisible( list[i] )) list[shown++] = list[i];
+    if (shown < count && is_user_desktop( NtUserGetDesktopWindow() )) list[shown++] = NtUserGetDesktopWindow();
     for (i = 0; !i || i < shown; i += 13)
     {
         struct dg_message msg = { DG_ORDER, { shown, i } };
@@ -80,11 +96,7 @@ static void send_order(void)
 static BOOL is_shown_desktop(void)
 {
     static const WCHAR defaultW[] = {'D','e','f','a','u','l','t',0};
-    HDESK desktop = NtUserGetThreadDesktop( GetCurrentThreadId() );
-    WCHAR name[64];
-
-    return NtUserGetObjectInformation( desktop, UOI_NAME, name, sizeof(name), NULL ) &&
-           memcmp( name, defaultW, sizeof(defaultW) );
+    return !desktop_is( defaultW, sizeof(defaultW) );
 }
 
 HDESK input_desktop;
@@ -101,7 +113,7 @@ void direct_SetDesktopWindow( HWND hwnd )
 
 BOOL direct_WindowPosChanging( HWND hwnd, UINT flags, BOOL shaped, const struct window_rects *rects )
 {
-    return is_top_level( hwnd );
+    return is_top_level( hwnd ) || is_user_desktop( hwnd );
 }
 
 void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
@@ -114,12 +126,21 @@ void direct_WindowPosChanged( HWND hwnd, HWND after, HWND owner, UINT flags,
         struct dg_message msg = { DG_MODE, { rects->window.right - rects->window.left,
                                              rects->window.bottom - rects->window.top } };
         if (msg.v[0] > 0 && msg.v[1] > 0 && is_shown_desktop()) link_send( &msg, -1 );
+        if (is_user_desktop( hwnd ))
+        {
+            struct dg_message place = { DG_WINDOW, { HandleToLong( hwnd ), 0, 0, msg.v[0], msg.v[1], TRUE } };
+            link_send( &place, -1 );
+            send_order();
+        }
         return;
     }
     if (is_top_level( hwnd ))
     {
+        DWORD style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
         struct dg_message msg = { DG_WINDOW, { HandleToLong( hwnd ), r->left, r->top, r->right - r->left,
-                                               r->bottom - r->top, is_shown( hwnd ) } };
+                                               r->bottom - r->top, is_shown( hwnd ),
+                                               (style & WS_THICKFRAME) && !(style & (WS_MAXIMIZE | WS_MINIMIZE)),
+                                               (style & WS_CAPTION) == WS_CAPTION && !(style & (WS_MAXIMIZE | WS_MINIMIZE)) } };
         link_send( &msg, -1 );
         if (!(flags & SWP_NOZORDER) || (flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))) send_order();
     }
@@ -147,9 +168,19 @@ void direct_UpdateLayeredWindow( HWND hwnd, BYTE alpha, UINT flags )
     send_alpha( hwnd, alpha, TRUE );
 }
 
+/* TRUE: nothing of the window itself has to be drawn, its 3D picture is all there is. A window with
+ * a frame keeps its own pixels, or it would have no title bar and no edges to take. */
 BOOL direct_ClipClientSurfaces( HWND hwnd )
 {
-    return TRUE;
+    DWORD style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
+    return (style & WS_CHILD) || !(style & (WS_CAPTION | WS_THICKFRAME));
+}
+
+/* Without a taskbar a window that was made small could never be brought back. */
+LRESULT direct_SysCommand( HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT *pos )
+{
+    static const WCHAR shellW[] = {'s','h','e','l','l',0};
+    return (wparam & 0xfff0) == SC_MINIMIZE && !desktop_is( shellW, sizeof(shellW) ) ? 0 : -1;
 }
 
 /* pixels of windows drawn by the CPU */

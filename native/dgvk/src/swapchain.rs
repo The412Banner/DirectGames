@@ -2,13 +2,14 @@
 //! goes to the display without being copied: we send "show buffer N" with a fence, and get the
 //! buffer back with a fence once the display has moved on.
 
-use crate::{instance::{self, Device}, log, surface};
+use crate::{instance::{self, Device}, log, surface, timing::{self, Times}};
 use ash::vk::{self, Handle};
 use dglink::{kind, Message, RecvError};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
@@ -75,10 +76,24 @@ struct Image {
     drawn: vk::Semaphore,
 }
 
+/// The user's live choices: vsync (0 = as the game wants, 1 = on, 2 = off), OpenGL's frame graph.
+static VSYNC: AtomicI32 = AtomicI32::new(0);
+static GRAPH: AtomicI32 = AtomicI32::new(0);
+
+/// Our OpenGL part (wine/opengl) asks this every frame.
+#[no_mangle]
+pub extern "C" fn dg_graph() -> i32 { GRAPH.load(Relaxed) }
+
 struct State {
+    /// Buffers the game draws into at the moment.
+    drawing: usize,
     /// Buffers the game may draw into, longest free first, with the fence that ends their display.
     free: VecDeque<(u32, Option<OwnedFd>)>,
     last_drawn: Vec<Option<OwnedFd>>,
+    /// When the numbered frames appear.
+    times: Times,
+    /// Somebody waits for the app's next message, without holding this state.
+    listening: bool,
     closed: bool,
 }
 
@@ -88,6 +103,7 @@ struct Swapchain {
     images: Vec<Image>,
     every_frame: bool,
     state: Mutex<State>,
+    news: Condvar,
 }
 
 // SAFETY: the raw buffer pointers are only touched on creation and destruction.
@@ -173,13 +189,15 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
     let every_frame = matches!(info.present_mode, vk::PresentModeKHR::FIFO | vk::PresentModeKHR::FIFO_RELAXED);
     // Without vsync one buffer is on the display, one on its way there, one waiting, and the game
     // draws into the rest: with fewer than five it would have to wait after all.
-    let count = info.min_image_count.clamp(if every_frame { 3 } else { 5 }, 8);
+    // With vsync `take` keeps the line short; the user may switch between the two at any time.
+    let count = info.min_image_count.clamp(5, 8);
     let mut chain = Swapchain {
         device,
         link,
         images: Vec::new(),
         every_frame,
-        state: Mutex::new(State { free: (0..count).map(|i| (i, None)).collect(), last_drawn: (0..count).map(|_| None).collect(), closed: false }),
+        state: Mutex::new(State { drawing: 0, free: (0..count).map(|i| (i, None)).collect(), last_drawn: (0..count).map(|_| None).collect(), times: Times::default(), listening: false, closed: false }),
+        news: Condvar::new(),
     };
     for _ in 0..count {
         match make_image(&chain.device, info) {
@@ -191,8 +209,10 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
         }
     }
     let s = chain.link.as_raw_fd();
-    let mut sent = dglink::send(s, &Message::new(kind::HELLO, &[dglink::VERSION, dglink::ROLE_FRAMES, libc::getpid(), window as i32]), None)
-        .and_then(|_| dglink::send(s, &Message::new(kind::SWAPCHAIN, &[info.image_extent.width as i32, info.image_extent.height as i32, count as i32]), None));
+    let hdr = info.image_color_space == vk::ColorSpaceKHR::HDR10_ST2084_EXT;
+    let api = chain.device.api;
+    let mut sent = dglink::send(s, &Message::new(kind::HELLO, &[dglink::VERSION, dglink::ROLE_FRAMES, libc::getpid(), window as i32, api]), None)
+        .and_then(|_| dglink::send(s, &Message::new(kind::SWAPCHAIN, &[info.image_extent.width as i32, info.image_extent.height as i32, count as i32, hdr as i32]), None));
     for (n, i) in chain.images.iter().enumerate() {
         sent = sent.and_then(|_| dglink::send(s, &Message::new(kind::BUFFER, &[n as i32]), None)).and_then(|_| {
             match AHardwareBuffer_sendHandleToUnixSocket(i.buffer, s) { 0 => Ok(()), e => Err(std::io::Error::from_raw_os_error(-e)) }
@@ -202,7 +222,7 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
         log!("buffers not handed over: {e}");
         return vk::Result::ERROR_SURFACE_LOST_KHR;
     }
-    log!("window {window:#x}: {count} screen buffers {}x{} {:?} {:?}", info.image_extent.width, info.image_extent.height, info.image_format, info.present_mode);
+    log!("window {window:#x}: {count} screen buffers {}x{} {:?} {:?}{}, interface {api}", info.image_extent.width, info.image_extent.height, info.image_format, info.present_mode, if hdr { " HDR10" } else { "" });
     *out = vk::SwapchainKHR::from_raw(Box::into_raw(Box::new(chain)) as u64);
     vk::Result::SUCCESS
 }
@@ -217,28 +237,99 @@ pub unsafe extern "system" fn images(_: vk::Device, s: vk::SwapchainKHR, count: 
 }
 
 impl Swapchain {
+    /// Whether every frame is shown, by the game's wish or the user's.
+    fn every(&self) -> bool {
+        match VSYNC.load(Relaxed) { 1 => true, 2 => false, _ => self.every_frame }
+    }
+
+    /// Takes up everything the app has said so far.
+    fn listen(&self, state: &mut State) {
+        while !state.closed {
+            match dglink::recv(self.link.as_raw_fd(), false) {
+                Ok((m, fence)) if m.kind == kind::RELEASED && (m.v[0] as usize) < self.images.len() => state.free.push_back((m.v[0] as u32, fence)),
+                Ok((m, fence)) if m.kind == kind::SHOWN => state.times.shown(m.v[0], fence),
+                Ok((m, _)) if m.kind == kind::OPTIONS => { VSYNC.store(m.v[0], Relaxed); GRAPH.store(m.v[1], Relaxed); }
+                Ok((m, _)) => log!("unexpected message {}", m.kind),
+                Err(RecvError::Empty) => break,
+                Err(_) => state.closed = true,
+            }
+        }
+    }
+
+    /// Waits for news from the app. The game may ask for a buffer and for a frame's time at once
+    /// from two threads: one of them listens for both.
+    fn wait<'a>(&'a self, mut state: MutexGuard<'a, State>, left: Duration) -> MutexGuard<'a, State> {
+        if state.listening { return self.news.wait_timeout(state, left).unwrap().0; }
+        state.listening = true;
+        drop(state);
+        dglink::wait_readable(self.link.as_raw_fd(), (left.as_millis() as i32).clamp(1, 1000));
+        let mut state = self.state.lock().unwrap();
+        state.listening = false;
+        self.listen(&mut state);
+        self.news.notify_all();
+        state
+    }
+
     /// Takes the longest free buffer, waiting up to `timeout` for the app to hand one back.
     fn take(&self, timeout: u64) -> Result<(u32, Option<OwnedFd>), vk::Result> {
         let end = Instant::now().checked_add(Duration::from_nanos(timeout));
-        let s = self.link.as_raw_fd();
         let mut state = self.state.lock().unwrap();
+        self.listen(&mut state);
         loop {
-            while !state.closed {
-                match dglink::recv(s, false) {
-                    Ok((m, fence)) if m.kind == kind::RELEASED && (m.v[0] as usize) < self.images.len() => state.free.push_back((m.v[0] as u32, fence)),
-                    Ok((m, _)) => log!("unexpected message {}", m.kind),
-                    Err(RecvError::Empty) => break,
-                    Err(_) => state.closed = true,
-                }
-            }
             if state.closed { return Err(vk::Result::ERROR_SURFACE_LOST_KHR); }
-            if let Some(x) = state.free.pop_front() { return Ok(x); }
+            // With vsync no more than three frames are under way, or each button press would be seen
+            // later than needed.
+            let under_way = self.images.len() - state.free.len() - state.drawing;
+            if !self.every() || state.drawing > 0 || under_way < 3 {
+                if let Some(x) = state.free.pop_front() { state.drawing += 1; return Ok(x); }
+            }
             if timeout == 0 { return Err(vk::Result::NOT_READY); }
             let left = end.map_or(Duration::from_secs(1), |e| e.saturating_duration_since(Instant::now()));
             if left.is_zero() { return Err(vk::Result::TIMEOUT); }
-            dglink::wait_readable(s, (left.as_millis() as i32).clamp(1, 1000));
+            state = self.wait(state, left);
         }
     }
+
+    /// Waits until frame `id` (the game's own number) or a later one is on the display.
+    fn until_shown(&self, id: u64, timeout: u64) -> vk::Result {
+        let end = Instant::now().checked_add(Duration::from_nanos(timeout));
+        let mut state = self.state.lock().unwrap();
+        self.listen(&mut state);
+        loop {
+            let way = state.times.way(id);
+            if matches!(way, timing::Way::There) { return vk::Result::SUCCESS; }
+            if state.closed { return vk::Result::ERROR_SURFACE_LOST_KHR; }
+            let left = end.map_or(Duration::from_secs(1), |e| e.saturating_duration_since(Instant::now()));
+            if left.is_zero() { return vk::Result::TIMEOUT; }
+            state = match way {
+                // Its fence says when; nothing more has to come from the app.
+                timing::Way::Coming(f) => {
+                    drop(state);
+                    dglink::wait_readable(f.as_raw_fd(), (left.as_millis() as i32).clamp(1, 1000));
+                    self.state.lock().unwrap()
+                }
+                _ => self.wait(state, left),
+            };
+        }
+    }
+}
+
+pub unsafe extern "system" fn wait_for_present(_: vk::Device, s: vk::SwapchainKHR, id: u64, timeout: u64) -> vk::Result {
+    get(s).until_shown(id, timeout)
+}
+
+/// What the game says about its HDR picture goes on to the display.
+pub unsafe extern "system" fn set_hdr(_: vk::Device, count: u32, chains: *const vk::SwapchainKHR, all: *const vk::HdrMetadataEXT) {
+    for k in 0..count as usize {
+        let m = &*all.add(k);
+        let _ = dglink::send(get(*chains.add(k)).link.as_raw_fd(), &Message::new(kind::HDR, &hdr_values(m)), None);
+    }
+}
+
+fn hdr_values(m: &vk::HdrMetadataEXT) -> [i32; 12] {
+    let c = |p: vk::XYColorEXT| [(p.x * 50_000.0).round() as i32, (p.y * 50_000.0).round() as i32];
+    let ([a, b], [d, e], [f, g], [h, i]) = (c(m.display_primary_red), c(m.display_primary_green), c(m.display_primary_blue), c(m.white_point));
+    [a, b, d, e, f, g, h, i, m.max_luminance.round() as i32, (m.min_luminance * 10_000.0).round() as i32, m.max_content_light_level.round() as i32, m.max_frame_average_light_level.round() as i32]
 }
 
 unsafe fn acquire_into(s: vk::SwapchainKHR, timeout: u64, semaphore: vk::Semaphore, fence: vk::Fence, index: *mut u32) -> vk::Result {
@@ -263,7 +354,9 @@ unsafe fn acquire_into(s: vk::SwapchainKHR, timeout: u64, semaphore: vk::Semapho
     }
     if let Err(e) = result {
         log!("the driver does not take the display's fence: {e:?}");
-        chain.state.lock().unwrap().free.push_front((n, None));
+        let mut state = chain.state.lock().unwrap();
+        state.drawing -= 1;
+        state.free.push_front((n, None));
         return e;
     }
     *index = n;
@@ -291,6 +384,7 @@ pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::Present
     let submit = vk::SubmitInfo::default().wait_semaphores(waits).wait_dst_stage_mask(&stages).signal_semaphores(&drawn);
     if let Err(e) = d.raw.queue_submit(queue, &[submit], vk::Fence::null()) { return e; }
 
+    let ids = timing::ids(info);
     let mut all = vk::Result::SUCCESS;
     for (k, (&s, &i)) in chains.iter().zip(indices).enumerate() {
         let chain = get(s);
@@ -298,9 +392,13 @@ pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::Present
         let result = match d.semaphore_fd.get_semaphore_fd(&get_fd) {
             Ok(fd) => {
                 let fence = (fd >= 0).then(|| OwnedFd::from_raw_fd(fd));
-                let m = Message::new(kind::PRESENT, &[i as i32, chain.every_frame as i32]);
+                let number = ids.get(k).filter(|&&id| id != 0).map_or(0, |&id| chain.state.lock().unwrap().times.presented(id));
+                let m = Message::new(kind::PRESENT, &[i as i32, chain.every() as i32, number]);
                 let sent = dglink::send(chain.link.as_raw_fd(), &m, fence.as_ref().map(AsRawFd::as_raw_fd));
-                chain.state.lock().unwrap().last_drawn[i as usize] = fence;
+                let mut state = chain.state.lock().unwrap();
+                state.last_drawn[i as usize] = fence;
+                state.drawing = state.drawing.saturating_sub(1);
+                drop(state);
                 if sent.is_ok() { vk::Result::SUCCESS } else { vk::Result::ERROR_SURFACE_LOST_KHR }
             }
             Err(e) => e,

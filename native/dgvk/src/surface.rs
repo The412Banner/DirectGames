@@ -1,6 +1,6 @@
 //! A game's window as Vulkan sees it. The size is left open: Wine fills in the real window size.
 
-use crate::{fill, swapchain};
+use crate::{fill, instance, swapchain};
 use ash::vk::{self, Handle};
 
 pub struct Surface {
@@ -50,7 +50,11 @@ pub unsafe extern "system" fn capabilities2(gpu: vk::PhysicalDevice, info: *cons
 }
 
 fn format_list() -> Vec<vk::SurfaceFormatKHR> {
-    swapchain::formats().iter().map(|&format| vk::SurfaceFormatKHR { format, color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR }).collect()
+    let mut list: Vec<_> = swapchain::formats().iter().map(|&format| vk::SurfaceFormatKHR { format, color_space: vk::ColorSpaceKHR::SRGB_NONLINEAR }).collect();
+    // Told to everyone: DXVK does not switch the extension on that this belongs to, but looks for it.
+    let ten = vk::Format::A2B10G10R10_UNORM_PACK32;
+    if instance::hdr() && swapchain::formats().contains(&ten) { list.push(vk::SurfaceFormatKHR { format: ten, color_space: vk::ColorSpaceKHR::HDR10_ST2084_EXT }); }
+    list
 }
 
 pub unsafe extern "system" fn formats(_: vk::PhysicalDevice, _: vk::SurfaceKHR, count: *mut u32, out: *mut vk::SurfaceFormatKHR) -> vk::Result {

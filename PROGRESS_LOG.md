@@ -1,5 +1,168 @@
 # Progress log
 
+Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
+
+
+
+## 2026-12-24 8:07 AM EST - a598ce44 installed (sha bd66d613): windows and touch as in Bannerlator
+- Owner's points: windowed games had no title bar and no edges (ClipClientSurfaces said the 3D picture is all there is; the frame is kept now, as in our Wayland driver); they open on the desktop; "minimize" is ignored where there is no taskbar; double tap on the title maximizes (proven on the display in AIO). AIO's second bar is painted by AIO itself.
+- Desktop icons and Start menu entries never showed: a length in our shortcuts was 2 too high. Fixed, rewritten once in every game.
+- Resizing: steps of 40 ms and a window is shown when it is painted. The arrow of the program under the pointer comes back.
+- `Touch.kt` rewritten by Bannerlator's rules (far apart = drag, close = wheel, second finger taps = right button, long press then drag). Tested as code; two fingers cannot be sent by a script, so the owner's hand is the test.
+- README rewritten, the full credits are in docs/CREDITS.md.
+
+## 2026-12-24 7:36 AM EST - c50097f1 installed, HDR and pointer proven on the display
+- On the Odin's display: AIO's HDR page "HDR10 ON, DXGI max 418 nits" (DXVK 2.4.1 reads the real brightness), HUD "D3D11 HDR", dataspace BT2020 PQ in the display's report; pointer by touchpad hits what it shows; 1203 of 1203 pictures stood for one refresh; Android's bars hidden; "Get layouts" keeps place and selection after a preview; Dark Souls shows its own pictures; app idle at 0 % in a long list.
+- Fault: the HUD stayed on D3D10 once a D3D10 test had run in the same program (libraries stay loaded). Now read when a device is made. AIO's list window draws every cube into its own D3D11 window, so D3D11 is right there.
+- CI: the app is handed over before the tests (`early.sh`, `shipnow.sh`). A Robolectric test of a plain long list never became idle; on the device the same list uses no processor time, so the test covers the lazy list only.
+
+## 2026-12-24 6:52 AM EST - HDR, frame times, clipboard, typing, pointer, drives (feat/stores 3fc3d503, winedirect run 51578038098 green, app run 51579077900)
+Owner's order 6:35 AM ("I want it all added") and what came during the work:
+- **Pointer** ("the cursor is not where it shows"): our arrow started in the middle, Windows' pointer at 0,0, and ours ignored that a game keeps the pointer in its window. Now both start at one place, every event says where the arrow is, and Windows answers when it disagrees; a press goes where the arrow is seen.
+- **HDR10**: dgvk offers it (`DG_HDR`), the game's layer gets the HDR colour space and the game's metadata, Windows gets an EDID with the display's nits and "HDR on", setupapi is loaded because DXVK 2.4 reads the EDID with it but does not load it. Switch Settings > Screen > HDR (only on HDR displays, off at first), the HUD adds "HDR". Effects, upscaling and frame generation are left out for an HDR picture.
+- **Frame times**: `VK_KHR_present_id` + `present_wait` (`dgvk/src/timing.rs`); DXVK and VKD3D use them by themselves. `DG_TIMING=0` switches it off for comparing.
+- **Clipboard** (text, both ways): the phone's text is only announced; it is read when a program pastes.
+- **Keyboard in text boxes**: comes up when a text box is touched and no keyboard is connected; Settings > Controls.
+- **Exact interface names** (`dgvk/src/api.rs`, Bannerlator's way): D3D8/9/10/11/12, DDraw, OpenGL, Vulkan; the newest moving picture counts (the owner's AIO picture said D3D11 for DirectDraw).
+- **Windows' edges**: can be taken 16 points beside the window (they are 4 thin).
+- **Drives for every game** (owner's order): D: Downloads, E: internal storage, F: SD card, G: the game's folder, H: and on others; named icons on the desktop.
+- Proven without a display (headless, Odin): Start menu by relative movement, resize beside the edge, paste + copy in Notepad, typing signal, D3D8/9/10/11 names, HDR10 screen buffers in AIO --hdr, DXVK with presentWait. NOT yet on the display.
+- In the works (branch feat/layout-images): pictures on on-screen buttons, "Get layouts" keeps its place.
+
+## 2026-12-24 12:15 AM EST - Android's bars hidden everywhere (owner), cloud look after a quit proven
+- Owner: status and navigation bar must be hidden. Now in all pages and panels (`play/Whole.kt`), a swipe from the edge shows them for a moment.
+- Device-proven on aa6d51fd: after quitting Dead In Bermuda the cloud was compared (cloud.json 12:12 AM), Frames 33463, no personal data found in 30 log files. A real save going up is NOT proven yet (no new game was started).
+- Steam's own `steam_autocloud.vdf` no longer counts as a save (87 shop tests pass).
+- Owner went to bed; testing goes on in the morning. Open: real save up/down, share zip, Lossless.dll from Steam, save import, friends list, portrait look; Epic/GOG answer; Amazon/Xbox sign-in; remove Dead In Bermuda after the save test.
+
+## 2026-12-24 12:10 AM EST - aa6d51fd installed (sha ad4a322b), more proven on the device
+- Device-proven: Get layouts (shared list), layout editor (move, button sheet, Add, delete), install from the store list, Dead In Bermuda with SteamLite at 120 fps (German only because the game saved it at an earlier start; the owner changed it in the game's options).
+- "99 %" for 80 s = the SD card: 60 MB with fsync 42 MB/s, 250 MB 3.4 MB/s, also by plain dd. The list now says "Writing to the SD card" (next build).
+- Running: owner plays Dead In Bermuda; after it closes check cloud.json, result.txt, scrubbing, share zip. Remove the game afterwards.
+
+## 2026-12-23 11:59 PM EST - Brawlhalla through Steam works; two faults found while quitting it (feat/stores, build next)
+- Device-proven (24a54164): Brawlhalla with SteamLite (error 17 fixed by the record for Steamworks Shared): game menu at 120 fps, achievements list in the game (2 of 65), "Closing the game", all processes gone, logs folder filled (31 files).
+- FAULT: the frame count was read after the game's window was gone, so it was always 0 after a quit: the cloud upload was skipped ("if shown") and result.txt said "Frames: 0". Now counted while it runs.
+- FAULT: the scrubber left Steam's short account number (`userdata/N`, `for user N`) and home network addresses. Fixed + tests; older logs are cleaned again before sharing (mark ".clean" has a rule number).
+- "Record logs" was switched ON for this test in the owner's app (was off).
+- UI since 11:25 PM: same size on every phone, pinned tabs, L1/R1 L2/R2 signs, Settings > Controls and > Logs, Saves tabs, save import/export, Cancel at start, errors close by themselves, Steam online sign.
+- Next: install, quit test with cloud, share zip, editor, Get layouts, Lossless.dll from Steam. Epic/GOG wait for the owner's answer; Amazon/Xbox need his sign-in.
+
+## 2026-12-23 11:25 PM EST - user feedback build (feat/stores b420ab8a, run 51508777590)
+- User tested while I did: likes it; asked for Orientation (in, Settings > Screen), layouts import/builder (in: Winlator .icp/.icpx, 71 shared ones all read, own editor in game and in Options, share as .icp), closing texts (Closing the game / Syncing saves with Steam / Backing up saves), Saves page tabs (Added + each store).
+- Device-proven tonight with the real Steam account: library 130, installs to SD (90 MB/s), SteamLite (17 s to the game, 120 fps, clean end), Goldberg (and the game's own DLL back afterwards), guides in the game, keyboard and mouse mode.
+- Fixed from tests: achievements list while SteamLite runs; Windows gets the phone's language (LC_ALL).
+- Open: cloud saves with a real save (after a quit the look seemed not to run), achievement notes, Lossless.dll from Steam, Epic/GOG (asked: may sign out BL), Amazon/Xbox need the user's sign-in.
+
+## 2026-12-23 11:05 PM EST - 0.0.4 (0dee5470) installed on the Odin, Steam works with a real account
+- Signed in with Bannerlator's Steam sign-in (user: yes, for tests), 130 games with covers, "the static speaks my name" installed on the SD card.
+- Next: starts with SteamLite/Goldberg/exe, achievements, cloud, friends, Lossless.dll; next build has Orientation (user order 11:03 PM), "No games found", focus in the install sheet.
+
+## 2026-12-23 10:39 PM EST - all five stores in one engine (feat/stores, builds running, nothing tried with an account)
+- Merged: Steam, Epic, GOG, Amazon, Xbox (each in Rust, tested against made-up servers; 86 tests). SteamLite/Goldberg/plain start in `steam_start.rs`, packages on demand in `parts.rs`.
+- App: one library with filters, store signs, SD sign, install, one download list, sign-in inside the app (Steam code/password, Microsoft's pages in our panel), Steam start question, cloud saves around a game, Steam tab (friends, chat, achievements, guides), achievement notes, keyboard and mouse mode, pointer rests, Lossless.dll from Steam, uninstall.
+- Xbox package (12.6 MB) goes into the APK for now (assets/parts): publishing it needs the user's word.
+- Open: device test, SteamLite without Bannerlator, sign-in question to the user, own signing key last.
+
+## 2026-12-23 9:46 PM EST — v0.0.3 (4f7e8143, run 51493895326 green, sha 5b7faca7, INSTALLED): the desktop as in Bannerlator, touchpad gestures
+- Owner on 0.0.2: no wallpaper, not his file manager, Start menu without icons, nothing can be dragged.
+- `core/WindowsDesktop.kt`: our fresh registry never says what an .exe is, so Wine found no icons; now it does. Bannerlator's dark colours; a picture in its two blues makes this Wine draw its Windows 10 wallpaper; `wfm.exe` with libcdio; Start menu and icons, the game's own among them. Set up once, the user's changes stay.
+- Wine closes a desktop when its last program ends: `wine/stay` keeps one there.
+- `play/Touch.kt`: as a touchpad a tap could only click. Now tap and drag, long press, wheel and right button with two fingers.
+- Looked at in test pictures. Owner's next orders: on-screen buttons first, then all of Bannerlator's stores (plan: memory `directgames-stores-plan`), a keyboard and mouse mode.
+
+## 2026-12-23 9:18 PM EST — v0.0.2 (ad2c9678, run 51490150907 green, sha 7765c9f3, INSTALLED 9:21 PM EST): a game's Windows desktop
+- Owner: a desktop, but only in each game's options. System > Open desktop starts `explorer /desktop=shell` in that game's Windows: the layer's own Windows 10 style taskbar and Start menu, its background (our display part now passes the desktop window on, only for this desktop), the game's folder as drive D: until the next start.
+- Proof without a display: taskbar, Start menu by click, File Manager looked at in pictures (`desk.sh`; the headless example photographs ordinary windows now and clicks where DG_CLICKS says). DiRT still draws with the new display part. NOT yet seen in the app.
+
+## 2026-12-23 9:08 PM EST — v0.0.1, first called 0.9.0 (b1a3ea95, run 51488864835 green, sha 60952d76, INSTALLED 9:13 PM EST): Android games in the library, menus walked through by a test
+- Owner: menus still hid lines when scrolled past an open list and back (video 8:52 PM); very thin lines between choices; Android games in Add game (9:06 PM).
+- An open list keeps the controller until something is chosen or B closes it. A list scrolls only itself: short lists pushed the whole menu away before (Compose passes on what a list cannot scroll).
+- `MenuTest`: walks through the real menu lines with a controller's keys and a finger, without a phone, checks after every step that nothing is cut or missing, and leaves pictures (artifact `menu-pictures`). It found two of these faults by itself. Pictures are looked at before a version is installed.
+- "Android game" in Add game: installed apps that call themselves games, all others in a second tab, several at once, with their icons; art by name; Android opens them (`core/AndroidGames.kt`). No Windows folder, HUD or in-game menu for them.
+- Owner removed the added Wine. MISTAKE found then: a game that changed to another Wine kept about 150 links (language tables) to the old one. Repaired at each game's next start.
+
+## 2026-12-23 8:47 PM EST — v0.8.3 (15eaae5b, run 51485215433 green, sha fa10423c, INSTALLED 8:47 PM EST): menus that stay in place
+- Owner (video 8:42 PM): after choosing something the menu's top line was sometimes cut off. Cause: an opening list scrolled the menu to make room and nothing brought it back.
+- `ui/ListPlace.kt`: a menu always comes to rest with a whole line at its top (at its end too), an open list keeps its own line in view, closing it returns to the place before. Title and tabs hang from the top and no longer move when the number of lines changes.
+- Frame generation gives back the frame limit from before when it is switched off. The suggestion uses the best ten seconds of the last two minutes, so films at 30 do not count, and no longer appears by itself in an open menu.
+
+## 2026-12-23 8:43 PM EST — v0.8.2 (9f9c803e, run 51484333786 green, WipeCheck SAFE, sha e7c53817, INSTALLED 8:42 PM EST)
+- Evenness measured in the owner's DiRT run on v0.8.1 (WFG ×2, 60 -> 120): in steady driving all of about 1200 pictures in ten seconds stood for exactly one refresh (1203/1203, 1204/1204), none late. The display really runs at 120.4 Hz and the limiter follows it (16.61 ms). WFG costs 1.4-2.8 ms of graphics time per game frame.
+
+## 2026-12-23 8:38 PM EST — v0.8.1 (f645c999, INSTALLED 8:38 PM EST): drop-down lists
+- v0.8.0 PROVEN ON SCREEN by the owner's video (DiRT Showdown, 8:24-8:27 PM): without frame generation 127 FPS at 99 % graphics load; LSFG 30 ×4 = 120 at 48 %, LSFG 60 ×2 = 120 at 81-89 %, WFG ×2 = 119-120; Lossless.dll import, limits and refresh rate work, no errors seen. He says it seemed to work well.
+- Seen in the video: the suggestion took a game held at 30 for one that can do no more and offered 30 ×4. v0.8.2 remembers what the game did without the limit.
+- Owner after v0.8.0: choices should drop down instead of stepping through; a list shows three and a half rows, the half one being the hint that more follows; menus stay uncrowded; the in-game menu opens where it was closed; Lossless.dll belongs to LSFG only.
+- MISTAKE in v0.8.0: frame generation stepped Off -> LSFG -> WFG and LSFG asked for its file first, so WFG could not be chosen without a Lossless.dll.
+- `ui/Picks.kt`: `Pick` (one choice, closes), `PickSome` (several, stays open), `Fold` (seldom used lines). One list open at a time, B closes the list first, lists rest on whole rows. Used in the in-game menu, a game's options and the settings.
+- In-game tabs: Game, Frames, Picture, HUD, Controls. Tab, line and scroll position are kept.
+- While Lossless.dll is taken in (about 10 s) its line says so.
+- The phone drops the app's log messages, so the engine writes into the game's log now, every ten seconds with how many refreshes each picture stood.
+
+## 2026-12-23 8:11 PM EST — v0.8.0 (74cfbe79, run 51480736872 green, sha 75f67380, INSTALLED 8:22 PM EST): upscaling, screen effects, LSFG and WFG
+- Owner's order: screen effects, upscaling, LSFG (asks for Lossless.dll until there is a Steam store) and WFG; then: use Turnip for it as Bannerlator can, match the refresh rate, offer only frame limits that fit the display, suggest a step.
+- `native/dgscreen/src/post.rs`: one more thread with its own Vulkan device in the app. It reads the game's buffers without a copy into the processor, makes pictures in between, enlarges, adds effects, and gives finished buffers with their time to the display. With everything off it does not exist and frames go out untouched as before.
+- `native/bannerlator`: the parts taken over from Bannerlator (GPL-3.0, so this repo now has that licence too). LSFG's shaders come from the user's own Lossless.dll on the phone (`native/extra`).
+- Turnip or the phone's driver for this work (720p, x2, Odin 3 Portal): LSFG 3.1 2.0 ms against 3.6, LSFG 4 5.2 against 8.9. So it uses the game's driver unless told otherwise. CORRECTION: I had said an app cannot load Turnip; it can (linkernsbypass), I had not tried.
+- `core/Pace.kt`: with frame generation the limit goes in steps the display shows evenly (60 -> 120, 40 x3, 30 x4); the refresh rate goes to the lowest one that fits; a suggestion appears when the game does not hold its step. The limiter uses the display's measured rhythm.
+- The first use of LSFG 4 needs 1.7 s to get ready; the game is shown as it is meanwhile.
+- Proof: pictures of all three engines and several effects looked at, made on the device without a display; the engine's own tests. NOT yet seen on screen in the app.
+
+## 2026-12-23 7:54 PM EST — v0.7.9 (branch feat/opengl, building): videos in older games
+- `wine/winegstreamer/parser.c`: our own reader behind DirectShow and the Windows Media reader ("wg_parser"), 850 lines on the FFmpeg we already ship (libavformat). Who asks for a picture decodes it; only the file's bytes come from Wine's reading thread. No GStreamer.
+- Proof without a display, 32-bit and 64-bit: .avi (Cinepak + PCM, DivX 3 + MP3), .mpg, .wmv (WMV1, WMV2 + WMA), .mp3 through both interfaces: number of pictures and length of sound right, plays in real time to the end, jumps to the middle, a decoded picture is the same as the original. NOT tried with a real old game.
+- Owner's next order: screen effects, upscaling, frame generation with LSFG (asks for Lossless.dll) and WFG.
+
+## 2026-12-23 7:44 PM EST — v0.7.8 (c7e588ec, INSTALLED 7:46 PM EST): the HUD stays where it was put, for each game
+- Owner: the menu fix and the small graph work. The HUD did not come back where he had moved it: it was put there while still hidden, without a size, and so always landed in the corner.
+- Its place is now kept per game (a new game starts with the last one) and set once the HUD is on screen. It may hang over the edge as far as it was dragged, but always stays in reach.
+
+## 2026-12-23 7:40 PM EST — v0.7.7 (5fb4cdc5): OpenGL's graph small, in the top left corner
+- Owner: it was far too big. Now 96x50 points of the game's own picture instead of 251x100 at double size; a graph this small shows only its highest and lowest number (patch in Mesa, the numbers lay on top of each other). Looked at in Balatro without a display. The HUD starts in the same corner and lies over it when it is there.
+
+## 2026-12-23 7:34 PM EST — v0.7.6 (049b79e0, INSTALLED 7:36 PM EST): the in-game menu keeps its selection
+- Owner confirms on screen (v0.7.5): Balatro with its controller and right name, the menu with tabs, vsync off (about 570-600 FPS at the title), OpenGL's graph.
+- Bug he found: after a screenshot, or after changing Touch in Controls, nothing was selected and the controller could not get back in. Two causes: the lines were made anew after each change (also on the app's Settings and Components pages), and Android gave the buttons to the game's view behind the menu.
+- Now the lines stay, the game's view takes no buttons while the menu is open, and a button that finds nothing selected brings back the last line.
+
+## 2026-12-23 7:21 PM EST — v0.7.5 (43a8c662, INSTALLED 7:26 PM EST): games share everything of Windows that never changes
+- Owner's wish: as GameHub does it, Wine unpacked once, each game only a small Windows folder of its own for saves and components. That was so already for Wine's libraries (1609 links in a game), but 56 MB of a game's 60 MB were still copies: side-by-side libraries, themes, sorting tables, drivers, explorer.
+- `core/Sharing.kt`: those are links to one pattern now. A game keeps its registry (3.9 MB), settings, users' files and what an installer brought in another version. Old games are made thin at their next start (byte compare). A new game is there at once.
+- "Run installer" first gives the game files of its own, so an installer cannot write through a link into what all games use; the next start shares again what is still the same. Before, such a write would have changed Wine for every game. A game that runs an installer by itself is not covered.
+- Patterns no Wine and no game uses are deleted (one from 0.3 was left, 58 MB).
+- Proof without a display: DiRT (32-bit, controller) and Balatro (64-bit) from a folder thinned the same way (471 MB of copies in the test setup -> 6 MB). `SharingCheck` ran the app's code on copies of the owner's four games: every file reads the same, 58 -> 5 MB each in 0.1 s.
+
+## 2026-12-23 7:16 PM EST — v0.7.4 (bf4b4855, INSTALLED 7:18 PM EST): what comes with the app is marked
+- Owner had the built-in Proton and the same one from the catalog side by side and asked what the difference is (none that matters; the added copy is 96 MB larger). Parts now carry "Built in" or "Added", and the download list marks the Proton that is already there.
+- Owner's new rule: DirectGames versions are installed without asking (after the checks, with no game running).
+
+## 2026-12-23 6:43 PM EST — v0.7.3 (e8a422c1, run 51466573609 green, WipeCheck SAFE, staged sha e114060c, NOT installed): DiRT Showdown quit at its start
+- Owner on v0.7.2: DiRT goes straight back to the library. Reproduced without a display as soon as a controller is there.
+- Cause: a Wine bug, not ours and not new in 0.7. For 32-bit games `wow64_NtUserGetRawInputDeviceList` writes as many entries as the game says it has room for, not as many as there are; DiRT gives bytes there, so its stack is overwritten and it jumps to address 0. It asks only when DirectInput shows a controller, which ours do since v0.4.0. The benchmark's start option skips that part of the game, so the comparison ran.
+- Fix from newer Wine (one line), built with our display part as wow64win.dll. Games link to Wine's copy, so all get it.
+- Proof without a display: DiRT with a controller stays up (before: gone after a few seconds, every time), esync and ntsync, pictures looked at. The same bug is in the Proton 11.0-19.1 layer Bannerlator and DroidDeck use.
+- Owner's wish: the loading screen has one plain bar from empty to full, no numbers (`play/Loading.kt`): time to the first picture, then shaders built, both against the last start.
+
+## 2026-12-23 5:17 PM EST — v0.7.2 (a363a79a, run 51451341812 green, staged sha 5c2461c9, NOT installed): controller in Balatro, in-game menu with tabs and live choices
+- Owner on v0.7.1: Balatro runs, but no controller, and the start screen says "LÖVE". Wishes: OpenGL frame graph and vsync switch, shown by themselves for OpenGL games, in the game's side menu, with tabs, as much as possible live.
+- Controller: Balatro reads it through SDL 2.28, whose raw input way finds the pad but gets no buttons (reproduced with a small program of ours on Balatro's own engine; a plain SDL program does get them, why is open). SDL_JOYSTICK_RAWINPUT=0 leads SDL to XInput, our direct way: Balatro's intro skips and its menu marks buttons.
+- Live, through a new message on the frame link (OPTIONS): vsync (game's choice / on / off) for every graphics interface, OpenGL's own frame graph (patch in Mesa: it asks our Vulkan part each frame). All screen buffer sets are now five; with vsync at most three frames are under way, as before.
+- The side that draws names itself (OpenGL, DirectX, DirectX 12), so the graph's line appears only for OpenGL.
+- Menu tabs: Game; Picture (limit, vsync, shape, graph); HUD (style, size, opacity, lock, nine groups); Controls (vibration, dead zone, swapped buttons, touchpad, pointer speed). Picture choices stay with the game.
+- Names of engines (LÖVE, Godot, Flash ...) no longer count as a game's name.
+
+## 2026-12-23 4:58 PM EST — v0.7.1 (bd9fb751, run 51447376885 green, WipeCheck SAFE, staged sha 46c554cc, NOT installed): pictures in the file picker
+- Owner's request: storages are two picture tiles, "Internal storage" and "SD card" with free space (the card's own label "android" was shown before), programs show their own icon, folders and files have drawn icons instead of emoji. New `ui/Files.kt`; replaces the staged 0.7.0 and includes its OpenGL. Icons looked at as pictures, the picker itself NOT seen on the device yet.
+
+## 2026-12-23 4:48 PM EST — OpenGL games (branch feat/opengl, v0.7.0 298ff03b, app run 51446040889 green, WipeCheck SAFE, staged sha a01bdb28, NOT installed)
+- `wine/opengl`: Mesa d8cfbe82 with Zink only (OpenGL on Vulkan) and our own EGL platform (`platform_direct.c`), where a window is a number and a size. A 135-line patch teaches Zink our kind of window. It presents through our Vulkan part like DirectX does, so without a copy. 13.7 MB installed. Workflow opengl.yml.
+- `winedirect.drv/opengl.c`: the few lines Wine needs for it; everything else is Wine's own EGL code (WINE_USE_EGL=1).
+- Proof without a display (Odin): OpenGL 4.6 compatibility in 64-bit and 32-bit programs, resized window, vsync on and off; Balatro's title screen right on our Turnip AND on Qualcomm's own driver with textures unpacked (the Mali way). NOT tested in the app, NOT on a Mali phone. A phone driver without nullDescriptor (VK_EXT_robustness2) cannot run Zink.
+- DirectX 1-7 comes with it: Wine draws those games through OpenGL. The AIO test's OpenGL, DirectX 8 and DirectX 7 cubes looked at, all right.
+- The stand-in for the app gives buffers back after 16 ms, so about 310 frames a second is its limit, not OpenGL's.
+- Correction: the "mouse arrow left on the picture" seen in the DiRT comparison was the game's own marker for a car behind. No bug.
+
 ## 2026-12-23 4:28 PM EST — DiRT Showdown benchmark: Bannerlator 3.5.0-pre2 against DirectGames 0.6.0 (owner's order), a TIE
 - Odin 3, on battery, fan and performance mode as set (4 / 2). Same game folder, same settings file (1280x720, 8x MSAA, vsync off), same Turnip AIO 20261216-r2 and DXVK 2.4.1 (same files by hash), ntsync, no frame limit or generation. Different: FEX 2612 here, 2612+55 nightly there; Bannerlator through Wayland. Order B D D B.
 - Average FPS: B 133.0 and 132.4, D 130.5 and 132.0 (mean 132.7 against 131.2, 1.1 % lower). Lowest: B 101.5 and 103.4, D 91.0 and 98.4 (mean 102.5 against 94.7).

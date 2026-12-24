@@ -15,10 +15,46 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d521509f38a9ab0fce76656a0416161ee5d42c1eab6672b958391e2ac7a0e31"
 
 [[package]]
+name = "bwl_common"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "bwl_framegen"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "bwl_common",
+ "cc",
+ "libc",
+]
+
+[[package]]
+name = "bwl_fx"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "bwl_common",
+ "libc",
+]
+
+[[package]]
 name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
+
+[[package]]
+name = "cc"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bcc41d6ea6a5a81790848dd0b869637a838ca83a3947105d9d9e415cb25f915"
+dependencies = [
+ "find-msvc-tools",
+ "shlex",
+]
 
 [[package]]
 name = "cesu8"
@@ -77,6 +113,10 @@ dependencies = [
 name = "dgscreen"
 version = "0.1.0"
 dependencies = [
+ "ash",
+ "bwl_framegen",
+ "bwl_fx",
+ "dgdriver",
  "dglink",
  "jni",
  "libc",
@@ -92,6 +132,12 @@ dependencies = [
  "dglink",
  "libc",
 ]
+
+[[package]]
+name = "find-msvc-tools"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "jni"
@@ -181,6 +227,12 @@ checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
 ]
+
+[[package]]
+name = "shlex"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "syn"
