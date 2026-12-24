@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-24 6:55 AM EST - HDR, frame times, clipboard, typing, pointer, drives (feat/stores 3fc3d503, winedirect run 51578038098 green, app run 51579077900)
+## 2026-12-24 6:52 AM EST - HDR, frame times, clipboard, typing, pointer, drives (feat/stores 3fc3d503, winedirect run 51578038098 green, app run 51579077900)
 Owner's order 6:35 AM ("I want it all added") and what came during the work:
 - **Pointer** ("the cursor is not where it shows"): our arrow started in the middle, Windows' pointer at 0,0, and ours ignored that a game keeps the pointer in its window. Now both start at one place, every event says where the arrow is, and Windows answers when it disagrees; a press goes where the arrow is seen.
 - **HDR10**: dgvk offers it (`DG_HDR`), the game's layer gets the HDR colour space and the game's metadata, Windows gets an EDID with the display's nits and "HDR on", setupapi is loaded because DXVK 2.4 reads the EDID with it but does not load it. Switch Settings > Screen > HDR (only on HDR displays, off at first), the HUD adds "HDR". Effects, upscaling and frame generation are left out for an HDR picture.
