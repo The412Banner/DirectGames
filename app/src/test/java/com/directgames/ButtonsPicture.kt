@@ -25,6 +25,7 @@ import java.io.File
 class ButtonsPicture {
     @Test fun `at rest and in use`() {
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
+        a.applicationInfo.nativeLibraryDir = "/tmp"
         Paths.init(a)
         Settings.touchOpacity = 100
         val v = OnScreen(a, {}, Touch({ _, _, _, _ -> }, { _, _ -> }), { false }) {}
