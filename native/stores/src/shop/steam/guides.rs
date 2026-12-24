@@ -27,7 +27,7 @@ fn read_list(html: &str) -> Value {
         let title = words(class(b, "workshopItemTitle", "</div>").unwrap_or(""));
         if title.is_empty() || out.iter().any(|g| g["id"] == id) { continue; }
         let picture = b.find("class=\"workshopItemPreviewImage").and_then(|i| between(&b[i..], "src=\"", "\"")).map(|p| p.replace("&amp;", "&")).filter(|p| p.starts_with("https://"));
-        let rating = between(b, "sharedfiles/", "-star").and_then(|n| n.parse::<u8>().ok()).filter(|n| *n <= 5);
+        let rating = b.find("-star.png").and_then(|i| b[..i].chars().last()?.to_digit(10)).filter(|n| *n <= 5);
         out.push(json!({ "id": id, "title": title, "author": words(class(b, "workshopItemAuthorName", "</div>").or_else(|| class(b, "workshopItemAuthorName", "</span>")).unwrap_or("")).trim_start_matches("by ").trim(), "text": words(class(b, "workshopItemShortDesc", "</div>").unwrap_or("")), "rating": rating, "picture": picture }));
     }
     out.into()
@@ -91,7 +91,7 @@ mod tests {
     fn live_guides() {
         let l = list(620).unwrap();
         println!("{} guides, first {}", l.as_array().unwrap().len(), l[0]);
-        assert!(l.as_array().unwrap().len() > 5 && l.as_array().unwrap().iter().all(|g| g["title"].as_str().unwrap().len() > 1));
+        assert!(l[0]["rating"].is_u64() && l.as_array().unwrap().len() > 5 && l.as_array().unwrap().iter().all(|g| g["title"].as_str().unwrap().len() > 1));
         let g = one(l[0]["id"].as_str().unwrap()).unwrap();
         println!("{} : {} bytes", g["title"], g["html"].as_str().unwrap().len());
         assert!(g["html"].as_str().unwrap().len() > 2000);

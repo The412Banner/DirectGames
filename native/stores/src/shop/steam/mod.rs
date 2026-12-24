@@ -4,11 +4,11 @@
 mod cloud;
 mod guides;
 mod info;
-mod install;
+pub mod install;
 mod library;
 mod login;
 mod session;
-mod social;
+pub mod social;
 mod stats;
 #[cfg(test)]
 mod tests;
@@ -31,6 +31,17 @@ impl Steam {
         Steam { sky: cloud::Sky { session: s.clone(), library: lib.clone(), seen: Default::default() }, s, lib, code: Default::default(), social }
     }
 
+    // ---- for the start of a game
+
+    /// Our sign-in steps aside while Steam's own client plays with the account.
+    pub fn pause(&self) { self.s.aside(true); }
+    /// And comes back; at once when friends are to see it.
+    pub fn resume(&self) -> Res<()> { self.s.aside(false); if self.s.social() { self.s.line()?; } Ok(()) }
+    /// What an installed game's folder says about it. Asks Steam only for achievements it does not have yet.
+    pub fn facts(&self, folder: &std::path::Path) -> install::Facts { install::facts(&self.s, folder) }
+    /// Friends and chats; whoever runs Steam's own client fills them in meanwhile.
+    pub fn social(&self) -> &Arc<social::Social> { &self.social }
+
     /// The proofs that the account has the game: Steam's plain one, and the one only the game's maker can open.
     fn ticket(&self, app: u32) -> Res<Value> {
         let b64 = |t: Vec<u8>| if t.is_empty() { Value::Null } else { json!(crate::base64::encode(&t)) };
@@ -49,7 +60,7 @@ impl Shop for Steam {
         Some([self.s.text("persona"), self.s.text("name")].into_iter().find(|n| !n.is_empty()).unwrap_or_else(|| "Steam".into()))
     }
     fn sign_in(&self) -> SignIn { SignIn::Steam }
-    fn sign_out(&self) { self.s.forget(); self.s.drop_line(); }
+    fn sign_out(&self) { self.s.forget(); self.s.drop_line(); self.social.forget(); }
     fn owned(&self) -> Res<Vec<Owned>> { let o = self.lib.owned(&self.s)?; self.s.renew(); Ok(o) }
     fn offer(&self, game: &Owned, language: Option<&str>) -> Res<Offer> { install::offer(&self.s, &self.lib, install::app(game)?, language) }
     fn install(&self, game: &Owned, wish: &Wish, task: &dyn Task) -> Res<Installed> { install::install(&self.s, &self.lib, install::app(game)?, wish, task) }
@@ -70,6 +81,7 @@ impl Shop for Steam {
             "chat" => self.social.chat(s, social::friend(&args["id"])?),
             "say" => self.social.say(s, social::friend(&args["id"])?, &text(args, "text")),
             "social" => self.social.switch(s, args["on"].as_bool().unwrap_or(false)),
+            "file" => { let to = text(args, "to"); if to.is_empty() { return Err(says("The folder cannot be written")); } install::file(s, &self.lib, app(args)?, &text(args, "name"), to.as_ref(), task).map(|_| Value::Null) }
             "guides" => guides::list(app(args)?),
             "guide" => guides::one(&text(args, "id")),
             "ticket" => self.ticket(app(args)?),
@@ -79,8 +91,8 @@ impl Shop for Steam {
                 if s.online() { s.renew(); }
                 Ok(json!({ "name": s.text("name"), "id": s.text("id"), "token": s.text("token") }))
             }
-            "pause" => { s.aside(true); Ok(Value::Null) }
-            "resume" => { s.aside(false); if s.social() { s.line()?; } Ok(Value::Null) }
+            "pause" => { self.pause(); Ok(Value::Null) }
+            "resume" => self.resume().map(|_| Value::Null),
             _ => Err(says("Steam does not have that")),
         }
     }

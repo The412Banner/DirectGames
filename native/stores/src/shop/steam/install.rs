@@ -8,6 +8,7 @@
 use super::info::{self, Depot};
 use super::library::{self, Library};
 use super::session::Session;
+use super::stats;
 use crate::cdn_client::{hex_encode, CdnClient};
 use crate::content_manifest::{ContentManifest, FileMapping};
 use crate::depot_downloader as engine;
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant};
 
 pub const RECORD: &str = ".directgames.json";
 const LISTS: &str = ".directgames";
+const ACHIEVEMENTS: &str = "achievements.json";
 /// Requests in the air at most (Bannerlator's "Fast"); the engine finds the right number below it.
 const AT_ONCE: u32 = 32;
 const SPARE: u64 = 200 << 20;
@@ -83,6 +85,47 @@ fn write_record(folder: &Path, v: &Value) -> Res<()> {
     Ok(std::fs::rename(next, folder.join(RECORD))?)
 }
 
+/// What a start needs to know about an installed game.
+#[derive(Debug, Clone, Default)]
+pub struct Facts {
+    pub app: u32,
+    pub title: String,
+    /// The folder's name in Steam's own library.
+    pub dir: String,
+    pub version: String,
+    /// "depot:manifest:size,..." of all that is here, also what stands with other apps.
+    pub depots: String,
+    pub vac: bool,
+    /// The language the user wants, and the one Steam's own client may be told: it deletes the
+    /// files of every other one, so that is always the language whose files are here.
+    pub language: String,
+    pub client_language: String,
+    /// Apps some of the files stand with (Half-Life for Counter-Strike): number, name, build.
+    pub sources: Vec<(u32, String, String)>,
+    /// The extras that count: number and name.
+    pub dlc: Vec<(u32, String)>,
+    /// Goldberg's achievements.json, an empty list when unknown.
+    pub achievements: Value,
+}
+
+pub fn facts(s: &Session, folder: &Path) -> Facts {
+    let r = record(folder);
+    let t = |v: &Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let each = |k: &str| r[k].as_array().cloned().unwrap_or_default();
+    let app = t(&r, "app").parse().unwrap_or(0);
+    let kept = folder.join(LISTS).join(ACHIEVEMENTS);
+    let mut achievements: Value = std::fs::read(&kept).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    if !achievements.is_array() { achievements = json!([]); if app > 0 && s.signed_in() { if let Ok(a) = stats::achievements_file(s, app) { let _ = std::fs::write(&kept, a.to_string()); achievements = a; } } }
+    let (language, pack) = (t(&r, "language"), t(&r, "pack"));
+    Facts {
+        app, title: t(&r, "title"), dir: t(&r, "dir"), version: t(&r, "version"), vac: r["vac"] == true, client_language: if pack.is_empty() { language.clone() } else { pack }, language,
+        depots: each("depots").iter().map(|d| format!("{}:{}:{}", d["id"], t(d, "manifest"), d["size"])).collect::<Vec<_>>().join(","),
+        sources: each("sources").iter().map(|x| (x["id"].as_u64().unwrap_or(0) as u32, t(x, "name"), t(x, "build"))).collect(),
+        dlc: each("dlc").iter().filter(|x| x["on"] == true).filter_map(|x| Some((t(x, "id").parse().ok()?, t(x, "name")))).collect(),
+        achievements,
+    }
+}
+
 /// The files of a finished part: name to size and hash.
 type List = BTreeMap<String, (u64, String)>;
 fn list_path(folder: &Path, part: u32) -> PathBuf { folder.join(LISTS).join(format!("{part}.files")) }
@@ -132,26 +175,25 @@ fn free(folder: &Path) -> Option<u64> {
 }
 fn gb(n: u64) -> String { format!("{:.1} GB", n as f64 / 1e9) }
 
-/// Windows does not care how a folder is spelled, Android may: every folder keeps its first spelling.
+/// Windows does not care how a name is spelled, Android may: what is there keeps its spelling, and
+/// a new folder the first one it got.
 fn respell(root: &Path, files: &mut [FileMapping]) {
-    let mut seen: HashMap<String, String> = HashMap::new();
+    let mut dirs: HashMap<String, String> = HashMap::new();
+    let mut there: HashMap<String, HashMap<String, String>> = HashMap::new();
+    let mut real = |dir: &str, name: &str| {
+        let has = there.entry(dir.into()).or_insert_with(|| std::fs::read_dir(root.join(dir)).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).map(|n| (n.to_lowercase(), n)).collect());
+        let name = has.get(&name.to_lowercase()).map_or(name, |n| n.as_str());
+        if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") }
+    };
     for f in files {
-        let Some((dir, name)) = f.filename.rsplit_once('/') else { continue };
-        let low = dir.to_lowercase();
-        let (name, dir) = (name.to_string(), dir.to_string());
-        let right = match seen.get(&low) {
-            Some(d) => d.clone(),
-            None => {
-                let mut at = String::new();
-                for part in dir.split('/') {
-                    let next = if at.is_empty() { part.to_string() } else { format!("{at}/{part}") };
-                    let low = next.to_lowercase();
-                    at = match seen.get(&low) { Some(d) => d.clone(), None => { let d = find(root, &next).and_then(|p| p.strip_prefix(root).ok().and_then(|p| p.to_str()).map(String::from)).unwrap_or(next); seen.insert(low, d.clone()); d } };
-                }
-                at
-            }
-        };
-        f.filename = format!("{right}/{name}");
+        let (dir, name) = f.filename.rsplit_once('/').unwrap_or(("", &f.filename));
+        let mut at = String::new();
+        let mut low = String::new();
+        for part in dir.split('/').filter(|p| !p.is_empty()) {
+            low = format!("{low}/{}", part.to_lowercase());
+            at = dirs.entry(low.clone()).or_insert_with(|| real(&at, part)).clone();
+        }
+        f.filename = real(&at, name);
     }
 }
 
@@ -186,7 +228,7 @@ pub fn install(s: &Session, lib: &Library, app: u32, wish: &Wish, task: &dyn Tas
 
     let mut note = json!({
         "store": "STEAM", "app": app.to_string(), "title": info::text(&g.info, "common/name"), "version": version, "done": false, "repair": repair,
-        "dir": Some(info::text(&g.info, "config/installdir")).filter(|d| !d.is_empty()), "language": language, "pack": pack, "vac": info::vac(&g.info), "extras": wish.extras,
+        "dir": Some(info::text(&g.info, "config/installdir")).filter(|d| !d.is_empty()), "language": language, "pack": if g.depots.iter().any(|d| !d.language.is_empty()) { pack.as_str() } else { "" }, "vac": info::vac(&g.info), "extras": wish.extras,
         "dlc": g.extras.iter().map(|e| json!({ "id": e.id.to_string(), "name": e.name, "files": g.depots.iter().any(|d| d.dlc == e.id), "on": !g.depots.iter().any(|d| d.dlc == e.id) || extras.contains(&e.id) })).collect::<Vec<_>>(),
         "redist": info::redists(&g.info),
     });
@@ -256,6 +298,11 @@ pub fn install(s: &Session, lib: &Library, app: u32, wish: &Wish, task: &dyn Tas
     let there: Vec<_> = programs.iter().filter(|p| folder.join(&p.exe).is_file()).cloned().collect();
     let programs: Vec<Value> = there.iter().map(|p| p.write()).collect();
     note["depots"] = plan.iter().filter(|d| have.contains_key(&d.id)).map(|d| json!({ "id": d.id, "manifest": d.manifest.to_string(), "size": d.size, "app": d.app, "dlc": d.dlc })).collect();
+    let mut from: Vec<u32> = plan.iter().filter(|d| d.from > 0 && have.contains_key(&d.id)).map(|d| d.app).collect();
+    from.dedup();
+    note["sources"] = lib.infos(s, &from, false).unwrap_or_default().iter().map(|(id, i)| json!({ "id": id, "name": info::text(i, "common/name"), "build": info::build(i) })).collect();
+    // For a start without the net; most of the time a game's list never changes.
+    if let Ok(a) = stats::achievements_file(s, app) { let _ = std::fs::write(folder.join(LISTS).join(ACHIEVEMENTS), a.to_string()); }
     note["programs"] = json!(programs);
     note["done"] = json!(true);
     note.as_object_mut().map(|n| n.remove("repair"));
@@ -270,8 +317,10 @@ enum Bad { /// Worth another try.
     Again(Wrong), Say(Wrong) }
 impl From<Wrong> for Bad { fn from(w: Wrong) -> Bad { if matches!(w, Wrong::Says(_)) { Bad::Again(w) } else { Bad::Say(w) } } }
 
-/// One part. None = Steam does not give it to this account.
-fn part(s: &Session, d: &Depot, folder: &Path, repair: bool, later: &HashSet<String>, servers: &mut Vec<cdn::CContentServerDirectoryServerInfo>, task: &dyn Task, at: &(dyn Fn(u64, u64) + Sync)) -> Result<Option<List>, Bad> {
+type Servers = Vec<cdn::CContentServerDirectoryServerInfo>;
+
+/// The list of files of one part, and the key to its pieces. None = Steam does not give it to this account.
+fn files(s: &Session, d: &Depot, servers: &mut Servers, task: &dyn Task) -> Result<Option<(ContentManifest, Vec<u8>)>, Bad> {
     if servers.is_empty() {
         let cell_id = s.kept("cell").as_u64().unwrap_or(0) as u32;
         let a = s.service("ContentServerDirectory.GetServersForSteamPipe#1", cdn::CContentServerDirectoryGetServersForSteamPipeRequest { cell_id, ..Default::default() }.serialize())?;
@@ -285,13 +334,30 @@ fn part(s: &Session, d: &Depot, folder: &Path, repair: bool, later: &HashSet<Str
     let (r, a) = s.service_said("ContentServerDirectory.GetManifestRequestCode#1", true, ask.serialize())?;
     if r != 1 { return Ok(None); }
     let code = cdn::CContentServerDirectoryGetManifestRequestCodeResponse::deserialize(&a).map_or(0, |a| a.manifest_request_code);
-    let web = CdnClient::new("");
-    let raw = engine::fetch_manifest_with_retry(&web, servers, d.id, d.manifest, code, "", CdnClient::default_timeout());
+    let raw = engine::fetch_manifest_with_retry(&CdnClient::new(""), servers, d.id, d.manifest, code, "", CdnClient::default_timeout());
     task.check()?;
     if !raw.ok() { return Err(Bad::Again(says("Steam's servers do not give the list of files"))); }
     let mut m = ContentManifest::parse(&raw.raw_manifest).ok_or_else(|| Bad::Say(says("Steam gave a list of files we do not understand")))?;
     if !m.decrypt_filenames(&key) { return Err(Bad::Say(says("Steam gave a list of files we do not understand"))); }
     m.metadata.depot_id = d.id;
+    Ok(Some((m, key)))
+}
+
+/// Loads what is missing of `m` into `folder`.
+fn write(m: &ContentManifest, key: &[u8], folder: &Path, servers: &Servers, task: &dyn Task, progress: &(dyn Fn(u64, u64, bool) + Sync)) -> Result<(), Bad> {
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get() as u32);
+    let done = depot_writer::write_depot_sequential(m, key, &CdnClient::new(""), servers, folder.to_str().unwrap_or_default(), DepotWriteOptions { max_workers: AT_ONCE, max_process_workers: (cores / 2).clamp(2, 6), cancel: Some(task.stop()), on_progress: Some(progress), ..Default::default() });
+    task.check()?;
+    if done.ok() { return Ok(()); }
+    let e = done.error;
+    Err(if e.contains("free space") || e.contains("os error 28") { Bad::Say(says("There is not enough space")) }
+        else if e.contains("os error 13") || e.contains("os error 30") { Bad::Say(says("The folder cannot be written")) }
+        else { Bad::Again(says("The download broke off")) })
+}
+
+/// One part of an installation.
+fn part(s: &Session, d: &Depot, folder: &Path, repair: bool, later: &HashSet<String>, servers: &mut Servers, task: &dyn Task, at: &(dyn Fn(u64, u64) + Sync)) -> Result<Option<List>, Bad> {
+    let Some((mut m, key)) = files(s, d, servers, task)? else { return Ok(None) };
     if m.files.iter().any(|f| inside(folder, &f.filename).is_err() || own(&f.filename) || !f.linktarget.is_empty() && inside(folder, &f.linktarget).is_err()) { return Err(Bad::Say(says("The store named a wrong file"))); }
     respell(folder, &mut m.files);
     let all = listed(&m.files);
@@ -309,14 +375,37 @@ fn part(s: &Session, d: &Depot, folder: &Path, repair: bool, later: &HashSet<Str
         at(kept + done, total);
     };
     if m.files.is_empty() { return Ok(Some(all)); }
-    let cores = std::thread::available_parallelism().map_or(4, |n| n.get() as u32);
-    let done = depot_writer::write_depot_sequential(&m, &key, &web, servers, folder.to_str().unwrap_or_default(), DepotWriteOptions { max_workers: AT_ONCE, max_process_workers: (cores / 2).clamp(2, 6), cancel: Some(task.stop()), on_progress: Some(&progress), ..Default::default() });
-    task.check()?;
-    if done.ok() { return Ok(Some(all)); }
-    let e = done.error;
-    Err(if e.contains("free space") || e.contains("os error 28") { Bad::Say(says("There is not enough space")) }
-        else if e.contains("os error 13") || e.contains("os error 30") { Bad::Say(says("The folder cannot be written")) }
-        else { Bad::Again(says("The download broke off")) })
+    write(&m, &key, folder, servers, task, &progress)?;
+    Ok(Some(all))
+}
+
+/// One single file of an app the account has (a program's library, say), written to `to`.
+pub fn file(s: &Session, lib: &Library, app: u32, name: &str, to: &Path, task: &dyn Task) -> Res<()> {
+    let has = library::ids(&lib.licensed(s)?);
+    if !has.contains(&app) { return Err(says("You do not own this")); }
+    let mut depots = info::depots(app, lib.info(s, app, true)?.as_ref());
+    depots.retain(|d| (d.dlc == 0 || has.contains(&d.dlc)) && matches!(d.language.as_str(), "" | "english"));
+    lib.follow(s, &mut depots)?;
+    let dir = to.parent().ok_or_else(|| says("The folder cannot be written"))?;
+    std::fs::create_dir_all(dir)?;
+    let next = format!("{}.dgnew", to.file_name().and_then(|n| n.to_str()).unwrap_or("file"));
+    let mut servers = vec![];
+    // The later part wins, as in an installation.
+    for d in depots.iter().rev() {
+        let get = |servers: &mut Servers| -> Result<bool, Bad> {
+            let Some((mut m, key)) = files(s, d, servers, task)? else { return Ok(false) };
+            m.files.retain(|f| f.flags & DEPOT_FILE_FLAG_DIRECTORY == 0 && f.linktarget.is_empty() && f.filename.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(name)));
+            m.files.truncate(1);
+            let Some(f) = m.files.first_mut() else { return Ok(false) };
+            f.filename = next.clone();
+            let r = write(&m, &key, dir, servers, task, &|done, total, _| task.at(done, total));
+            if r.is_err() { let _ = std::fs::remove_file(dir.join(&next)); }
+            r.map(|_| true)
+        };
+        let got = match get(&mut servers) { Err(Bad::Again(_)) => { task.check()?; servers.clear(); get(&mut servers) } r => r };
+        match got { Ok(true) => return Ok(std::fs::rename(dir.join(&next), to)?), Ok(false) => {} Err(Bad::Again(w) | Bad::Say(w)) => return Err(w) }
+    }
+    Err(says("Steam does not have this file"))
 }
 
 /// Our own notes; no part of a game may overwrite them.
@@ -352,10 +441,11 @@ mod tests {
     }
 
     #[test]
-    fn folders_keep_their_first_spelling() {
+    fn names_keep_their_first_spelling() {
         let d = folder("steam-spell");
         std::fs::create_dir_all(d.join("Bin/Win64")).unwrap();
-        let mut f: Vec<_> = ["bin/a.dll", "BIN/win64/b.dll", "Data/x", "data/Sub/y", "z"].iter().map(|n| FileMapping { filename: n.to_string(), ..Default::default() }).collect();
+        std::fs::write(d.join("z"), "").unwrap();
+        let mut f: Vec<_> = ["bin/a.dll", "BIN/win64/b.dll", "Data/x", "data/Sub/y", "Z"].iter().map(|n| FileMapping { filename: n.to_string(), ..Default::default() }).collect();
         respell(&d, &mut f);
         assert_eq!(f.iter().map(|f| f.filename.as_str()).collect::<Vec<_>>(), ["Bin/a.dll", "Bin/Win64/b.dll", "Data/x", "Data/Sub/y", "z"]);
     }

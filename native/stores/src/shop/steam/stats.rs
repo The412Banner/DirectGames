@@ -110,6 +110,8 @@ pub fn schema(s: &Session, app: u32) -> Res<Value> {
     (out["items"], out["default_items"]) = inventory(&archive);
     Ok(out)
 }
+/// Goldberg's achievements.json alone.
+pub fn achievements_file(s: &Session, app: u32) -> Res<Value> { Ok(files(app, &Stats::load(s, app)?)["achievements"].take()) }
 fn files(app: u32, st: &Stats) -> Value {
     let all = st.all();
     let mut pictures = Map::new();

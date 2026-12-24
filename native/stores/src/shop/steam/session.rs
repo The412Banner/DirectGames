@@ -167,6 +167,8 @@ impl Session {
     /// Steps aside while Steam's own client plays with the account, and comes back.
     pub fn aside(&self, on: bool) { self.aside.store(on, Ordering::Relaxed); if on { self.drop_line(); } }
 
+    pub fn is_aside(&self) -> bool { self.aside.load(Ordering::Relaxed) }
+
     fn hear(&self, kind: EMsg, body: &[u8], said: &AtomicI32) {
         match kind {
             EMsg::CLIENT_LOGON_RESPONSE => {
