@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 5:52 PM EST — GOG Galaxy beside a GOG game (feat/galaxy, build running)
+- Why: DOOM + DOOM II's online play signs in through GOG's own client ("Galaxy Service is not installed properly"). User: "add an option to install gog galaxy", "have it use the gog store login so users don't have to re login".
+- Found by hand in DOOM's desktop: Galaxy 2.1.13.83 installs and runs in our Wine; it needs mfc140u (our Visual C++ 2015-2022 part) and its own last step `GalaxyClient.exe /firstRun /installationSource=usedefault` (its service). Its sign-in is HKCU\Software\GOG.com\Galaxy, refreshToken, plain; proven with a made-up value (GOG answered "Invalid refresh token").
+- Bug on the way: its Visual C++ setup, started from the desktop, deleted 20 files (vcruntime140, msvcp140 ...) out of the Wine all games share, because Wine's server deletes what a link points to. "Run installer" was safe before (loosen), the desktop and a store's own setup steps were not. Files put back on the Odin by hand.
+- Built (f3cc56c8): stores/Galaxy.kt (one copy for all games in files/galaxy, silent install, started without its window before the game), gog.rs (lends the refresh token, takes back the newer one, with test), native/extra/share.c (guard in Wine's server: delete removes the link, write makes a copy; tested on the phone alone: 18 checks, 4 of them fail without it), Saves without Galaxy's own data.
+- Not covered: Wine for x86-64 (its server runs in Box64); there the desktop gets files of its own instead.
+- Resume: CI run 51681005268, install, DOOM > Store > GOG Galaxy > Install, check sign-in, multiplayer and memory.
+
 ## 2026-12-24 5:29 PM EST — 0.1 released
 - https://github.com/The412Banner/DirectGames/releases/tag/v0.1, tag = main bc1ccaaf, app run 51677671461 (all five jobs green), put together by release run 51678396679. Backup of main before: refs/backup/20261224/main-before-icon.
 
