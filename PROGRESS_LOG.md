@@ -4,6 +4,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 5:29 PM EST — 0.1 released
+- https://github.com/The412Banner/DirectGames/releases/tag/v0.1, tag = main bc1ccaaf, app run 51677671461 (all five jobs green), put together by release run 51678396679. Backup of main before: refs/backup/20261224/main-before-icon.
+
 ## 2026-12-24 5:26 PM EST — GOG proven by the user: DOOM + DOOM II; its online play needs GOG's helper (feat/stores)
 - User: downloaded from GOG in the app, "ran fine" (Vulkan, 120 fps, controller), and asks why multiplayer cannot sign in.
 - The game's own kexGalaxy.log: "Failed to authorize with Galaxy client: Galaxy Service is not installed properly or fails to start"; kexPlayfab.log: "Login failed (Galaxy Auth token is invalid)". GOG games ask GOG Galaxy's background program on the PC for a ticket; there is none here.
