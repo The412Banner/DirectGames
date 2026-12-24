@@ -95,20 +95,23 @@ jobs:
         id: android
         uses: actions/cache/restore@v4
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
-      - name: App and its tests
-        run: gradle --configuration-cache testReleaseUnitTest assembleRelease ${{ inputs.small && '-Psmall' || '' }}
+      - name: App
+        run: |
+          gradle --configuration-cache assembleRelease ${{ inputs.small && '-Psmall' || '' }}
+          mkdir out && cp app/build/outputs/apk/release/app-release.apk out/DirectGames.apk
+          ls -l out; sha256sum out/*
+      # Handed over before the tests; a run counts only when they have passed.
+      - uses: actions/upload-artifact@v4
+        with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
+      - name: Tests
+        timeout-minutes: 6
+        run: gradle --configuration-cache testReleaseUnitTest
       - uses: actions/cache/save@v4
         if: always() && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
-      - name: Result
-        run: |
-          mkdir out && cp app/build/outputs/apk/release/app-release.apk out/DirectGames.apk
-          ls -l out; sha256sum out/*
-      - uses: actions/upload-artifact@v4
-        with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: menu-pictures, path: app/build/shots, retention-days: 5, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() || cancelled()
         with: { name: test-report, path: app/build/reports/tests, retention-days: 5, if-no-files-found: ignore }

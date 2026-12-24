@@ -41,7 +41,8 @@ class ListPlace {
         }
     }
 
-    suspend fun to(value: Int, still: Boolean) {
+    suspend fun to(wanted: Int, still: Boolean) {
+        val value = wanted.coerceIn(0, scroll.maxValue)
         if (value == scroll.value && !scroll.isScrollInProgress) return
         try { scroll.animateScrollTo(value, if (still) snap() else tween(160)) }
         // A finger or another movement took over; only the end of the menu itself ends the caller.
@@ -79,6 +80,7 @@ fun Lines(place: ListPlace, modifier: Modifier = Modifier, content: @Composable 
     val still = !moving()
     val picks = LocalPicks.current
     LaunchedEffect(place, picks) {
+        var tried: Pair<Int, List<Int>>? = null
         snapshotFlow { listOf(place.scroll.isScrollInProgress, place.scroll.value, place.tops, picks.open) }.collect {
             // An open list has found its place by itself.
             if (place.scroll.isScrollInProgress || picks.open != null) return@collect
@@ -86,7 +88,11 @@ fun Lines(place: ListPlace, modifier: Modifier = Modifier, content: @Composable 
             repeat(3) { withFrameNanos { } }
             if (place.scroll.isScrollInProgress || picks.open != null) return@collect
             val at = place.scroll.value
-            place.to(if (input.inputMode == InputMode.Touch) ListPlace.nearest(place.tops, at) else ListPlace.after(place.tops, at), still)
+            val goal = if (input.inputMode == InputMode.Touch) ListPlace.nearest(place.tops, at) else ListPlace.after(place.tops, at)
+            // Where it could not go once it would try again and again, for ever.
+            if (tried == goal to place.tops) return@collect
+            place.to(goal, still)
+            tried = if (place.scroll.value == goal) null else goal to place.tops
         }
     }
     CompositionLocalProvider(LocalPlace provides place) {

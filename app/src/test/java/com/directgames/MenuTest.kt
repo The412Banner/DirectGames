@@ -195,7 +195,9 @@ class MenuTest {
         var open by mutableStateOf(true)
         var search by mutableStateOf("")
         rule.setContent { AppTheme { if (open) Swapping(lazy, search) { open = false } } }
-        fun settle() { rule.waitForIdle(); rule.mainClock.advanceTimeBy(500); rule.waitForIdle() }
+        var step = 0
+        rule.mainClock.autoAdvance = false
+        fun settle() { println("swaps($lazy) ${++step}"); repeat(60) { rule.mainClock.advanceTimeByFrame() }; rule.runOnIdle { } }
         fun at(n: Int) = rule.onNodeWithText("Line $n").getUnclippedBoundsInRoot().top.value
         settle()
         val first = at(0)
