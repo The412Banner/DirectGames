@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 8:09 AM EST - a598ce44 installed (sha bd66d613): windows and touch as in Bannerlator
+- Owner's points: windowed games had no title bar and no edges (ClipClientSurfaces said the 3D picture is all there is; the frame is kept now, as in our Wayland driver); they open on the desktop; "minimize" is ignored where there is no taskbar; double tap on the title maximizes (proven on the display in AIO). AIO's second bar is painted by AIO itself.
+- Desktop icons and Start menu entries never showed: a length in our shortcuts was 2 too high. Fixed, rewritten once in every game.
+- Resizing: steps of 40 ms and a window is shown when it is painted. The arrow of the program under the pointer comes back.
+- `Touch.kt` rewritten by Bannerlator's rules (far apart = drag, close = wheel, second finger taps = right button, long press then drag). Tested as code; two fingers cannot be sent by a script, so the owner's hand is the test.
+- README rewritten, the full credits are in docs/CREDITS.md.
+
 ## 2026-12-24 7:36 AM EST - c50097f1 installed, HDR and pointer proven on the display
 - On the Odin's display: AIO's HDR page "HDR10 ON, DXGI max 418 nits" (DXVK 2.4.1 reads the real brightness), HUD "D3D11 HDR", dataspace BT2020 PQ in the display's report; pointer by touchpad hits what it shows; 1203 of 1203 pictures stood for one refresh; Android's bars hidden; "Get layouts" keeps place and selection after a preview; Dark Souls shows its own pictures; app idle at 0 % in a long list.
 - Fault: the HUD stayed on D3D10 once a D3D10 test had run in the same program (libraries stay loaded). Now read when a device is made. AIO's list window draws every cube into its own D3D11 window, so D3D11 is right there.
