@@ -57,7 +57,7 @@ fn shop(store: &str) -> Option<Arc<dyn Shop>> {
     let s: Arc<dyn Shop> = match store {
         "STEAM" => Arc::new(super::steam::Steam::new(vault)),
         "EPIC" => Arc::new(super::epic::Epic::new(vault)),
-        "GOG" => Arc::new(super::gog::Gog::new(vault)),
+        "GOG" => super::gog::Gog::new(vault),
         "AMAZON" => Arc::new(super::amazon::Amazon::new(vault)),
         "XBOX" => Arc::new(super::xbox::Xbox::new(vault)),
         _ => return None,

@@ -89,10 +89,14 @@ object Settings {
         get() = data.optString("filter").ifEmpty { "All" }
         set(v) = set("filter", v)
 
-    /** Steam friends see the user, and chat works. */
-    var steamOnline: Boolean
-        get() = data.optBoolean("steamOnline")
-        set(v) = set("steamOnline", v)
+    /** Friends at this store see the user; at Steam chat works only then. */
+    fun online(s: com.directgames.stores.StoreId) = data.optBoolean(s.name.lowercase() + "Online")
+    fun online(s: com.directgames.stores.StoreId, on: Boolean) = set(s.name.lowercase() + "Online", on)
+
+    /** Achievements and messages come in as cards over the game. */
+    var popups: Boolean
+        get() = data.optBoolean("popups", true)
+        set(v) = set("popups", v)
 
     /** A and B, X and Y change places. */
     var swapButtons: Boolean

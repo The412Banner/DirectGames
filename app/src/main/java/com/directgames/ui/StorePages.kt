@@ -73,7 +73,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
     val scope = rememberCoroutineScope()
     var signing by remember { mutableStateOf<StoreId?>(null) }
     var open by remember { mutableStateOf<StoreId?>(null) }
-    var friends by remember { mutableStateOf(false) }
+    var friends by remember { mutableStateOf<StoreId?>(null) }
     Page {
         for (s in StoreId.entries) {
             val account = Shelf.accounts[s]
@@ -92,12 +92,12 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
             }
         }
     }
-    if (friends) FriendsSheet { friends = false }
+    friends?.let { FriendsSheet(it) { friends = null } }
     signing?.let { s -> SignInSheet(activity, s, { signing = null }) { signing = null; scope.launch(Dispatchers.IO) { Shelf.signedIn(s) } } }
     open?.let { s ->
         Sheet(s.title, { open = null }) {
             Line("Games", "${Shelf.owned[s]?.size ?: 0}") { open = null; onGames(s) }
-            if (s == StoreId.STEAM) Line("Friends") { open = null; friends = true }
+            if (s == StoreId.STEAM || s == StoreId.GOG) Line("Friends") { open = null; friends = s }
             Line("Refresh") { open = null; scope.launch(Dispatchers.IO) { Shelf.refresh(s) } }
             Line("Sign out", warn = true) { open = null; scope.launch(Dispatchers.IO) { Shelf.signOut(s) } }
         }
@@ -428,6 +428,7 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
         }
         StoreId.GOG -> {
             Line("GOG online", onOff(on("online", true))) { flip("online", true) }
+            Line("Achievements") { steam = SteamPlace("achievements", StoreId.GOG) }
         }
         else -> {}
     }

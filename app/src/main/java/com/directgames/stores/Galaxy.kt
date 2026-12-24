@@ -20,10 +20,16 @@ object Galaxy {
 
     fun on(game: GameEntry) = game.origin?.store == StoreId.GOG && game.origin.options["online"] != "off"
 
-    /** Lets comet answer from now on, and gives [prefix] what games look for before they ask. */
-    fun start(context: Context, prefix: File) {
-        val dir = File(Paths.files, "galaxy")
-        val redist = File(Shelf.store(StoreId.GOG).ask("galaxy", JSONObject().put("folder", dir.path).put("language", java.util.Locale.getDefault().toLanguageTag())) as String)
+    private val dir get() = File(Paths.files, "galaxy")
+    private fun args() = JSONObject().put("folder", dir.path).put("language", java.util.Locale.getDefault().toLanguageTag()).put("online", com.directgames.core.Settings.online(StoreId.GOG))
+
+    /** Messages come in while the friends are open outside a game. */
+    fun listen() { runCatching { Shelf.store(StoreId.GOG).ask("listen", args()) } }
+    fun quiet() { runCatching { Shelf.store(StoreId.GOG).ask("quiet") } }
+
+    /** Lets comet answer from now on, and gives [prefix] what [game] looks for before it asks. */
+    fun start(context: Context, game: GameEntry, prefix: File) {
+        val redist = File(Shelf.store(StoreId.GOG).ask("galaxy", args().put("app", game.origin!!.app)) as String)
         // GOG's libraries for playing with others: one copy for all games.
         val at = File(prefix, "drive_c/$DATA/redists")
         if (Files.isSymbolicLink(at.toPath()) || !at.exists()) { at.parentFile!!.mkdirs(); Sharing.link(at, redist) }

@@ -141,7 +141,7 @@ class GameActivity : ComponentActivity() {
         Screen.shape(entry.shape)
         Screen.options(entry.vsync, entry.graph)
         applyLook(entry)
-        if (entry.origin?.store == StoreId.STEAM) Engine.listeners += news
+        if (entry.origin?.store == StoreId.STEAM || entry.origin?.store == StoreId.GOG) Engine.listeners += news
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
         thread(name = "game") { play(entry) }
         ui.post(tick)
@@ -193,13 +193,16 @@ class GameActivity : ComponentActivity() {
 
     /** What Steam has to say while the game runs. */
     val notes = androidx.compose.runtime.mutableStateListOf<Note>()
-    val steam = SteamPlace()
+    val steam by lazy { SteamPlace(store = game?.origin?.store ?: StoreId.STEAM) }
+    private fun chime() {
+        runCatching { android.media.MediaPlayer.create(this, com.directgames.R.raw.unlocked, android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build(), 0)?.apply { setVolume(0.6f, 0.6f); setOnCompletionListener { it.release() }; start() } }
+    }
     /** Why Steam would not have it. */
     @Volatile private var refused: String? = null
     private val news = { s: StoreId, what: String, o: org.json.JSONObject ->
-        if (s == StoreId.STEAM) ui.post { when (what) {
-            "achievement" -> notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"))
-            "message" -> if (!menu) notes += Note(o.optString("name"), o.optString("text"), null)
+        if (s == game?.origin?.store) ui.post { when (what) {
+            "achievement" -> if (Settings.popups) { notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"), earned = true); chime() }
+            "message" -> if (!menu && Settings.popups) notes += Note(o.optString("name"), o.optString("text"), null)
             "start" -> if (!leaving) { if (o.optBoolean("wrong")) refused = o.optString("text"); if (loading) step = o.optString("text") }
         } }
         Unit

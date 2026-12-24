@@ -11,7 +11,7 @@ pub mod proto;
 mod run;
 pub mod workarounds;
 
-pub use run::{Account, Running, start};
+pub use run::{Account, Listener, News, Running, start};
 
 lazy_static! {
     pub static ref CONFIG: config::Configuration = Default::default();

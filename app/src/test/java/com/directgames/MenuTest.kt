@@ -211,4 +211,21 @@ class MenuTest {
         rule.runOnIdle { open = true }; settle()
         assertEquals(first, at(0), 2f)
     }
+
+    @Test fun `cards come in over the game and leave by themselves`() {
+        val notes = mutableStateListOf(
+            Note("Knee-Deep in the Dead", "Complete the first episode", "", earned = true), Note("adam", "Coop in five minutes?", null),
+            Note("A very long name of an achievement that does not fit", "And a description that goes on for so long that it needs more than two lines on a card as narrow as this one is", "", earned = true), Note("The fourth", "waits", null),
+        )
+        rule.mainClock.autoAdvance = false
+        rule.setContent { AppTheme { Box(Modifier.fillMaxSize().background(Color(0xFF3A4A30))) { Notes(notes) } } }
+        rule.mainClock.advanceTimeBy(900)
+        rule.onAllNodesWithText("Achievement unlocked").assertCountEquals(2)
+        rule.onNodeWithText("The fourth").assertDoesNotExist()
+        shot("notes")
+        rule.mainClock.advanceTimeBy(5200)
+        rule.onNodeWithText("The fourth").assertExists()
+        rule.mainClock.advanceTimeBy(6000)
+        assertEquals(0, notes.size)
+    }
 }

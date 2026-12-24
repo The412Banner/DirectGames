@@ -8,6 +8,7 @@ pub mod disk;
 pub mod door;
 pub mod epic;
 pub mod gog;
+mod gog_social;
 pub mod http;
 pub mod parts;
 pub mod qr;

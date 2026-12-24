@@ -85,7 +85,7 @@ fn start(w: World) -> (Gog, Arc<Mutex<World>>, String) {
     });
     *base.lock().unwrap() = at.clone();
     let safe = Arc::new(Safe(Mutex::new(json!({ "access": "good", "refresh": "r", "user": "77", "name": "me", "until": now() + 3600 }))));
-    let mut g = Gog::new(safe);
+    let mut g = Gog::plain(safe);
     g.web = at.clone();
     (g, world, at)
 }

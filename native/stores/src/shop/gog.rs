@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 const ID: &str = "46899977096215655";
 const SECRET: &str = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9";
 const BACK: &str = "https://embed.gog.com/on_login_success";
-const AGENT: &str = "GOG Galaxy";
+pub(super) const AGENT: &str = "GOG Galaxy";
 
 /// GOG's code, the name in the old generation, the short old code, the name to show.
 const LANGUAGES: &[[&str; 4]] = &[
@@ -144,26 +144,46 @@ fn support(product: &str, path: &str) -> String { format!("__support/{product}/{
 
 struct Pictures { cover: Option<String>, wide: Option<String>, logo: Option<String>, steam: Option<u32>, game: bool }
 
+/// What runs beside a game, or beside the friends page.
+struct Beside { _running: comet::Running, seen: Option<Seen>, app: Option<String>, game: bool }
+
+/// Tells friends again and again that the user is here, until it is dropped.
+struct Seen { _stop: std::sync::mpsc::Sender<()> }
+impl Seen {
+    fn start(own: std::sync::Weak<Gog>, app: Option<String>) -> Seen {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || loop {
+            match own.upgrade() { Some(g) => { let _ = g.show(app.as_deref()); } None => return }
+            if wait.recv_timeout(std::time::Duration::from_secs(60)) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) { if let Some(g) = own.upgrade() { g.hide(); } return; }
+        });
+        Seen { _stop: stop }
+    }
+}
+
 pub struct Gog {
-    vault: Arc<dyn Vault>,
+    pub(super) vault: Arc<dyn Vault>,
     /// What stands before a host's name; the tests lead it to their own server.
-    web: String,
+    pub(super) web: String,
     fresh: Mutex<()>,
-    galaxy: Mutex<Option<comet::Running>>,
+    galaxy: Mutex<Option<Beside>>,
+    pub(super) social: super::gog_social::Social,
+    /// Itself, for news that come from another thread.
+    own: std::sync::Weak<Gog>,
     code: Mutex<String>,
     pictures: Mutex<HashMap<String, Arc<Pictures>>>,
     needs: Mutex<Option<Arc<Vec<Need>>>>,
-    clients: Mutex<HashMap<String, Option<(String, String)>>>,
+    pub(super) clients: Mutex<HashMap<String, Option<(String, String)>>>,
     /// Per game: token, the user's number, until when.
     tokens: Mutex<HashMap<String, (String, String, u64)>>,
 }
 
-fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
+pub(super) fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
 
 impl Gog {
-    pub fn new(vault: Arc<dyn Vault>) -> Self { Gog { vault, web: "https://".into(), fresh: Default::default(), galaxy: Default::default(), code: Default::default(), pictures: Default::default(), needs: Default::default(), clients: Default::default(), tokens: Default::default() } }
+    pub fn new(vault: Arc<dyn Vault>) -> Arc<Self> { Arc::new_cyclic(|own| Gog { own: own.clone(), ..Self::plain(vault) }) }
+    pub(super) fn plain(vault: Arc<dyn Vault>) -> Self { Gog { vault, own: Default::default(), web: "https://".into(), fresh: Default::default(), galaxy: Default::default(), social: Default::default(), code: Default::default(), pictures: Default::default(), needs: Default::default(), clients: Default::default(), tokens: Default::default() } }
 
-    fn get(&self, at: &str) -> reqwest::blocking::RequestBuilder { http::client().get(format!("{}{at}", self.web)).header("User-Agent", AGENT) }
+    pub(super) fn get(&self, at: &str) -> reqwest::blocking::RequestBuilder { http::client().get(format!("{}{at}", self.web)).header("User-Agent", AGENT) }
 
     /// Asks for tokens and keeps them.
     fn tokens(&self, grant: &[(&str, &str)]) -> Res<Value> {
@@ -185,7 +205,7 @@ impl Gog {
         Ok(v)
     }
 
-    fn token(&self) -> Res<String> {
+    pub(super) fn token(&self) -> Res<String> {
         let _one = self.fresh.lock().unwrap_or_else(|e| e.into_inner());
         let v = self.vault.read();
         let refresh = some(&v, "refresh").ok_or(Wrong::SignedOut)?;
@@ -349,15 +369,22 @@ impl Gog {
         Some(p)
     }
 
-    fn client(&self, app: &str) -> Res<Option<(String, String)>> {
+    pub(super) fn client(&self, app: &str) -> Res<Option<(String, String)>> {
         if let Some(c) = self.clients.lock().ok().and_then(|c| c.get(app).cloned()) { return Ok(c); }
         Ok(self.build(app)?.client)
     }
 
     /// The game's own part of the cloud: its address there and the token for it.
     fn sky(&self, app: &str) -> Res<(String, String)> {
-        let (client, secret) = self.client(app)?.ok_or_else(|| says("This game keeps no saves at GOG"))?;
-        if let Some((t, u, until)) = self.tokens.lock().ok().and_then(|t| t.get(app).cloned()) { if until > now() + 60 { return Ok((format!("cloudstorage.gog.com/v1/{u}/{client}"), t)); } }
+        let (client, _) = self.client(app)?.ok_or_else(|| says("This game keeps no saves at GOG"))?;
+        let (u, t) = self.pass(app)?;
+        Ok((format!("cloudstorage.gog.com/v1/{u}/{client}"), t))
+    }
+
+    /// The user's number and a token as the game itself would have it.
+    pub(super) fn pass(&self, app: &str) -> Res<(String, String)> {
+        let (client, secret) = self.client(app)?.ok_or_else(|| says("This game does not use GOG's services"))?;
+        if let Some((t, u, until)) = self.tokens.lock().ok().and_then(|t| t.get(app).cloned()) { if until > now() + 60 { return Ok((u, t)); } }
         self.token()?;
         let _one = self.fresh.lock().unwrap_or_else(|e| e.into_inner());
         let refresh = some(&self.vault.read(), "refresh").ok_or(Wrong::SignedOut)?;
@@ -365,7 +392,7 @@ impl Gog {
         let a = http::json(self.get("auth.gog.com/token").query(&[("client_id", client.as_str()), ("client_secret", &secret), ("grant_type", "refresh_token"), ("refresh_token", &refresh), ("without_new_session", "1")]))?;
         let (t, u) = (text(&a, "access_token"), some(&a, "user_id").unwrap_or_else(|| text(&self.vault.read(), "user")));
         if let Ok(mut all) = self.tokens.lock() { all.insert(app.into(), (t.clone(), u.clone(), now() + number(&a["expires_in"]))); }
-        Ok((format!("cloudstorage.gog.com/v1/{u}/{client}"), t))
+        Ok((u, t))
     }
 
     fn cloud_ask(&self, r: reqwest::blocking::RequestBuilder, token: &str) -> Res<Result<reqwest::blocking::Response, http::Refused>> {
@@ -569,20 +596,39 @@ impl Shop for Gog {
     fn newest(&self, game: &Owned) -> Res<Option<String>> { Ok(self.item(&game.app)?.map(|i| id(&i["build_id"]))) }
 
     /// Games ask GOG Galaxy for the account, for playing with others and achievements. comet answers
-    /// them in its place, with this sign-in, as long as the game runs.
+    /// them in its place, with this sign-in, as long as the game runs. "listen" is the same without a
+    /// game: only the news.
     fn more(&self, what: &str, args: &Value, _: &dyn Task) -> Res<Value> {
-        let mut now = self.galaxy.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(r) = self.social_more(what, args) { return r; }
         match what {
-            "galaxy" => {
+            "galaxy" | "listen" => {
+                let game = what == "galaxy";
+                let mut now = self.galaxy.lock().unwrap_or_else(|e| e.into_inner());
+                if !game && now.is_some() { return Ok(Value::Null); }
                 drop(now.take());
                 let access = self.token()?;
                 let v = self.vault.read();
                 let account = comet::Account { access_token: access, refresh_token: text(&v, "refresh"), user_id: text(&v, "user"), name: self.account().unwrap_or_default() };
                 let folder = PathBuf::from(text(args, "folder"));
-                *now = Some(comet::start(comet::paths::Setup { data: folder.clone(), language: text(args, "language") }, account).map_err(says)?);
+                let own = self.own.clone();
+                let news = Arc::new(move |n| if let Some(g) = own.upgrade() { g.news(n) });
+                let running = comet::start(comet::paths::Setup { data: folder.clone(), language: text(args, "language") }, account, game, news).map_err(says)?;
+                let app = some(args, "app").filter(|_| game);
+                let seen = (args["online"] != json!(false)).then(|| Seen::start(self.own.clone(), app.clone()));
+                *now = Some(Beside { _running: running, seen, app, game });
                 Ok(json!(folder.join("redist")))
             }
-            "ended" => { drop(now.take()); Ok(Value::Null) }
+            "social" => {
+                let mut now = self.galaxy.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(b) = now.as_mut() { b.seen = (args["on"] == json!(true)).then(|| Seen::start(self.own.clone(), b.app.clone())); }
+                Ok(Value::Null)
+            }
+            // "quiet": the page that listened has closed; a game's connection stays.
+            "ended" | "quiet" => {
+                let mut now = self.galaxy.lock().unwrap_or_else(|e| e.into_inner());
+                if what == "ended" || now.as_ref().is_some_and(|b| !b.game) { drop(now.take()); }
+                Ok(Value::Null)
+            }
             _ => Err(says("This store does not have that")),
         }
     }

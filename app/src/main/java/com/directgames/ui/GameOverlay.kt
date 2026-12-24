@@ -100,7 +100,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
         Notes(a.notes)
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
-            val names = listOf("Game", "Frames", "Picture", "HUD", "Controls") + if (game?.origin?.store == StoreId.STEAM && !a.desktop) listOf("Steam") else emptyList()
+            val names = listOf("Game", "Frames", "Picture", "HUD", "Controls") + (game?.origin?.store?.takeIf { (it == StoreId.STEAM || it == StoreId.GOG) && !a.desktop }?.let { listOf(it.short) } ?: emptyList())
             var tab by remember { mutableIntStateOf(Settings.menuTab.coerceIn(names.indices)) }
             fun go(to: Int) { tab = to; Settings.menuTab = to; a.picks.open = null }
             // Settings are no Compose state; reading this redraws the lines after a change. They stay the
