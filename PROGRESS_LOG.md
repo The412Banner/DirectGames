@@ -3,6 +3,13 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
+
+## 2026-12-23 11:32 PM EST - user feedback build (feat/stores b420ab8a, run 51508777590)
+- User tested while I did: likes it; asked for Orientation (in, Settings > Screen), layouts import/builder (in: Winlator .icp/.icpx, 71 shared ones all read, own editor in game and in Options, share as .icp), closing texts (Closing the game / Syncing saves with Steam / Backing up saves), Saves page tabs (Added + each store).
+- Device-proven tonight with the real Steam account: library 130, installs to SD (90 MB/s), SteamLite (17 s to the game, 120 fps, clean end), Goldberg (and the game's own DLL back afterwards), guides in the game, keyboard and mouse mode.
+- Fixed from tests: achievements list while SteamLite runs; Windows gets the phone's language (LC_ALL).
+- Open: cloud saves with a real save (after a quit the look seemed not to run), achievement notes, Lossless.dll from Steam, Epic/GOG (asked: may sign out BL), Amazon/Xbox need the user's sign-in.
+
 ## 2026-12-23 11:05 PM EST - 0.0.4 (0dee5470) installed on the Odin, Steam works with a real account
 - Signed in with Bannerlator's Steam sign-in (user: yes, for tests), 130 games with covers, "the static speaks my name" installed on the SD card.
 - Next: starts with SteamLite/Goldberg/exe, achievements, cloud, friends, Lossless.dll; next build has Orientation (user order 11:03 PM), "No games found", focus in the install sheet.
