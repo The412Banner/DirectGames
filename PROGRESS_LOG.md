@@ -1,6 +1,6 @@
 # Progress log
 
-Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's hidden version code keeps counting up (0.0.1 = 23), or the phone would refuse the update.
+Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 ## 2026-12-23 9:08 PM EST — v0.0.1, first called 0.9.0 (building): Android games in the library, menus walked through by a test
 - Owner: menus still hid lines when scrolled past an open list and back (video 8:52 PM); very thin lines between choices; Android games in Add game (9:06 PM).
