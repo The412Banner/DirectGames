@@ -207,7 +207,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
         val picks = remember(tab) { Picks() }
         val place = remember(tab, title) { ListPlace() }
         FocusFirst(start, title to tab)
-        Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = if (tabs.isEmpty()) Alignment.Center else Alignment.TopCenter) {
             Column(
                 // Taps on the panel itself must not close it.
                 Modifier.widthIn(max = 520.dp).fillMaxWidth()

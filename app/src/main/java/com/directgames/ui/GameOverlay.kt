@@ -77,7 +77,8 @@ fun GameOverlay(a: GameActivity) = AppTheme {
             FocusFirst(list, tab to a.lost, a.lines[tab].focus)
             DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
             Column(
-                Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 420.dp).fillMaxWidth()
+                // Hangs from the top, so that title and tabs stay put while the lines below come and go.
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 420.dp).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
                         val step = shoulder(e)
                         if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) go((tab + step + names.size) % names.size)

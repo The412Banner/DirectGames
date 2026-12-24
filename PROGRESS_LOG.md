@@ -1,5 +1,10 @@
 # Progress log
 
+## 2026-12-23 8:47 PM EST — v0.8.3 (building): menus that stay in place
+- Owner (video 8:42 PM): after choosing something the menu's top line was sometimes cut off. Cause: an opening list scrolled the menu to make room and nothing brought it back.
+- `ui/ListPlace.kt`: a menu always comes to rest with a whole line at its top (at its end too), an open list keeps its own line in view, closing it returns to the place before. Title and tabs hang from the top and no longer move when the number of lines changes.
+- Frame generation gives back the frame limit from before when it is switched off. The suggestion uses the best ten seconds of the last two minutes, so films at 30 do not count, and no longer appears by itself in an open menu.
+
 ## 2026-12-23 8:43 PM EST — v0.8.2 (9f9c803e, run 51484333786 green, WipeCheck SAFE, sha e7c53817, INSTALLED 8:42 PM EST)
 - Evenness measured in the owner's DiRT run on v0.8.1 (WFG ×2, 60 -> 120): in steady driving all of about 1200 pictures in ten seconds stood for exactly one refresh (1203/1203, 1204/1204), none late. The display really runs at 120.4 Hz and the limiter follows it (16.61 ms). WFG costs 1.4-2.8 ms of graphics time per game frame.
 
