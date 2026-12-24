@@ -208,14 +208,17 @@ class GameActivity : ComponentActivity() {
             if (ending) r.stop()
             // Wine's desktop stays open when the game is gone, so the game itself is watched.
             var quiet = 0
+            // Kept here: the count goes with the game's window.
+            var frames = 0L
             while (r.isAlive() && quiet < 5) {
                 Thread.sleep(1000)
                 val s = Screen.stats()
+                frames = maxOf(frames, s.frames)
                 val early = System.currentTimeMillis() - began < 8_000
                 quiet = if (early || s.windows || r.gameRuns()) 0 else quiet + 1
                 if (engine == null && s.games > 0) engine = if (s.openGl) "OpenGL" else r.engine()
             }
-            val shown = Screen.stats().frames > 0
+            val shown = frames > 0
             if (shown || ending) ui.post { closing() }
             val why = refused ?: r.reason()
             if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
@@ -225,7 +228,7 @@ class GameActivity : ComponentActivity() {
             }
             val missing = r.missing()
             r.stop()
-            Logs.end(this, r.record, entry, Screen.stats().frames, if (ending) "closed by the user" else if (shown) "by itself" else why)
+            Logs.end(this, r.record, entry, frames, if (ending) "closed by the user" else if (shown) "by itself" else why)
             // The log names a file we can bring: get it and try once more.
             if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
                 runner = null

@@ -27,6 +27,9 @@ object Scrub {
     private val long = Regex("[A-Za-z0-9_\\-]{88,}")
     private val steam64 = Regex("\\b(76561)(\\d{8})(\\d{4})\\b")
     private val steam3 = Regex("\\[U:1:(\\d+)]")
+    /** The same account as a plain number, the way Steam names its folders and writes some lines. */
+    private val short = Regex("(?i)(\\buserdata[/\\\\]+|\\bfor user |\\baccount ?id[\\s:=\"]+)(\\d{5,10})\\b")
+    private val home = Regex("(?<![0-9.])(?:192\\.168|10\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}(?![0-9.])")
     private val outside = Regex("(?i)(external\\s+(?:ip\\s+)?address\\s*[:=]?\\s*['\"]?|external\\s+ip\\s*[:=]?\\s*['\"]?)([0-9A-Fa-f:.]{7,})")
     private val login = Regex("(OnLoginStateChange |OnLoginUsersChanged )(\\S.*)$")
 
@@ -45,9 +48,13 @@ object Scrub {
     fun learnSteam(windows: File) {
         val f = File(windows, "drive_c/Program Files (x86)/Steam/config/loginusers.vdf").takeIf { it.isFile } ?: return
         runCatching { learn(Regex("\"(?:AccountName|PersonaName)\"\\s+\"([^\"]*)\"").findAll(f.readText()).map { it.groupValues[1] }.toList()) }
+        runCatching { learn(Regex("\"(7656119\\d{10})\"").findAll(f.readText()).map { number(it.groupValues[1]) }.toList()) }
     }
 
-    /** The phone's public addresses; private ones say nothing about anybody. */
+    /** Steam's long account number without its fixed part. */
+    fun number(steam64: String) = (steam64.toLong() - 76561197960265728L).toString()
+
+    /** The phone's public addresses; those of the home network are known by their form. */
     fun learnAddresses(context: Context) {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         runCatching { own(cm.getLinkProperties(cm.activeNetwork)?.linkAddresses.orEmpty().map { it.address }) }
@@ -79,6 +86,8 @@ object Scrub {
             // Masked, not removed: the last digits tell two accounts' lines apart.
             t = steam64.replace(t) { it.groupValues[1] + "********" + it.groupValues[3] }
             t = steam3.replace(t) { m -> m.groupValues[1].let { "[U:1:" + (if (it.length > 4) "*".repeat(it.length - 4) + it.takeLast(4) else it) + "]" } }
+            t = short.replace(t) { it.groupValues[1] + "<redacted:account>" }
+            t = home.replace(t, "<redacted:home-ip>")
             t = outside.replace(t) { it.groupValues[1] + "<redacted:ip>" }
             for (r in own) t = r.replace(t, "<redacted:ip>")
             t = login.replace(t) { it.groupValues[1] + "<redacted:account>" }

@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-23 11:59 PM EST - Brawlhalla through Steam works; two faults found while quitting it (feat/stores, build next)
+- Device-proven (24a54164): Brawlhalla with SteamLite (error 17 fixed by the record for Steamworks Shared): game menu at 120 fps, achievements list in the game (2 of 65), "Closing the game", all processes gone, logs folder filled (31 files).
+- FAULT: the frame count was read after the game's window was gone, so it was always 0 after a quit: the cloud upload was skipped ("if shown") and result.txt said "Frames: 0". Now counted while it runs.
+- FAULT: the scrubber left Steam's short account number (`userdata/N`, `for user N`) and home network addresses. Fixed + tests; older logs are cleaned again before sharing (mark ".clean" has a rule number).
+- "Record logs" was switched ON for this test in the owner's app (was off).
+- UI since 11:25 PM: same size on every phone, pinned tabs, L1/R1 L2/R2 signs, Settings > Controls and > Logs, Saves tabs, save import/export, Cancel at start, errors close by themselves, Steam online sign.
+- Next: install, quit test with cloud, share zip, editor, Get layouts, Lossless.dll from Steam. Epic/GOG wait for the owner's answer; Amazon/Xbox need his sign-in.
+
 ## 2026-12-23 11:25 PM EST - user feedback build (feat/stores b420ab8a, run 51508777590)
 - User tested while I did: likes it; asked for Orientation (in, Settings > Screen), layouts import/builder (in: Winlator .icp/.icpx, 71 shared ones all read, own editor in game and in Options, share as .icp), closing texts (Closing the game / Syncing saves with Steam / Backing up saves), Saves page tabs (Added + each store).
 - Device-proven tonight with the real Steam account: library 130, installs to SD (90 MB/s), SteamLite (17 s to the game, 120 fps, clean end), Goldberg (and the game's own DLL back afterwards), guides in the game, keyboard and mouse mode.

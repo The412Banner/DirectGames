@@ -669,11 +669,15 @@ class CoreTest {
         assertEquals("env appId=1 steamId=76561********5729 user=<redacted:account>", s.line("env appId=1 steamId=76561197960265729 user=someplayer"))
         assertEquals("token len=5 prefix=<redacted:token> suffix=<redacted:token>", s.line("token len=5 prefix=eyJhbGciOiJF suffix=SJ9.e30.AAAA"))
         assertEquals("Using JWT <redacted:jwt>", s.line("Using JWT 25484942796017334"))
-        assertEquals("[U:1:***2373] ok", s.line("[U:1:2932373] ok"))
+        assertEquals("[U:1:****6789] ok", s.line("[U:1:23456789] ok"))
+        assertEquals("saved to 'C:\\Steam/userdata/<redacted:account>/7/remotecache.vdf'", s.line("saved to 'C:\\Steam/userdata/23456789/7/remotecache.vdf'"))
+        assertEquals("local state for user <redacted:account>", s.line("local state for user 23456789"))
+        assertEquals("1", s.number("76561197960265729"))
+        assertEquals("version 11.0.19.1 and 10.0.22631.1", s.line("version 11.0.19.1 and 10.0.22631.1"))
         assertEquals("mail <redacted:email>", s.line("mail a.b@c.example"))
         assertEquals("WN_STEAM_TOKEN=<redacted:token>", s.line("WN_STEAM_TOKEN=abcdefgh"))
         assertEquals("-AUTH_PASSWORD=<redacted:token> -x", s.line("-AUTH_PASSWORD=1234567890 -x"))
-        assertEquals("from <redacted:ip> and <redacted:ip> to 192.168.1.5", s.line("from 2001:db8:12:34:aaaa::1 and 203.0.113.9 to 192.168.1.5"))
+        assertEquals("from <redacted:ip> and <redacted:ip> to <redacted:home-ip>", s.line("from 2001:db8:12:34:aaaa::1 and 203.0.113.9 to 192.168.1.5"))
         // What a log is read for stays.
         val plain = "0184:err:ole:com_get_class_object class {77a1c827-fcd2-4689-8915-9d613cc5fa3e} not registered"
         assertEquals(plain, s.line(plain))

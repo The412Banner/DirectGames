@@ -85,6 +85,8 @@ object Logs {
     }
 
     private const val CLEAN = ".clean"
+    /** Goes up when [Scrub] learns something new, so that older logs are cleaned again. */
+    private const val RULES = "2"
 
     /** Runs every file through [Scrub]; a mark says that it has been done. */
     private fun clean(context: Context, game: GameEntry?, dir: File) {
@@ -94,9 +96,9 @@ object Logs {
         // SteamLite names the account it signs in with.
         File(dir, "steam-lite.log").takeIf { it.isFile }?.let { f -> runCatching { Scrub.learn(Regex("\\b(?:user|account)=([^\\s,)<]+)").findAll(f.readText()).map { it.groupValues[1] }.toList()) } }
         val mark = File(dir, CLEAN)
-        val since = mark.lastModified()
+        val since = if (runCatching { mark.readText() }.getOrNull() == RULES) mark.lastModified() else 0L
         for (f in dir.listFiles().orEmpty()) if (f.isFile && f.name != CLEAN && (since == 0L || f.lastModified() > since)) Scrub.file(f)
-        mark.writeText("")
+        mark.writeText(RULES)
     }
 
     /** How the app itself ended, if it did during that start. */
