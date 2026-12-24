@@ -46,7 +46,7 @@ android {
     // Wine opens our Vulkan library by its path, so libraries must be real files.
     packaging { jniLibs.useLegacyPackaging = true }
     androidResources { noCompress += listOf("tzst") }
-    testOptions { unitTests { isIncludeAndroidResources = true; all { it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.testLogging.showStandardStreams = false; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } } }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { providers.gradleProperty("group").orNull?.let { g -> it.filter { if (g == "rest") { excludeTestsMatching("*.HomeTest"); excludeTestsMatching("*.MenuTest") } else includeTestsMatching("*.$g") } }; it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.testLogging.showStandardStreams = false; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 

@@ -91,10 +91,6 @@ jobs:
         with:
           gradle-version: '8.14.3'
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
-      - name: Android for the menu tests
-        id: android
-        uses: actions/cache/restore@v4
-        with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - name: App
         run: |
           gradle --configuration-cache assembleRelease ${{ (github.event_name == 'push' || inputs.small) && '-Psmall' || '' }}
@@ -103,15 +99,35 @@ jobs:
       # Handed over before the tests; a run counts only when they have passed.
       - uses: actions/upload-artifact@v4
         with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
+
+  # Beside each other and beside the app, so that a slow machine does not stop them all.
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [MenuTest, HomeTest, rest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      - name: Android for the menu tests
+        id: android
+        uses: actions/cache/restore@v4
+        with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - name: Tests
-        timeout-minutes: 9
-        run: gradle --configuration-cache testReleaseUnitTest
+        run: gradle --configuration-cache testReleaseUnitTest -Pgroup=${{ matrix.group }}
       - uses: actions/cache/save@v4
-        if: always() && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
+        if: always() && matrix.group == 'HomeTest' && steps.android.outputs.cache-hit != 'true' && hashFiles('app/build/shots/*.png') != ''
         with: { path: ~/.m2/repository/org/robolectric, key: robolectric-4.16-34 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: menu-pictures, path: app/build/shots, retention-days: 5, if-no-files-found: ignore }
+        with: { name: 'menu-pictures-${{ matrix.group }}', path: app/build/shots, retention-days: 5, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         if: failure() || cancelled()
-        with: { name: test-report, path: app/build/reports/tests, retention-days: 5, if-no-files-found: ignore }
+        with: { name: 'test-report-${{ matrix.group }}', path: app/build/reports/tests, retention-days: 5, if-no-files-found: ignore }
