@@ -4,6 +4,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 7:09 PM EST — 0.3 cut (feat/gog-tab, versionCode 26)
+- User likes the cards ("1 yes merge and release"). Resume: app run of this commit green -> install and look -> refs/backup/20261224/main-before-gog-tab -> main fast-forward -> release.yml with tag v0.3.
+
 ## 2026-12-24 7:07 PM EST — GOG tab proven on the Odin, polished (feat/gog-tab a7caf5c9, run 51690597094 all green)
 - 68e6775c on the Odin with DOOM: a pretend game reported two invented achievements, both cards came with real icons over the game and left; GOG tab with Friends, Achievements (33, still 0 unlocked on the account), Pop-ups; "Nobody has this name at GOG"; Show me online seen from outside ("Playing - DOOM + DOOM II") and gone after switching off; Store tab and Stores > GOG > Friends; quitting ends everything.
 - Polished: the name field opens only from "Add friend", the menu hides title and tabs while the keyboard is up, cards 6 dp lower.
