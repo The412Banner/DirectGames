@@ -24,9 +24,22 @@ Found by measuring (simpleperf, sched and kgsl traces, dumpsys SurfaceFlinger), 
 - Shown directly, a buffer comes back a whole refresh later: 8 instead of 5, and the game waits up to 2 ms for one the display is done with instead of drawing into one it still reads.
 - Windows are drawn on a thread of their own (dgwindows), changes go to Android from another (dghand), and the frame counter no longer sorts 10,000 numbers four times a second where the game's buffers are handed back.
 - GALLIUM_THREAD=0 as in Bannerlator: OpenGL +38 %, DirectX 7 +47 %, and a known silent crash less.
-- Speed hints also for half idle threads while the graphics chip has room, kept only if the game gets 4 % faster (DirectX 12 +30 %; DirectX 11 would lose 4 %).
+- Speed hints also for half idle threads while the graphics chip has room, kept only if the game gets 4 % faster.
+Result, installed app 1403922d on the Odin (pictures a second as each app's screen engine counted them over 15 s / slowest 1 %; one run each, 1:10-1:15 PM):
+| | 0.6 | Bannerlator | now |
+|---|---|---|---|
+| Vulkan | 3144 / 1381 | 3661 / 1834 | 4306 / 2143 |
+| OpenGL | 4297 / 1225 | 8523 / 3091 | 10208 / 3251 |
+| DirectX 12 | 4640 / 1329 | 8794 / 2711 | 9531 / 2717 |
+| DirectX 11 | 3629 / 1145 | 6469 / 2101 | 7937 / 2134 |
+| DirectX 10 | 3664 / 1169 | 6472 / 2183 | 7857 / 2189 |
+| DirectX 9 | 3775 / 1372 | 7320 / 2453 | 8453 / 2598 |
+| DirectX 8 | 3765 / 1357 | 7307 / 2400 | 8448 / 2480 |
+| DirectX 7 | 2511 / 927 | 8687 / 2311 | 8390 / 2312 |
+AIO's own result file leaves out frames shorter than 0.02 ms (src/bench.c, AIO_BENCH_MIN_FT_MS), so its averages are too low where frames come in bursts (DirectX 8 to 12). By that file DirectX 12 seemed to gain 30 % from the speed hint; really it gained nothing, and the trial rightly takes the hint back.
+Also looked at: Balatro (OpenGL, 585 a second, right colours), DiRT Showdown (menu, HDR buffers, right colours), LSFG 60 to 120 on a compressed blue-first picture. No crash in any run.
 Tried and left out: Bannerlator's kgsl poll fix (this driver no longer needs it), ntsync, no logs, no HDR: no difference.
-Builds: winedirect 51817738552 (arm64ec) and 51822032177 (x86_64), opengl 51818319000, parts 51823805662 = parts-ef9e14cb, app 51825017122.
+Builds: winedirect 51817738552 (arm64ec) and 51822032177 (x86_64), opengl 51818319000, parts 51823805662 = parts-ef9e14cb, app 51826223743 (1403922d, green). Not merged.
 
 ## 2026-12-25 10:50 AM EST — 0.6, the first public release, out at 10:53 AM
 - Owner, 10:41-10:47 AM: release 0.6, public repository, the only release shown (0.4 and 0.5 are deleted), short but full text, accurate README with the scrubbed logs and screenshots, the Mali-G57 fixes go in.
