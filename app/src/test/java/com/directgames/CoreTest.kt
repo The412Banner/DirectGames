@@ -961,4 +961,45 @@ class CoreTest {
         assertEquals("dxgi.customVendorId = 10de; dxgi.customDeviceId = 2187; d3d9.customVendorId = 10de; d3d9.customDeviceId = 2187", Mali.card("10de:2187"))
         assertNull(Mali.card(""))
     }
+
+    // ---- languages
+
+    private fun words(name: String) = org.json.JSONObject(File("src/main/text/words/$name.json").readText()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
+
+    @Test fun `every language has every text, with its gaps`() {
+        val all = words("en").keys
+        assertTrue(all.size > 600)
+        val gap = Regex("\\{#?\\}")
+        for (l in Words.languages.keys - "en") {
+            val w = words(l)
+            assertEquals("$l: missing " + (all - w.keys).take(5) + ", unknown " + (w.keys - all).take(5), all, w.keys)
+            for ((k, v) in w) {
+                assertTrue("$l: nothing for $k", v.isNotBlank())
+                assertEquals("$l: $k -> $v", gap.findAll(k).map { it.value }.sorted().toList(), gap.findAll(v).map { it.value }.sorted().toList())
+            }
+        }
+        assertEquals(Words.languages.keys, File("src/main/text/words").list()!!.map { it.removeSuffix(".json") }.toSet())
+    }
+
+    /** What the pages show has to be in the list; a new text without translations is noticed here. */
+    @Test fun `every text of the pages is in the list`() {
+        val all = words("en").keys
+        val names = setOf("DirectGames", "Steam", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
+        val call = Regex("(?:Line|Sheet|PillButton|Text|Pick|PickSome|Fold|Option|TextSheet|FilePicker|Heading)(?:<[^>]*>)?\\(\"((?:[^\"\\\\$]|\\\\.)*)\"")
+        val missing = File("src/main/java/com/directgames/ui").listFiles()!!.filter { it.extension == "kt" }.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.filter { t -> Regex("[A-Za-z]{3}").containsMatchIn(t) && t !in all && t !in names }.map { "${f.name}: $it" } }
+        assertEquals(emptyList<String>(), missing)
+    }
+
+    @Test fun `texts are shown in the user's language`() {
+        try {
+            Words.take("de", """{"On":"An","Friends":"Freunde","{#} games":"Spiele: {#}","Remove {}?":"{} entfernen?","The game needs {}":"Das Spiel braucht {}","Syncing saves with {}":"Spielstände mit {} abgleichen","There is not enough space: {} more are needed, {} are free":"Platz fehlt: {} nötig, {} frei","{#} GB":"{#} GB","{#} min":"{#} Min.","Up":"Hoch","Options > Run installer":"Optionen > Installer","Left stick {}":"Linker Stick {}","up":"hoch"}""")
+            for ((a, b) in listOf("On" to "An", "34 games" to "Spiele: 34", "‹  Friends" to "‹  Freunde", "Syncing saves with Epic (x) \$1" to "Spielstände mit Epic (x) \$1 abgleichen", "3.1 MB/s · 5 min" to "3.1 MB/s · 5 Min.", "Up + Up" to "Hoch + Hoch",
+                "There is not enough space: 1.2 GB more are needed, 3 GB are free" to "Platz fehlt: 1.2 GB nötig, 3 GB frei", "The game needs x.dll\nOptions > Run installer" to "Das Spiel braucht x.dll\nOptionen > Installer", "Left stick up" to "Linker Stick hoch",
+                "DOOM + DOOM II" to "DOOM + DOOM II", "Remove me?" to "Remove me?", "Heroes of Might" to "Heroes of Might", "" to "")) assertEquals(b, Words.of(a))
+            assertEquals("Wine {} entfernen?", Words.of("Remove {}?", "Wine {}"))
+            assertEquals("Gone: x", Words.of("Gone: {}", "x"))
+        } finally { Words.take("en", "{}") }
+        fun near(t: String) = Words.nearest(java.util.Locale.forLanguageTag(t))
+        for ((a, b) in listOf("de-AT" to "de", "zh-Hant-TW" to "zh-TW", "zh-Hans-CN" to "zh-CN", "zh-Hant-HK" to "zh-HK", "zh" to "zh-CN", "pt-AO" to "pt-PT", "pt-BR" to "pt-BR", "es-MX" to "es-419", "es-ES" to "es", "nn-NO" to "nb", "id-ID" to "id", "in" to "id", "sr-RS" to "en", "en-GB" to "en")) assertEquals(a, b, near(a))
+    }
 }

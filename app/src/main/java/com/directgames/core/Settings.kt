@@ -93,6 +93,11 @@ object Settings {
     fun online(s: com.directgames.stores.StoreId) = data.optBoolean(s.name.lowercase() + "Online")
     fun online(s: com.directgames.stores.StoreId, on: Boolean) = set(s.name.lowercase() + "Online", on)
 
+    /** One of [Words.languages]; empty: the phone's. */
+    var language: String
+        get() = data.optString("language")
+        set(v) = set("language", v)
+
     /** Achievements and messages come in as cards over the game. */
     var popups: Boolean
         get() = data.optBoolean("popups", true)
@@ -145,7 +150,7 @@ object Settings {
 
     /** Logs of every start, and where they go: Logs.DOCUMENTS, Logs.DOWNLOADS or a folder. */
     var logs: Boolean
-        get() = data.optBoolean("logs")
+        get() = data.optBoolean("logs", true)
         set(v) = set("logs", v)
 
     var logPlace: String

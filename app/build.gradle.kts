@@ -43,6 +43,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     // libbannerin.so: the app side of our Direct controller, built in the Bannerlator repo.
     sourceSets["main"].jniLibs.srcDir("prebuilt")
+    // assets/ is filled by pack/; the texts in all languages are source.
+    sourceSets["main"].assets.srcDir("src/main/text")
     // Wine opens our Vulkan library by its path, so libraries must be real files.
     packaging { jniLibs.useLegacyPackaging = true }
     androidResources { noCompress += listOf("tzst") }

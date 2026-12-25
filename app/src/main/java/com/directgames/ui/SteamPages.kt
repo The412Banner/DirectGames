@@ -1,6 +1,7 @@
 package com.directgames.ui
 
 import android.annotation.SuppressLint
+import com.directgames.core.Words
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import android.webkit.WebResourceRequest
@@ -122,7 +123,7 @@ fun FriendsSheet(store: StoreId = StoreId.STEAM, onClose: () -> Unit) {
         Shelf.few.asExecutor().execute { Galaxy.listen() }
         onDispose { Shelf.few.asExecutor().execute { Galaxy.quiet() } }
     }
-    Sheet("${store.title} friends", onClose) { SteamLines(null, place) }
+    Sheet(Words.of("{} friends", store.title), onClose) { SteamLines(null, place) }
 }
 
 /** GOG: somebody new by name, and who has asked. */
@@ -142,19 +143,19 @@ private fun Requests(news: Int, onChange: () -> Unit) {
         }
     }
     val keyboard = LocalSoftwareKeyboardController.current
-    fun add() { val n = name.trim(); if (n.isNotEmpty()) { keyboard?.hide(); go("Asked $n", "invite", JSONObject().put("name", n)) } }
+    fun add() { val n = name.trim(); if (n.isNotEmpty()) { keyboard?.hide(); go(Words.of("Asked {}", n), "invite", JSONObject().put("name", n)) } }
     // The field only when it is wanted: with it in front the keyboard would come up by itself.
     var adding by remember { mutableStateOf(false) }
     Line("Add friend") { adding = !adding; says = null }
     if (adding) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(name, { name = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("GOG name") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
-        PillButton("Ask", main = true) { add() }
+        PillButton("Send request", main = true) { add() }
     }
     says?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = Color.White) }
     val (list, _) = answer("requests", JSONObject(), news)
     for (r in list.objects()) {
         Entry(r.text("avatar"), r.text("name"), "Wants to be your friend", Cyan, true, "Accept") { go("${r.text("name")} is your friend now", "accept", JSONObject().put("id", r.text("id"))) }
-        Line("Decline ${r.text("name")}") { go("Declined", "decline", JSONObject().put("id", r.text("id"))) }
+        Line(Words.of("Decline {}", r.text("name"))) { go("Declined", "decline", JSONObject().put("id", r.text("id"))) }
     }
 }
 
@@ -214,13 +215,13 @@ private fun Chat(id: String, news: Int) {
 
 @Composable
 private fun Achievements(app: String) {
-    val (list, wrong) = answer("achievements", JSONObject().put("app", app).put("language", java.util.Locale.getDefault().toLanguageTag()))
+    val (list, wrong) = answer("achievements", JSONObject().put("app", app).put("language", Words.locale.toLanguageTag()))
     if (!Waiting(list, wrong, "This game has none")) return
     val all = list.objects()
     val (have, open) = all.partition { it.optLong("time") > 0 }
     var shown by remember { mutableIntStateOf(40) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("${have.size} of ${all.size}", color = Color.White, fontWeight = FontWeight.Bold)
+        Text(Words.of("{} of {}", "${have.size}", "${all.size}"), color = Color.White, fontWeight = FontWeight.Bold)
         LinearProgressIndicator({ have.size / all.size.toFloat() }, Modifier.fillMaxWidth().height(5.dp), gapSize = 0.dp, drawStopIndicator = {})
     }
     val sorted = have.sortedByDescending { it.optLong("time") } + open

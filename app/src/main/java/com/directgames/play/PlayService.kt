@@ -1,5 +1,6 @@
 package com.directgames.play
 
+import com.directgames.core.Words
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,7 +16,7 @@ class PlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("play", "Running game", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("play", Words.of("Running game"), NotificationManager.IMPORTANCE_LOW))
         startForeground(1, notice(this, intent?.getStringExtra("name") ?: "DirectGames", false))
         return START_NOT_STICKY
     }
@@ -23,7 +24,7 @@ class PlayService : Service() {
     companion object {
         private fun notice(context: Context, name: String, paused: Boolean): Notification {
             val open = PendingIntent.getActivity(context, 0, Intent(context, GameActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-            return Notification.Builder(context, "play").setSmallIcon(R.drawable.icon_small).setContentTitle(name).setContentText(if (paused) "Paused" else null).setContentIntent(open).setOngoing(true).build()
+            return Notification.Builder(context, "play").setSmallIcon(R.drawable.icon_small).setContentTitle(name).setContentText(if (paused) Words.of("Paused") else null).setContentIntent(open).setOngoing(true).build()
         }
 
         fun paused(context: Context, name: String, paused: Boolean) = context.getSystemService(NotificationManager::class.java).notify(1, notice(context, name, paused))

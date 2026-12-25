@@ -1,6 +1,5 @@
 package com.directgames.ui
 
-import android.widget.Toast
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -64,7 +63,7 @@ private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) 
     open?.let { t ->
         if (t == PartType.FEX) TranslatorSheet(Translation(null), { open = null }, { k -> open = null; files { addType = k; adding = true } }) { version++ }
         else if (t == PartType.DXVK) DirectXSheet(null, { open = null }, { open = null; files { addType = t; adding = true } }) { version++ }
-        else PartChooser(t, Settings.part(t), "$RECOMMENDED (${Components.recommended(t)?.name ?: Components.PHONE_DRIVER})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
+        else PartChooser(t, Settings.part(t), Words.of(RECOMMENDED) + " (${Words.of(Components.recommended(t)?.name ?: Components.PHONE_DRIVER)})", { open = null }, removable = true, onAdd = { open = null; files { addType = t; adding = true } }) {
             Settings.setPart(t, it); version++; open = null
         }
     }
@@ -88,7 +87,7 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
             busy = null
             // A Wine of the other kind is for the games that ask for it, not for all at once.
             r.onSuccess { if (it.type != PartType.WINE || it.kind == Kind.ARM) Settings.setPart(it.type, it.name) }
-            Toast.makeText(activity, r.fold({ "${it.name} added" }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, r.fold({ Words.of("Added") + ": ${it.name}" }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
             if (r.isSuccess) onClose()
         }
     }
@@ -139,7 +138,7 @@ fun PartChooser(type: PartType, current: String?, none: String, onClose: () -> U
 }
 
 @Composable
-private fun RemovePart(p: Part, onClose: () -> Unit, onGone: () -> Unit) = Sheet("Remove ${p.name}?", onClose, bottom = {
+private fun RemovePart(p: Part, onClose: () -> Unit, onGone: () -> Unit) = Sheet(Words.of("Remove {}?", p.name), onClose, bottom = {
     PillButton("Keep") { onClose() }
     PillButton("Remove", main = true) { Components.remove(p); onGone() }
 }) {}
@@ -245,7 +244,7 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
             Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
             // Others than ours cannot run a whole Wine on Android yet (native/box64).
             if (what.wine?.kind == Kind.X86) Line(Box64.NAME, "Built in", chosen = true) {}
-            else PartLines(type, what.own(type), "$RECOMMENDED (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
+            else PartLines(type, what.own(type), Words.of(RECOMMENDED) + " (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
         }
     }
 }
@@ -283,6 +282,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
             version.let {
                 when (tab) {
                     0 -> {
+                        Pick("Language", listOf(Option("Phone's language", "")) + Words.languages.map { (tag, name) -> Option(name, tag) }, Settings.language) { Settings.language = it; Words.load(activity.applicationContext); version++ }
                         Pick("Orientation", listOf(Option("Auto", "auto"), Option("Landscape", "landscape"), Option("Portrait", "portrait")), Settings.orientation) { Settings.orientation = it; activity.turn(); version++ }
                         Pick("Picture size", listOf(recommended(GameEntry.DEFAULT_SIZE)) + sizes, Settings.size) { Settings.size = it; version++ }
                         LimitPick(Settings.limit, null, Look(), 0, remember { rates(activity) }) { Settings.limit = it ?: 0; version++ }
@@ -378,8 +378,8 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
             // Only a folder our own download list made is taken away with the game.
             val files = remember { Downloads.ours(game) }
             var busy by remember { mutableStateOf(false) }
-            if (busy) Sheet(if (files != null) "Uninstalling ${game.name}" else "Removing ${game.name}", {}) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
-            else Sheet((if (files != null) "Uninstall " else "Remove ") + "${game.name}?", { open = "" }, bottom = {
+            if (busy) Sheet(Words.of(if (files != null) "Uninstalling {}" else "Removing {}", game.name), {}) { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+            else Sheet(Words.of(if (files != null) "Uninstall {}" else "Remove {}", game.name) + "?", { open = "" }, bottom = {
                 PillButton("Keep") { open = "" }
                 PillButton(if (files != null) "Uninstall" else "Remove", main = true) {
                     busy = true
@@ -494,10 +494,10 @@ private fun WindowsPartsSheet(activity: MainActivity, start: GameEntry, onClose:
     }
 }
 
-internal fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(t))
+internal fun day(t: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, Words.locale).format(java.util.Date(t))
 
 /** How a game's saves stand in its store's cloud. */
-private fun cloud(s: CloudSaves.State) = when { s.both -> "Which saves?"; s.problem != null -> s.problem; s.at > 0 -> "Cloud, " + day(s.at); else -> "Not in the cloud yet" }
+private fun cloud(s: CloudSaves.State) = when { s.both -> "Which saves?"; s.problem != null -> s.problem; s.at > 0 -> Words.of("Cloud, {}", day(s.at)); else -> "Not in the cloud yet" }
 
 /** All games with the date of their newest backup. */
 @Composable

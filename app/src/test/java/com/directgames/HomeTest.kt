@@ -104,6 +104,24 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onNodeWithText("Friends").assertExists()
     }
 
+    private fun speaks(l: String) { com.directgames.core.Words.take(l, File("src/main/text/words/$l.json").readText()); rule.waitForIdle() }
+    private fun w(t: String) = com.directgames.core.Words.of(t)
+
+    @Test fun `the pages in other languages`() {
+        try {
+            for (l in listOf("de", "ar", "ja", "ru")) {
+                speaks(l)
+                rule.onAllNodesWithText(w("Games")).onFirst().performClick(); rule.waitForIdle(); shot("$l-games")
+                rule.onNodeWithText(w("Options")).performClick(); rule.waitForIdle(); shot("$l-options")
+                rule.onAllNodesWithText(w("Store")).onFirst().performClick(); rule.waitForIdle(); shot("$l-options-store")
+                rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+                rule.onAllNodesWithText(w("Settings")).onFirst().performClick(); rule.waitForIdle(); shot("$l-settings")
+                rule.onNodeWithText(w("Language")).assertExists()
+                rule.onNodeWithText(w("Controls")).performScrollTo().performClick(); rule.waitForIdle(); shot("$l-controls")
+            }
+        } finally { com.directgames.core.Words.take("en", "{}") }
+    }
+
     @Test fun `a Steam game asks how to start`() {
         rule.onNodeWithText("Play").performClick(); rule.waitForIdle()
         shot("start")

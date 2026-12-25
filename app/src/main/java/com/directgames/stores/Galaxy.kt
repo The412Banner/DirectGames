@@ -21,7 +21,7 @@ object Galaxy {
     fun on(game: GameEntry) = game.origin?.store == StoreId.GOG && game.origin.options["online"] != "off"
 
     private val dir get() = File(Paths.files, "galaxy")
-    private fun args() = JSONObject().put("folder", dir.path).put("language", java.util.Locale.getDefault().toLanguageTag()).put("online", com.directgames.core.Settings.online(StoreId.GOG))
+    private fun args() = JSONObject().put("folder", dir.path).put("language", com.directgames.core.Words.locale.toLanguageTag()).put("online", com.directgames.core.Settings.online(StoreId.GOG))
 
     /** Messages come in while the friends are open outside a game. */
     fun listen() { runCatching { Shelf.store(StoreId.GOG).ask("listen", args()) } }

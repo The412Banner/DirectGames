@@ -19,7 +19,7 @@ object Launch {
         val other = programs(o).firstOrNull { it.name == o.options["program"] }
         JSONObject().put("app", o.app).put("version", o.version).put("options", JSONObject(o.options)).put("folder", place(game).path).put("exe", other?.let { File(place(game), it.exe).path } ?: game.exe)
             .put("prefix", File(game.folder, "windows").path).put("parts", File(Paths.files, "stores/parts").apply { mkdirs() }.path)
-            .put("language", java.util.Locale.getDefault().toLanguageTag()).put("arguments", JSONArray((if (other != null) Runner.split(other.arguments) else emptyList()) + Runner.startOptions(game.arguments).second))
+            .put("language", com.directgames.core.Words.locale.toLanguageTag()).put("arguments", JSONArray((if (other != null) Runner.split(other.arguments) else emptyList()) + Runner.startOptions(game.arguments).second))
     }
 
     class Program(val name: String, val exe: String, val arguments: String, val folder: String?)

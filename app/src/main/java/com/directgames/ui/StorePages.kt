@@ -1,13 +1,13 @@
 package com.directgames.ui
 
 import android.annotation.SuppressLint
+import com.directgames.core.Words
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -335,7 +335,7 @@ fun InstallSheet(game: Owned, onClose: () -> Unit) {
     val fits = bytes < free
     Sheet(game.title, onClose, part = o != null, bottom = {
         if (o != null) {
-            Text(size(bytes) + if (fits) "" else ", not enough space", Modifier.weight(1f).padding(start = 8.dp).align(Alignment.CenterVertically), color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+            Text(Words.of(size(bytes)) + if (fits) "" else Words.of(", not enough space"), Modifier.weight(1f).padding(start = 8.dp).align(Alignment.CenterVertically), color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
             PillButton("Install", main = true, enabled = fits) { Downloads.add(Downloads.Item(game, Downloads.folder(place.dir, game.title), language ?: o.languages.firstOrNull { it.on }?.id, chosen.toList(), update = false)); onClose() }
         } else if (problem != null) PillButton("Again", main = true) { again++ }
     }) {
@@ -343,7 +343,7 @@ fun InstallSheet(game: Owned, onClose: () -> Unit) {
             problem != null -> Text(problem!!, Modifier.padding(12.dp), color = Color.White)
             o == null -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
             else -> {
-                Pick("Where", places.map { Option(it.name, it, size(Downloads.free(it.dir)) + " free") }, place) { place = it }
+                Pick("Where", places.map { Option(it.name, it, Words.of("{} free", Words.of(size(Downloads.free(it.dir))))) }, place) { place = it }
                 if (o.languages.size > 1) Pick("Language", o.languages.map { Option(it.name, it.id) }, language ?: o.languages.firstOrNull { it.on }?.id ?: o.languages[0].id) { language = it }
                 if (o.extras.isNotEmpty()) PickSome("Extras", o.extras.map { Option(it.name, it.id, size(it.bytes)) }, chosen) { x -> extras = if (x in chosen) chosen - x else chosen + x }
             }
@@ -398,7 +398,7 @@ fun DownloadsSheet(onClose: () -> Unit) {
                 Downloads.State.LOADING -> if (still && i.part > 0.95f) (if (i.folder.path.startsWith("/storage/emulated")) "Finishing" else "Writing to the SD card") else if (i.speed > 0) "${"%.1f".format(i.speed / 1e6)} MB/s" + (i.minutes?.let { if (it < 60) " · $it min" else " · ${it / 60} h ${it % 60} min" } ?: "") else "Starting"
                 Downloads.State.WAITING -> "Waiting"; Downloads.State.PAUSED -> "Paused"; else -> ""
             }
-            Text(line + if (i.total > 0 && i.says == null) " · ${size(i.done)} of ${size(i.total)}" else "", color = if (i.state == Downloads.State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            Text(line + if (i.total > 0 && i.says == null) " · " + Words.of("{} of {}", Words.of(size(i.done)), Words.of(size(i.total))) else "", color = if (i.state == Downloads.State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
         }
     }
 }

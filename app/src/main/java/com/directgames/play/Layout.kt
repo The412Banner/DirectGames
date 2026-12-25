@@ -112,7 +112,7 @@ class Layout(val id: String, val name: String, val items: List<Item>, val pictur
                 val shape = if (c.wide > 0) Item.Shape.LONG else Item.Shape.ROUND
                 Item(c.kind, c.acts, c.x / w, c.y / h, c.r / u / when (c.kind) { Kind.CROSS -> 7f; Kind.STICK -> 6f; else -> shape.halfH }, shape)
             }
-            return Layout("l" + System.currentTimeMillis().toString(36), free(if (l.own) l.name else "My " + l.name.lowercase()), items, l.pictures, l.accent).also { it.save() }
+            return Layout("l" + System.currentTimeMillis().toString(36), free(if (l.own) l.name else com.directgames.core.Words.of("My {}", com.directgames.core.Words.of(l.name).lowercase())), items, l.pictures, l.accent).also { it.save() }
         }
 
         fun read(o: JSONObject, id: String): Layout {

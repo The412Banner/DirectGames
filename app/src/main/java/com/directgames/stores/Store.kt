@@ -44,7 +44,7 @@ data class Part(val id: String, val name: String, val bytes: Long, val on: Boole
 /** What an installation would be: bytes on disk and over the net, without the extras. */
 class Offer(val version: String, val bytes: Long, val download: Long, val languages: List<Part>, val extras: List<Part>) {
     /** The phone's language, if the game has it: stores write "german", "de" or "de-DE". */
-    fun own(l: java.util.Locale = java.util.Locale.getDefault()): String? {
+    fun own(l: java.util.Locale = com.directgames.core.Words.locale): String? {
         val names = listOf(l.toLanguageTag(), l.language, l.getDisplayLanguage(java.util.Locale.ENGLISH)).map { it.lowercase() }
         return names.firstNotNullOfOrNull { n -> languages.firstOrNull { it.id.lowercase() == n || it.name.lowercase() == n } }?.id ?: languages.firstOrNull { it.id.lowercase().startsWith(names[1] + "-") }?.id
     }

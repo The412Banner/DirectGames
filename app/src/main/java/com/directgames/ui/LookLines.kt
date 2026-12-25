@@ -3,7 +3,6 @@ package com.directgames.ui
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -27,7 +26,7 @@ internal fun named(names: List<String>) = names.mapIndexed { i, n -> Option(n, i
 @Composable
 fun LosslessPicker(onClose: () -> Unit, onPick: (java.io.File) -> Unit) {
     var choose by remember { mutableStateOf(StoreId.STEAM !in Shelf.accounts) }
-    if (choose) { FilePicker("Choose Lossless.dll", onClose, folder = false, accept = { it.extension.equals("dll", true) }, onPick = onPick); return }
+    if (choose) { FilePicker("Choose a file", onClose, folder = false, accept = { it.extension.equals("dll", true) }, onPick = onPick); return }
     // Whoever owns Lossless Scaling at Steam need not look for the file.
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
@@ -35,7 +34,7 @@ fun LosslessPicker(onClose: () -> Unit, onPick: (java.io.File) -> Unit) {
         val r = withContext(Dispatchers.IO) { runCatching { Shelf.store(StoreId.STEAM).ask("file", org.json.JSONObject().put("app", "993090").put("name", "Lossless.dll").put("to", to.path)); to } }
         r.onSuccess { onPick(it) }.onFailure { problem = it.message ?: "No connection" }
     }
-    Sheet("Lossless.dll from Steam", onClose, bottom = if (problem != null) ({ PillButton("Choose a file", main = true) { choose = true } }) else null) {
+    Sheet("Lossless.dll (Steam)", onClose, bottom = if (problem != null) ({ PillButton("Choose a file", main = true) { choose = true } }) else null) {
         val p = problem
         if (p != null) Text(p, Modifier.padding(12.dp), color = Color.White) else LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
     }

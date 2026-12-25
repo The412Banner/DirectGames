@@ -1,7 +1,7 @@
 package com.directgames.ui
 
 import android.content.Context
-import android.widget.Toast
+import com.directgames.core.Words
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -82,7 +82,7 @@ fun LayoutLines(id: String?, game: Boolean, onEdit: () -> Unit, onPick: (String?
     // It stays open: there may be more to look at.
     if (get) GetLayouts({ get = false; version++ }) { l -> version++; onPick(l.id) }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Layout.settle() } }
-    if (remove) Sheet("Delete ${now.name}?", { remove = false }, bottom = { PillButton("Keep") { remove = false }; PillButton("Delete", main = true) { Layout.remove(now); remove = false; version++; onPick(null) } }) {}
+    if (remove) Sheet(Words.of("Delete {}?", now.name), { remove = false }, bottom = { PillButton("Keep") { remove = false }; PillButton("Delete", main = true) { Layout.remove(now); remove = false; version++; onPick(null) } }) {}
 }
 
 private fun share(c: Context, l: Layout) {

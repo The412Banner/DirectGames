@@ -1,6 +1,7 @@
 package com.directgames.ui
 
 import android.graphics.BitmapFactory
+import com.directgames.core.Words
 import android.os.Build
 import android.provider.Settings as SystemSettings
 import android.view.InputDevice
@@ -69,7 +70,10 @@ val Cyan = Color(0xFF22D3EE)
 val Indigo = Color(0xFF6366F1)
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
+fun AppTheme(content: @Composable () -> Unit) = CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (Words.rightToLeft) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) { Theme(content) }
+
+@Composable
+private fun Theme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
         primary = Cyan, onPrimary = Color(0xFF00252C), secondary = Indigo, onSecondary = Color.White, background = Night, onBackground = Color.White,
         surface = Color(0xFF131A2A), onSurface = Color.White, onSurfaceVariant = Color(0xFFB6C2D9), outline = Color(0x40FFFFFF), error = Color(0xFFFF8A8A),

@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 7:35 PM EST — the app in 32 more languages, logs on by default (feat/languages, build running)
+- 0.3 is out: main = d9d3a692, release run 51692137391, tag v0.3, asset = file on the Odin (cb89d87d); backup refs/backup/20261224/main-before-gog-tab.
+- User: "we have all language support like we do bannerlator? if not we need it thoroughly", "let's make logs on by default going forward".
+- core/Words.kt: the code stays English, texts are translated when shown (ui/Text.kt stands before every Text and Toast), also sentences with names or numbers in them and the engine's messages; app/src/main/text/words/*.json, 604 texts, the same 32 languages as Bannerlator with its terms; Settings > Screen > Language, otherwise the phone's; Arabic from right to left; dates, game language and stores follow the choice. Tests: every language has every text with its gaps, every text of the pages is in the list, pages drawn in German, Arabic, Japanese, Russian. AI translations, not read by native speakers.
+- Cyberpunk 2077 (added by hand, 108 s, 100 fps in the menu): the user lost the sound at the main menu. The phone's stream ran on; one "esync_set_event write: Bad file descriptor" in the same second (511925.583). Suspicion: a signal closed twice. To do: measure with the game, esync against "Wine server".
+
 ## 2026-12-24 7:09 PM EST — 0.3 cut (feat/gog-tab, versionCode 26)
 - User likes the cards ("1 yes merge and release"). Resume: app run of this commit green -> install and look -> refs/backup/20261224/main-before-gog-tab -> main fast-forward -> release.yml with tag v0.3.
 

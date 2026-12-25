@@ -1,6 +1,7 @@
 package com.directgames.ui
 
 import android.content.Context
+import com.directgames.core.Words
 import android.graphics.BitmapFactory
 import android.os.StatFs
 import android.os.storage.StorageManager
@@ -51,7 +52,7 @@ fun storages(context: Context): List<Storage> {
         Storage(
             if (v.isRemovable) storageName(true, text, twice) else name,
             if (!v.isRemovable) R.drawable.internal else if (name == "USB drive") R.drawable.usb else R.drawable.sdcard,
-            runCatching { Formatter.formatShortFileSize(context, StatFs(dir.path).availableBytes) + " free" }.getOrDefault(""), dir,
+            runCatching { Words.of("{} free", Formatter.formatShortFileSize(context, StatFs(dir.path).availableBytes)) }.getOrDefault(""), dir,
         )
     }
 }

@@ -1,5 +1,6 @@
 package com.directgames.stores
 
+import com.directgames.core.Words
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,7 +25,7 @@ class LoadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("load", "Downloads", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("load", Words.of("Downloads"), NotificationManager.IMPORTANCE_LOW))
         startForeground(2, note())
         if (awake == null) {
             awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "directgames:load").apply { acquire(12 * 3600_000L) }
@@ -38,7 +39,7 @@ class LoadService : Service() {
     private fun note(): Notification {
         val i = Downloads.current
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Builder(this, "load").setSmallIcon(R.drawable.icon_small).setContentTitle(i?.game?.title ?: "Downloads").setContentText(i?.says ?: i?.let { "${(it.part * 100).toInt()} %" })
+        return Notification.Builder(this, "load").setSmallIcon(R.drawable.icon_small).setContentTitle(i?.game?.title ?: Words.of("Downloads")).setContentText(i?.says?.let { Words.of(it) } ?: i?.let { "${(it.part * 100).toInt()} %" })
             .setProgress(1000, ((i?.part ?: 0f) * 1000).toInt(), i == null || i.total == 0L).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).build()
     }
 
