@@ -2,6 +2,8 @@
 
 DirectGames is an Android app that plays Windows games. It brings everything they need, connects to your game stores, and shows each game's picture directly on the display, without the Linux desktop system that apps of this kind usually put in between.
 
+> **A side project and an experiment.** DirectGames is an attempt at a lightweight emulator that is simple for everyone: new users can pick a game and play, advanced users can still change what they like, and it stays easy on the device's storage. It is developed next to other projects, so expect rough edges and changes.
+
 It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early version. Most testing has been on Snapdragon devices; on Mali phones a handful of games is known to run.
 
 **Download:** the newest version is under [Releases](../../releases/latest), 105 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
