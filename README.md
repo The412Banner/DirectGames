@@ -8,7 +8,7 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early v
 
 **Download:** the newest version is under [Releases](../../releases/latest), 105 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
 
-Some phones give full speed only to games and test programs they know by name. The files with PuBG, AnTuTu, CrossFire, Ludashi or Genshin at the end are the same app under such a name; take one of them if games are held back. A phone can hold each name only once.
+Some phones give full speed only to games and test programs they know by name. The files with PuBG, AnTuTu, AnTuTu-Full, CrossFire, Ludashi or Genshin at the end are the same app under such a name; take one of them if games are held back. A phone can hold each name only once.
 
 ## Screenshots
 
@@ -23,6 +23,7 @@ Some phones give full speed only to games and test programs they know by name. T
 ## Highlights
 
 - **No X11 and no Wayland.** Similar apps run a display server between Wine and the screen. DirectGames has its own display driver for Wine, [WineDirect](docs/WINEDIRECT.md), which talks to the app directly. The app hands each finished frame to Android without copying it.
+- **Little lost on the way to the display.** From 0.7 on, the display chip of Snapdragon phones can show a game's pictures by itself, and the graphics chip is left to the game: 1.4 to 3.3 times as many frames as 0.6 in a test cube, see [Speed](#speed).
 - **GOG games online without GOG Galaxy.** A small helper answers the game in Galaxy's place, with the sign-in you already have in the app. In DOOM + DOOM II it took 26 MB of memory, against about 2.8 GB for the Galaxy client.
 - **No containers to manage.** Pick a game and play. Every game gets its own small Windows folder by itself, about 5 MB, because Wine and the other large files are stored once and shared.
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
@@ -42,7 +43,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - Cloud saves, automatic backups, and save backups brought over from Bannerlator
 - Installers, mod loaders beside a game, and a Windows desktop for when you need one
 - Microsoft's DirectX and Visual C++ files fetched by themselves when a game asks for them
-- Games made with .NET and XNA: what they need is fetched at the first start
+- Games made with .NET and XNA (from 0.7): the app sees that a game needs it and fetches it at the first start, once for all games
 
 **Picture**
 - DirectX 7 to 12, OpenGL and Vulkan games, with HDR10 on displays that have it
@@ -51,7 +52,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - Frame limit and refresh rate made to fit each other, and a HUD in several styles
 
 **Playing**
-- Controllers with vibration, mouse and keyboard, and touch layouts you can edit and share
+- Controllers with vibration, mouse and keyboard, and touch layouts you can edit and share. From 0.7 on, L2 and R2 also count on controllers that only send presses for them, a setting Retroid handhelds have
 - The app itself works with touch and with a controller, upright and sideways
 - Settings for all games, and for each game where it needs something else
 - A menu inside the game; most of what it changes counts at once
@@ -66,10 +67,27 @@ Some phones give full speed only to games and test programs they know by name. T
 
 **Under the hood, for those who want it**
 - ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets
-- Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file, also added right from a game's options
+- Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file. From 0.7 on, an Add button below these lists in a game's options does it on the spot: the new part is there for every game, and only that game changes to it
 - Fixes for 125 known games apply by themselves, by Steam number or name; the list comes from Valve's Proton
 - Environment variables for each game or for all: 19 to choose from with a ? that explains each in plain words, or write your own
 - Settings > Device shows chip, graphics, processor, memory, screen, battery, driver and installed parts on one page, ready to copy
+
+## Speed
+
+AIO Graphics Test's cube at 1280x720 on an AYN Odin 3 Portal, frames a second, the same driver and DirectX parts in both versions:
+
+| | 0.6 | 0.7 |
+|---|---|---|
+| Vulkan | 3144 | 4306 |
+| OpenGL | 4297 | 10208 |
+| DirectX 12 | 4640 | 9531 |
+| DirectX 11 | 3629 | 7937 |
+| DirectX 10 | 3664 | 7857 |
+| DirectX 9 | 3775 | 8453 |
+| DirectX 8 | 3765 | 8448 |
+| DirectX 7 | 2511 | 8390 |
+
+A cube is drawn in no time, so this shows what the way to the display costs. Games that keep the graphics chip busy gain less.
 
 ## Snapdragon and Mali
 
@@ -89,8 +107,9 @@ What is only for Mali is not shown on other phones.
 | | State |
 |---|---|
 | Played on an AYN Odin 3 Portal (Snapdragon) | Cyberpunk 2077, Horizon Zero Dawn, Grand Theft Auto IV, DiRT Showdown, The Crew 2, Titanfall 2, DOOM + DOOM II, Saints Row: The Third Remastered, Noita, Brawlhalla, Balatro, Ninja Gaiden Sigma, Streets of Rage Remake |
-| Seen running on a REDMAGIC 12 Pro (Snapdragon) | Timespinner, Crypt of the NecroDancer |
-| Mali, from testers' logs | Mali-G720: Bleak Sword DX at 71 to 96 pictures a second, FlatOut: Ultimate Carnage at 54 to 57. Mali-G57: Black (PC recompilation) at 30 to 45. Mali-G68: Assassin's Creed Brotherhood ran |
+| Seen running on a REDMAGIC 12 Pro (Snapdragon) | Timespinner (.NET), Crypt of the NecroDancer, both with 0.7 |
+| Retroid Pocket Duo (Snapdragon), from a tester | Brutal Legend ran |
+| Mali, from testers' logs | Mali-G720: Bleak Sword DX at 71 to 96 pictures a second, FlatOut: Ultimate Carnage at 54 to 57. Mali-G57: Black (PC recompilation) at 30 to 45, Tomb Raider in DirectX 11 at 44 to 56. Mali-G68: Assassin's Creed Brotherhood ran |
 | Stores | signing in and the game lists work for all five. Installing and playing is confirmed for Steam and GOG; for Epic, Amazon and Xbox it is still to be confirmed |
 | GOG online | DOOM + DOOM II: co-op and deathmatch played. Saints Row: The Third Remastered: reaches GOG's matchmaking |
 | x86-64 Wine | works with test programs; few games tried |
@@ -119,7 +138,7 @@ File paths, times, game numbers and error codes stay, because they are what a lo
 | Download | 105 MB | once |
 | Installed app with everything it needs | about 810 MB, of which Wine is 460 MB | once |
 | x86-64 Wine, if you want it | about 360 MB | once |
-| .NET, for games that need it | 38 MB to download | once, with the first such game |
+| .NET, for games that need it | 38 MB to download, about 234 MB unpacked | once, with the first such game |
 | GOG's own files for online games | about 100 MB | once, with the first GOG game |
 | A game's Windows folder | about 5 MB; 10 to 40 MB for store games | per game |
 | Shader and code caches | 10 to 400 MB, growing with play | per game |
@@ -134,7 +153,9 @@ Like Winlator, Bannerlator, GameNative and other apps of its kind, DirectGames b
 
 ## Credits
 
-[Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton) · [FEX](https://github.com/FEX-Emu/FEX) · [Box64](https://github.com/ptitSeb/box64) · [cross86](https://github.com/asLody/cross86) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) · [Bannerlator](https://github.com/The412Banner/Bannerlator) · [WinNative](https://github.com/WinNative-Emu/WinNative) · [GameNative](https://github.com/utkarshdalal/GameNative) · [Winlator](https://github.com/brunodev85/winlator) · [MaliBridge](https://github.com/ASEbrahim/MaliBridge) · [comet](https://github.com/imLinguin/comet) · [DroidDeck](https://github.com/Droid-Deck/DroidDeck)
+[Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton) · [FEX](https://github.com/FEX-Emu/FEX) · [Box64](https://github.com/ptitSeb/box64) · [cross86](https://github.com/asLody/cross86) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) · [Bannerlator](https://github.com/The412Banner/Bannerlator) · [WinNative](https://github.com/WinNative-Emu/WinNative) · [GameNative](https://github.com/utkarshdalal/GameNative) · [Winlator](https://github.com/brunodev85/winlator) · [MaliBridge](https://github.com/ASEbrahim/MaliBridge) · [comet](https://github.com/imLinguin/comet) · [DroidDeck](https://github.com/Droid-Deck/DroidDeck) · [Wine Mono](https://github.com/wine-mono/wine-mono)
+
+Thanks to everyone who sends logs and tries test versions, for 0.7 above all IIIap and Babizi Games.
 
 The idea of giving frames straight to Android's display was first shown by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX); none of its code is used. The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 

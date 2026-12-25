@@ -14,6 +14,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
   - What Google means is not found. It did not answer in time for 0.6, so 0.6 is no proof either way; it finds nothing in the app of 0.7 without the parts. By elimination the alarm would come from the parts that are the same in 0.6 (Wine's Windows files, where Google raised alarms in the search of 12-24), but that is not proven: the scan of the packed Wine of 0.6 was still waiting at 2:12 PM.
 - Not done, as it is the owner's decision: a run without the scan, or Google in the list of known alarms. A change of pack/virustotal-known needs a new app run first (release.yml compares everything but texts with the green run).
 - The release text is finished: docs/releases/0.7.md (Fixes, thanks to the testers).
+- README brought up to 0.7 (owner, 1:48 PM): speed table, Add button, triggers, .NET size, testers' devices and thanks, Wine Mono. What is new is marked "from 0.7", as 0.6 is still the download.
 - Open: the owner decides; then release.yml with run=51831245815 and tag=v0.7, check tag, 7 files, package, version, key, Latest.
 
 ## 2026-12-25 1:44 PM EST: 0.7 (owner: "get directgames up to date on main, release a new 0.7")
