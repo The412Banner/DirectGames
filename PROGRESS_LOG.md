@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 7:36 PM EST — Device tab: language, all details of the phone, both in the logs (feat/languages, building)
+
+**Why:** user: a Device tab in the settings with the language and a page with everything about the phone as in Bannerlator, the language asked at the first start, the same details in the logs, and the page has to flow with the app upright and sideways.
+**Built:** `core/DeviceInfo.kt` + `core/CpuCores.kt` + `native/extra/vkinfo.c` (from Bannerlator); `ui/DevicePages.kt` (language list; details as cards, one column upright, two sideways, up/down move the page, Copy); `Setup` asks for the language first and has a button for it; `device.txt` in every game's log folder and in the app's log. Tabs measure their translated words now (they were cut in German: "Artw…") and can be moved sideways when even small letters do not fit. 62 new texts in all 32 languages.
+**CI before this:** run 51693761159 (e629630e) built; "the pages in other languages" failed in both sizes because the test wanted to scroll to a tab; fixed.
+**Next:** CI, look at the pictures (de, ar, ja, ru + device pages), install, user tries it.
+
 ## 2026-12-24 7:35 PM EST — the app in 32 more languages, logs on by default (feat/languages, build running)
 - 0.3 is out: main = d9d3a692, release run 51692137391, tag v0.3, asset = file on the Odin (cb89d87d); backup refs/backup/20261224/main-before-gog-tab.
 - User: "we have all language support like we do bannerlator? if not we need it thoroughly", "let's make logs on by default going forward".

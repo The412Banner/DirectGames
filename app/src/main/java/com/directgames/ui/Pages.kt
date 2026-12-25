@@ -271,7 +271,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     var version by remember { mutableIntStateOf(0) }
     var open by remember { mutableStateOf("") }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val names = listOf("Screen", "Games", "Controls", "Components", "Art", "Logs")
+    val names = listOf("Screen", "Games", "Controls", "Components", "Art", "Logs", "Device")
     val turn by activity.turn
     var seen by remember { mutableIntStateOf(turn) }
     LaunchedEffect(turn) { if (turn != seen) { tab = Math.floorMod(tab + turn - seen, names.size); seen = turn } }
@@ -282,7 +282,6 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
             version.let {
                 when (tab) {
                     0 -> {
-                        Pick("Language", listOf(Option("Phone's language", "")) + Words.languages.map { (tag, name) -> Option(name, tag) }, Settings.language) { Settings.language = it; Words.load(activity.applicationContext); version++ }
                         Pick("Orientation", listOf(Option("Auto", "auto"), Option("Landscape", "landscape"), Option("Portrait", "portrait")), Settings.orientation) { Settings.orientation = it; activity.turn(); version++ }
                         Pick("Picture size", listOf(recommended(GameEntry.DEFAULT_SIZE)) + sizes, Settings.size) { Settings.size = it; version++ }
                         LimitPick(Settings.limit, null, Look(), 0, remember { rates(activity) }) { Settings.limit = it ?: 0; version++ }
@@ -307,6 +306,10 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                             Line("Previews on Wi-Fi only", onOff(Settings.previewWifi)) { Settings.previewWifi = !Settings.previewWifi; version++ }
                         }
                     }
+                    6 -> {
+                        Line("Language", languageName()) { open = "language" }
+                        Line("Device info") { open = "device" }
+                    }
                     else -> {
                         Line("Record logs", onOff(Settings.logs)) { if (Settings.logs) { Settings.logs = false; version++ } else files { Settings.logs = true; version++ } }
                         val own = Settings.logPlace.takeIf { it != Logs.DOCUMENTS && it != Logs.DOWNLOADS }
@@ -319,6 +322,8 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
         }
     }
     when (open) {
+        "language" -> LanguageSheet { open = ""; version++ }
+        "device" -> DeviceSheet { open = "" }
         "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }
         "logs" -> {
             var busy by remember { mutableStateOf(false) }

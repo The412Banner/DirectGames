@@ -55,11 +55,15 @@ object Logs {
             now.mkdirs()
             File(now, INFO).writeText(Report.device(context) + Report.choices(game) + "\n== Start\n" + info)
             runCatching { File(now, "controller.txt").writeText(Report.inputs()) }
+            // Asks the phone a lot; the game does not wait for it.
+            kotlin.concurrent.thread(name = "device") { runCatching { device(context, now) } }
             return Run(File(now, "wine.log"), File(now, "screen.log"), now, began)
         }.onFailure { android.util.Log.w("DirectGames", "logs", it) }
         val f = File(Paths.run.apply { mkdirs() }, "last.txt").apply { writeText(info) }
         return Run(f, f, null, began)
     }
+
+    private fun device(context: Context, dir: File) = File(dir, "device.txt").writeText(DeviceInfo.text(DeviceInfo.collect(context)))
 
     /** Only folders this app has named are ever removed, with the plain files in them. */
     fun prune(home: File, keep: Int) {
@@ -139,6 +143,7 @@ object Logs {
     fun packApp(context: Context): File {
         val dir = File(context.cacheDir, "app-log").apply { mkdirs(); listFiles().orEmpty().forEach { it.delete() } }
         File(dir, INFO).writeText(Report.device(context) + "\n" + Report.inputs())
+        runCatching { device(context, dir) }
         android(System.currentTimeMillis() - 24 * 3600_000L, File(dir, "android.log"))
         File(dir, INFO).setLastModified(System.currentTimeMillis() - 7 * 24 * 3600_000L)
         crash(context, dir)

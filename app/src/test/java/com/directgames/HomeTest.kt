@@ -14,6 +14,7 @@ import com.directgames.stores.*
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -116,10 +117,40 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
                 rule.onAllNodesWithText(w("Store")).onFirst().performClick(); rule.waitForIdle(); shot("$l-options-store")
                 rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
                 rule.onAllNodesWithText(w("Settings")).onFirst().performClick(); rule.waitForIdle(); shot("$l-settings")
+                rule.onNodeWithText(w("Device")).performClick(); rule.waitForIdle(); shot("$l-device")
                 rule.onNodeWithText(w("Language")).assertExists()
-                rule.onNodeWithText(w("Controls")).performScrollTo().performClick(); rule.waitForIdle(); shot("$l-controls")
+                rule.onNodeWithText(w("Controls")).performClick(); rule.waitForIdle(); shot("$l-controls")
             }
         } finally { com.directgames.core.Words.take("en", "{}") }
+    }
+
+    /** As on an AYN Odin 3 Portal. */
+    private val phone = listOf(
+        "Chip" to "Name=Snapdragon 8 Elite|Model=CQ8725S|Maker=QTI|Platform=sun|Hardware=qcom|Board=sun|SoC id=706 · SUN", "Graphics chip" to "Name=Adreno 830|Family=Adreno 8xx|Kernel name=Adreno830v2|Clock range=160 – 1100 MHz|Load=3 %|Temperature=41 °C|Driver for games=Turnip AIO 20261216-r2",
+        "NPU" to "Name=Qualcomm Hexagon v79", "Processor" to "Cores=8|Prime=2 × Oryon · 1.02 GHz – 4.32 GHz|Performance=6 × Oryon · 0.38 GHz – 3.53 GHz|ABI=arm64-v8a", "Memory" to "Total=15.1 GB|Free=9.2 GB|Swap=4.0 GB|Page size=4 KB",
+        "Storage" to "Internal storage=452.3 GB · 106.4 GB free|SD card=953.6 GB · 80.1 GB free", "Display" to "Resolution=1920 × 1080|Refresh rates=60, 120 Hz|HDR=HDR10, HLG|Brightest=420 nits", "Battery" to "Level=81 %|Plugged in=yes|Temperature=31 °C|Heat=Normal",
+        "The phone's own Vulkan driver" to "Name=Adreno (TM) 830|API version=1.3.284|Driver=Qualcomm Technologies Inc. Adreno Vulkan Driver 512.800.72|Driver build=a5cbd7ebd9, I46ff5fc46f, 1740492483|PC textures (BC)=yes|VK_EXT_graphics_pipeline_library=yes|VK_KHR_ray_tracing_pipeline=no",
+    ).map { (t, r) -> com.directgames.core.DeviceInfo.Section(t, r.split("|").map { it.substringBefore("=") to it.substringAfter("=") }) }
+
+    @Test fun `the language and the phone's details`() {
+        rule.onAllNodesWithText("Settings").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Device").performClick(); rule.waitForIdle(); shot("device")
+        com.directgames.core.DeviceInfo.pretend = phone
+        rule.onNodeWithText("Device info").performClick(); rule.waitForIdle()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Processor").fetchSemanticsNodes().isNotEmpty() }
+        val chip = rule.onNodeWithText("Chip").getUnclippedBoundsInRoot(); val graphics = rule.onNodeWithText("Graphics chip").getUnclippedBoundsInRoot()
+        if (name == "wide") { assertEquals("side by side", chip.top.value, graphics.top.value, 1f); assertTrue(graphics.left > chip.right) } else assertTrue("one below the other", graphics.top > chip.bottom)
+        shot("device-info")
+        rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Language").performClick(); rule.waitForIdle(); shot("language")
+        try {
+            rule.onNodeWithText("Deutsch").performScrollTo().performClick(); rule.waitForIdle()
+            assertEquals("de", com.directgames.core.Settings.language)
+            rule.onNodeWithText("Sprache").assertExists()
+            rule.onNodeWithText(w("Device info")).performClick(); rule.waitForIdle()
+            rule.waitUntil(10_000) { rule.onAllNodesWithText(w("Processor")).fetchSemanticsNodes().isNotEmpty() }
+            shot("de-device-info")
+        } finally { com.directgames.core.Settings.language = ""; com.directgames.core.Words.take("en", "{}"); com.directgames.core.DeviceInfo.pretend = null }
     }
 
     @Test fun `a Steam game asks how to start`() {

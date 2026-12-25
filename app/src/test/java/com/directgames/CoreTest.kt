@@ -988,6 +988,18 @@ class CoreTest {
         val call = Regex("(?:Line|Sheet|PillButton|Text|Pick|PickSome|Fold|Option|TextSheet|FilePicker|Heading)(?:<[^>]*>)?\\(\"((?:[^\"\\\\$]|\\\\.)*)\"")
         val missing = File("src/main/java/com/directgames/ui").listFiles()!!.filter { it.extension == "kt" }.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.filter { t -> Regex("[A-Za-z]{3}").containsMatchIn(t) && t !in all && t !in names }.map { "${f.name}: $it" } }
         assertEquals(emptyList<String>(), missing)
+        // The names of the phone's details.
+        val device = File("src/main/java/com/directgames/core/DeviceInfo.kt").readText().substringAfter("object DeviceInfo")
+        val labels = Regex("put\\(\"([^\"]+)\"|\"([^\"]+)\" to \\{").findAll(device).map { it.groupValues[1] + it.groupValues[2] }.toSet()
+        assertTrue(labels.size > 50)
+        assertEquals(emptyList<String>(), (labels + CpuCores.Tier.entries.map { it.label }).filter { it !in all && it !in names && it !in setOf("NPU", "ABI") })
+    }
+
+    @Test fun `the phone's details are shared out in columns`() {
+        val all = listOf(4, 6, 2, 9, 1).map { n -> DeviceInfo.Section("s$n", List(n) { "a" to "b" }) }
+        assertEquals(listOf("s4 s6 s2 s9 s1"), com.directgames.ui.columns(all, 1).map { c -> c.joinToString(" ") { it.title } })
+        assertEquals(listOf("s4 s2 s1", "s6 s9"), com.directgames.ui.columns(all, 2).map { c -> c.joinToString(" ") { it.title } })
+        assertEquals("DirectGames device info\n\ns1\n  a: b\n", DeviceInfo.text(all.takeLast(1)))
     }
 
     @Test fun `texts are shown in the user's language`() {

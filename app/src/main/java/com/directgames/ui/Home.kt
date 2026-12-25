@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -281,14 +282,15 @@ private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, new
     }
 }
 
-/** The first start: one button. */
+/** The first start: the language, then one button. */
 @Composable
-private fun Setup(activity: MainActivity, onDone: () -> Unit) {
+internal fun Setup(activity: MainActivity, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var progress by remember { mutableStateOf<Float?>(null) }
     var step by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    var language by rememberSaveable { mutableStateOf(!Components.isUpdate() && Settings.language.isEmpty()) }
     fun begin() {
         problem = null; progress = 0f; step = "Unpacking"
         scope.launch {
@@ -308,7 +310,8 @@ private fun Setup(activity: MainActivity, onDone: () -> Unit) {
         }
     }
     // The first start waits for the button; after an update there is nothing to decide.
-    LaunchedEffect(Unit) { if (Components.isUpdate()) begin() else runCatching { first.requestFocus() } }
+    LaunchedEffect(language) { if (Components.isUpdate()) begin() else if (!language) runCatching { first.requestFocus() } }
+    if (language) LanguageSheet { language = false }
     Box(Modifier.fillMaxSize()) {
         Backdrop(null)
         Column(Modifier.align(Alignment.Center).safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -316,8 +319,10 @@ private fun Setup(activity: MainActivity, onDone: () -> Unit) {
             Text(Phone.current.shortName, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
             val p = progress
-            if (p == null) PillButton("Set up for this phone", main = true, focus = first) { begin() }
-            else {
+            if (p == null) {
+                PillButton("Set up for this phone", main = true, focus = first) { begin() }
+                PillButton(Words.languages[Words.language] ?: "English") { language = true }
+            } else {
                 if (p >= 0) LinearProgressIndicator({ p }, Modifier.width(240.dp)) else LinearProgressIndicator(Modifier.width(240.dp))
                 Text(step, color = Color.White)
             }

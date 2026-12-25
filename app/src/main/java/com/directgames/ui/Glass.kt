@@ -26,6 +26,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -268,18 +273,35 @@ fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: B
     else Tabs(names, now, modifier, fill, onPick)
 }
 
-/** When the lines below change, Android puts the focus on a tab until it has found the new line. */
+/** The largest letters in which all words fit side by side are used; when even the small ones are too wide, the row can be moved. */
 @Composable
 private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolean, onPick: (Int) -> Unit) {
-    Row(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        names.forEachIndexed { i, name ->
-            Box(
-                // Longer words get more of the row.
-                (if (fill) Modifier.weight(name.length + 3f) else Modifier).choice(RoundedCornerShape(24.dp), wait = true) { onPick(i) }
-                    .then(if (i == now) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
-                    .heightIn(min = 48.dp).padding(horizontal = if (fill) 2.dp else 18.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(name, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, style = if (!fill) MaterialTheme.typography.bodyMedium else if (names.sumOf { it.length } > 32 && !showsWide()) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge) }
+    val words = names.map { Words.of(it) }
+    val looks = with(MaterialTheme.typography) { if (fill) listOf(labelLarge, labelMedium, labelSmall) else listOf(bodyMedium) }
+    val letters = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // Measured as the chosen one is drawn, so that nothing moves when another is chosen.
+    val widths = remember(words, looks, density) { looks.map { l -> words.map { with(density) { letters.measure(it, l.copy(fontWeight = FontWeight.Bold), maxLines = 1).size.width.toDp() } + 1.dp } } }
+    BoxWithConstraints(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp)) {
+        val side = if (fill) 5.dp else 18.dp
+        val room = maxWidth - 4.dp * (names.size - 1)
+        fun needs(w: List<Dp>) = w.fold(0.dp) { a, b -> a + b + side * 2 }
+        val at = widths.indices.firstOrNull { !fill || needs(widths[it]) <= room } ?: -1
+        val own = widths[if (at < 0) widths.lastIndex else at]
+        val spare = if (fill && at >= 0) (room - needs(own)) / names.size else 0.dp
+        val scroll = rememberScrollState()
+        val seen = remember(names.size) { List(names.size) { BringIntoViewRequester() } }
+        if (at < 0) LaunchedEffect(now) { seen.getOrNull(now)?.bringIntoView() }
+        Row(if (at < 0) Modifier.clip(RoundedCornerShape(24.dp)).horizontalScroll(scroll) else Modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            words.forEachIndexed { i, word ->
+                Box(
+                    // When the lines below change, Android puts the focus on a tab until it has found the new line.
+                    Modifier.bringIntoViewRequester(seen[i]).width(own[i] + side * 2 + spare).choice(RoundedCornerShape(24.dp), wait = true) { onPick(i) }
+                        .then(if (i == now) Modifier.background(Brush.horizontalGradient(listOf(Cyan.copy(alpha = 0.35f), Indigo.copy(alpha = 0.35f)))) else Modifier)
+                        .heightIn(min = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Name(word, color = Color.White.copy(alpha = if (i == now) 1f else 0.7f), fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium, maxLines = 1, softWrap = false, style = looks[if (at < 0) looks.lastIndex else at]) }
+            }
         }
     }
 }
@@ -297,7 +319,7 @@ fun SheetList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) 
 
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, width: Dp = 520.dp, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     // The place in the code tells sheets with the same title apart.
     val stays = LocalStays.current
     val key = listOf(currentCompositeKeyHashCode, title, tab, part)
@@ -313,7 +335,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
         Box(Modifier.fillMaxSize().pointerInput(onClose) { detectTapGestures { onClose() } }.safeDrawingPadding().padding(12.dp), contentAlignment = if (tabs.isEmpty()) Alignment.Center else Alignment.TopCenter) {
             Column(
                 // Taps on the panel itself must not close it.
-                Modifier.widthIn(max = 520.dp).fillMaxWidth()
+                Modifier.widthIn(max = width).fillMaxWidth()
                     .onPreviewKeyEvent { e ->
                         val step = if (tabs.isEmpty()) 0 else shoulder(e)
                         if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onTab((tab + step + tabs.size) % tabs.size)
