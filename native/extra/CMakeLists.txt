@@ -23,3 +23,8 @@ add_library(dgshare SHARED share.c)
 target_compile_options(dgshare PRIVATE -fvisibility=hidden -Wall)
 target_link_libraries(dgshare PRIVATE dl)
 target_link_options(dgshare PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s)
+
+add_library(dgnet4 SHARED net4.c)
+target_compile_options(dgnet4 PRIVATE -fvisibility=hidden -Wall)
+target_link_libraries(dgnet4 PRIVATE dl)
+target_link_options(dgnet4 PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections -s)

@@ -95,3 +95,71 @@ static NTSTATUS if_get_physical("""),
         if (errno == EACCES || errno == EPERM) hidden_physical( fd, &ifr, type, phys_addr );
         else ret = STATUS_DEVICE_DATA_ERROR;
 """))
+
+# And they hide the lists of routes. Wine then had no answer to "which card leads to the internet", which online games
+# ask before they sign in (Brawlhalla). A question that is never sent (connect on UDP) shows the card the system
+# itself would take; the router's address comes from the app (DG_GATEWAY, DG_GATEWAY6). What is found is written down
+# as the hidden files would have it, so that the code that reads them stays as it is.
+change("dlls/nsiproxy.sys/ip.c", "routes_from_addresses",
+       ("struct ipv4_route_data\n{\n", """#ifdef __linux__
+static FILE *routes_from_addresses( int family )
+{
+    const char *gateway = getenv( family == AF_INET ? "DG_GATEWAY" : "DG_GATEWAY6" );
+    union { struct sockaddr sa; struct sockaddr_in v4; struct sockaddr_in6 v6; } far, own;
+    socklen_t len = sizeof(own);
+    struct ifaddrs *addrs, *addr;
+    FILE *fp = NULL;
+    int fd, i;
+
+    memset( &far, 0, sizeof(far) );
+    far.sa.sa_family = family;
+    if (family == AF_INET)
+    {
+        far.v4.sin_port = htons( 53 );
+        inet_pton( family, "1.1.1.1", &far.v4.sin_addr );
+    }
+    else
+    {
+        far.v6.sin6_port = htons( 53 );
+        inet_pton( family, "2606:4700:4700::1111", &far.v6.sin6_addr );
+    }
+    if ((fd = socket( family, SOCK_DGRAM | SOCK_CLOEXEC, 0 )) == -1) return NULL;
+    i = connect( fd, &far.sa, family == AF_INET ? sizeof(far.v4) : sizeof(far.v6) ) || getsockname( fd, &own.sa, &len );
+    close( fd );
+    if (i || getifaddrs( &addrs )) return NULL;
+
+    for (addr = addrs; addr && !fp; addr = addr->ifa_next)
+    {
+        if (!addr->ifa_addr || !addr->ifa_netmask || addr->ifa_addr->sa_family != family) continue;
+        if (family == AF_INET)
+        {
+            struct in_addr ip = ((struct sockaddr_in *)addr->ifa_addr)->sin_addr, mask = ((struct sockaddr_in *)addr->ifa_netmask)->sin_addr, hop;
+
+            if (ip.s_addr != own.v4.sin_addr.s_addr || !(fp = fmemopen( NULL, 1024, "w+" ))) continue;
+            if (!gateway || inet_pton( family, gateway, &hop ) != 1) hop.s_addr = (ip.s_addr & mask.s_addr) | htonl( 1 );
+            fprintf( fp, "Iface\\tDestination\\tGateway\\n" );
+            fprintf( fp, "%s\\t%08X\\t%08X\\t%04X\\t0\\t0\\t0\\t%08X\\n", addr->ifa_name, 0, hop.s_addr, RTF_UP | RTF_GATEWAY, 0 );
+            fprintf( fp, "%s\\t%08X\\t%08X\\t%04X\\t0\\t0\\t0\\t%08X\\n", addr->ifa_name, ip.s_addr & mask.s_addr, 0, RTF_UP, mask.s_addr );
+        }
+        else
+        {
+            struct in6_addr hop;
+
+            if (memcmp( &((struct sockaddr_in6 *)addr->ifa_addr)->sin6_addr, &own.v6.sin6_addr, sizeof(hop) ) || !(fp = fmemopen( NULL, 1024, "w+" ))) continue;
+            if (!gateway || inet_pton( family, gateway, &hop ) != 1) memset( &hop, 0, sizeof(hop) );
+            fprintf( fp, "%032x 00 %032x 00 ", 0, 0 );
+            for (i = 0; i < 16; i++) fprintf( fp, "%02x", hop.s6_addr[i] );
+            fprintf( fp, " 00000400 00000000 00000000 %08x %s\\n", RTF_UP | RTF_GATEWAY, addr->ifa_name );
+        }
+    }
+    freeifaddrs( addrs );
+    if (fp) rewind( fp );
+    return fp;
+}
+#endif
+
+struct ipv4_route_data
+{
+"""),
+       ('if (!(fp = fopen( "/proc/net/route", "r" ))) return', 'if (!(fp = fopen( "/proc/net/route", "r" )) && !(fp = routes_from_addresses( AF_INET ))) return'),
+       ('if (!(fp = fopen( "/proc/net/ipv6_route", "r" )))\n', 'if (!(fp = fopen( "/proc/net/ipv6_route", "r" )) && !(fp = routes_from_addresses( AF_INET6 )))\n'))

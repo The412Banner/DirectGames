@@ -307,6 +307,7 @@ class Runner private constructor(private val process: Process, private val env: 
             env -= Sync.names
             env += sync.environment
             env += com.directgames.play.Pads.environment()
+            env += Net.environment(context)
             val own = windowsParts.flatMap { it.overrides() }
             if (WindowsPart.DOTNET in windowsParts) env["WINEDLLOVERRIDES"] = withDotNet(env.getValue("WINEDLLOVERRIDES"))
             if (own.isNotEmpty()) env["WINEDLLOVERRIDES"] = own.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
@@ -342,13 +343,14 @@ class Runner private constructor(private val process: Process, private val env: 
             // The user's say about libraries comes on top of ours instead of in its place.
             val mine = variables(Settings.variables, game.variables) + typed
             env += mine - "WINEDLLOVERRIDES"
+            env += Net.preload(env)
             env["WINEDLLOVERRIDES"] = overrides(env["WINEDLLOVERRIDES"], exe.name, mine["WINEDLLOVERRIDES"])
 
             val record = Logs.begin(
                 context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else "${fex.name}, ${Presets.of(fex.engine, game).title}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nCores: ${plan?.let { "${Cores.says(it.cores)}${if (it.seen) ", the only ones Windows sees" else ""}" } ?: "all"}\nKnown about the game: ${fixes.joinToString().ifEmpty { "nothing" }}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else "${fex.name}, ${Presets.of(fex.engine, game).title}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nNetwork: ${if ("DG_GATEWAY" in env) "route known" else "route not known"}${if (env["DG_IPV4"] == "1") ", IPv4 only" else ""}\nCores: ${plan?.let { "${Cores.says(it.cores)}${if (it.seen) ", the only ones Windows sees" else ""}" } ?: "all"}\nKnown about the game: ${fixes.joinToString().ifEmpty { "nothing" }}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${mine.entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine

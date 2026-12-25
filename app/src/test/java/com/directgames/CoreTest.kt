@@ -971,6 +971,16 @@ class CoreTest {
         d.deleteRecursively()
     }
 
+    @Test fun `a network with dead IPv6 is noticed and only its games lose it`() {
+        val here = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        val open = java.net.InetSocketAddress("127.0.0.1", here.localPort)
+        val shut = java.net.ServerSocket(0).use { java.net.InetSocketAddress("127.0.0.1", it.localPort) }
+        assertTrue(Net.answers(listOf(shut, open), 1500)); assertFalse(Net.answers(listOf(shut), 500)); here.close()
+        assertTrue(Net.outside(java.net.InetAddress.getByName("2606:4700::1"))); assertFalse(Net.outside(java.net.InetAddress.getByName("fe80::1"))); assertFalse(Net.outside(java.net.InetAddress.getByName("fd00::1"))); assertFalse(Net.outside(java.net.InetAddress.getByName("8.8.8.8")))
+        assertEquals(emptyMap<String, String>(), Net.preload(mapOf("LD_PRELOAD" to "/a.so")))
+        assertTrue(Net.preload(mapOf("DG_IPV4" to "1", "LD_PRELOAD" to "/a.so")).getValue("LD_PRELOAD").let { it.startsWith("/a.so:") && it.endsWith("/libdgnet4.so") })
+    }
+
     @Test fun `the network card keeps its made-up address`() {
         val f = File(temp.root, "network-id")
         val id = com.directgames.core.Runner.networkId(f)
