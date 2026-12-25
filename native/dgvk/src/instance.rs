@@ -41,6 +41,7 @@ pub struct Device {
     pub api: i32,
     /// Screen buffers in plain rows, see swapchain.rs.
     pub plain: bool,
+    pub turnip: bool,
 }
 
 /// The app has a display that can show HDR, and the user wants it.
@@ -258,6 +259,7 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         map2: named(&raw, &instance, c"vkMapMemory2KHR", c"vkMapMemory2").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkMapMemory2KHR>(f)),
         unmap2: named(&raw, &instance, c"vkUnmapMemory2KHR", c"vkUnmapMemory2").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkUnmapMemory2KHR>(f)),
         plain: swapchain::plain(driver.driver_id),
+        turnip: driver.driver_id == vk::DriverId::MESA_TURNIP,
         family: (*info).p_queue_create_infos.as_ref().map_or(0, |q| q.queue_family_index),
         // Now, because libraries stay loaded: a program that has tried DirectX 10 once is not one for ever.
         api: api::exact(instance.api),

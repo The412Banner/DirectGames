@@ -2,6 +2,7 @@
 //! holes where a game shows through. Pure drawing, no Android parts.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Area { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
@@ -28,6 +29,7 @@ impl Area {
 pub struct Pixels { map: *const u32, pub w: i32, pub h: i32 }
 // SAFETY: shared read-only memory.
 unsafe impl Send for Pixels {}
+unsafe impl Sync for Pixels {}
 
 impl Pixels {
     pub fn open(fd: &std::os::fd::OwnedFd, w: i32, h: i32) -> Option<Self> {
@@ -55,7 +57,8 @@ impl Drop for Pixels {
     fn drop(&mut self) { unsafe { libc::munmap(self.map as *mut _, self.w as usize * self.h as usize * 4) }; }
 }
 
-pub struct WindowInfo { pub area: Area, pub visible: bool, /** Its edges can be pulled. */ pub pulls: bool, /** It has been looked at once whether it opened on the desktop. */ pub settled: bool, pub pixels: Option<Pixels>, pub alpha: u32, pub blend: bool }
+#[derive(Clone)]
+pub struct WindowInfo { pub area: Area, pub visible: bool, /** Its edges can be pulled. */ pub pulls: bool, /** It has been looked at once whether it opened on the desktop. */ pub settled: bool, pub pixels: Option<Arc<Pixels>>, pub alpha: u32, pub blend: bool }
 
 impl Default for WindowInfo {
     fn default() -> Self { WindowInfo { area: Area::default(), visible: false, pulls: false, settled: false, pixels: None, alpha: 255, blend: false } }
@@ -65,7 +68,7 @@ impl Default for WindowInfo {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Game { pub area: Area, pub visible: bool, pub top: i32 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Desktop {
     pub w: i32,
     pub h: i32,
@@ -150,6 +153,44 @@ impl Desktop {
     }
 }
 
+/// How a picture lies in its buffer. A phone's display stands upright; a picture for a phone held
+/// sideways must be turned on its way there. The display does that with what the graphics chip draws,
+/// but not with what we draw here: that would keep the graphics chip busy at every refresh, and the
+/// game would have to wait. So ours is drawn turned already.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Turn { #[default] No, Right, Left }
+
+impl Turn {
+    /// From the quarters the picture is turned by to appear upright (Android's Display.getRotation).
+    pub fn from_quarters(n: i32) -> Self { match n { 1 => Turn::Right, 3 => Turn::Left, _ => Turn::No } }
+    /// What Android is to do with the buffer so that the picture is upright again (7 = a quarter to
+    /// the left, 4 = to the right).
+    pub fn undo(self) -> i32 { match self { Turn::No => 0, Turn::Right => 7, Turn::Left => 4 } }
+    /// The size of the buffer for a picture of this size, and the other way round.
+    pub fn size(self, (w, h): (i32, i32)) -> (i32, i32) { if self == Turn::No { (w, h) } else { (h, w) } }
+
+    /// Puts a picture of `w` points a row into a buffer of `stride` points a row.
+    pub fn put(self, from: &[u32], w: usize, to: &mut [u32], stride: usize) {
+        let h = from.len() / w.max(1);
+        if self == Turn::No {
+            for (t, f) in to.chunks_mut(stride).zip(from.chunks_exact(w)) { t[..w].copy_from_slice(f); }
+            return;
+        }
+        // Eight columns at a time, so that each row is fetched from memory once for all of them.
+        let mut rows = vec![0u32; 8 * h];
+        for x in (0..w).step_by(8) {
+            let n = (w - x).min(8);
+            for (y, f) in from.chunks_exact(w).enumerate() {
+                for (i, &p) in f[x..x + n].iter().enumerate() { rows[i * h + if self == Turn::Right { h - 1 - y } else { y }] = p; }
+            }
+            for i in 0..n {
+                let row = if self == Turn::Right { x + i } else { w - 1 - x - i };
+                to[row * stride..][..h].copy_from_slice(&rows[i * h..][..h]);
+            }
+        }
+    }
+}
+
 /// How the picture sits on the display: whole with its proportions kept, stretched over all of it,
 /// or filling it with the edges cut off.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
@@ -180,10 +221,28 @@ mod tests {
 
     fn desktop() -> Desktop {
         let mut d = Desktop { w: 8, h: 4, ..Default::default() };
-        d.windows.insert(1, WindowInfo { area: Area { x: 0, y: 0, w: 8, h: 4 }, visible: true, pixels: Some(pixels(8, 4, 0xff11_2233)), ..Default::default() });
-        d.windows.insert(2, WindowInfo { area: Area { x: 6, y: 2, w: 4, h: 4 }, visible: true, pixels: Some(pixels(4, 4, 0xffff_ffff)), ..Default::default() });
+        d.windows.insert(1, WindowInfo { area: Area { x: 0, y: 0, w: 8, h: 4 }, visible: true, pixels: Some(pixels(8, 4, 0xff11_2233).into()), ..Default::default() });
+        d.windows.insert(2, WindowInfo { area: Area { x: 6, y: 2, w: 4, h: 4 }, visible: true, pixels: Some(pixels(4, 4, 0xffff_ffff).into()), ..Default::default() });
         d.order = vec![2, 1];
         d
+    }
+
+    #[test]
+    fn pictures_are_turned() {
+        // 1 2 3
+        // 4 5 6
+        let from = [1, 2, 3, 4, 5, 6];
+        let run = |t: Turn| { let (w, h) = t.size((3, 2)); let mut to = vec![0; (w + 1) as usize * h as usize]; t.put(&from, 3, &mut to, w as usize + 1); to };
+        assert_eq!(run(Turn::No), [1, 2, 3, 0, 4, 5, 6, 0]);
+        assert_eq!(run(Turn::Right), [4, 1, 0, 5, 2, 0, 6, 3, 0]);
+        assert_eq!(run(Turn::Left), [3, 6, 0, 2, 5, 0, 1, 4, 0]);
+        // Wider than one step, and back again.
+        let big: Vec<u32> = (0..19 * 11).collect();
+        let (mut once, mut back) = (vec![0; big.len()], vec![0; big.len()]);
+        Turn::Right.put(&big, 19, &mut once, 11);
+        Turn::Left.put(&once, 11, &mut back, 19);
+        assert_eq!(back, big);
+        assert_eq!([0, 1, 2, 3].map(Turn::from_quarters), [Turn::No, Turn::Right, Turn::No, Turn::Left]);
     }
 
     #[test]

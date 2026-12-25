@@ -245,10 +245,9 @@ impl Drop for Layer {
     fn drop(&mut self) {
         // SAFETY: valid layer; taking it off its parent removes it from the display.
         unsafe {
-            let t = ASurfaceTransaction_create();
-            ASurfaceTransaction_reparent(t, self.0, std::ptr::null_mut());
-            ASurfaceTransaction_apply(t);
-            ASurfaceTransaction_delete(t);
+            let t = Change::new();
+            ASurfaceTransaction_reparent(t.0, self.0, std::ptr::null_mut());
+            t.apply();
             ASurfaceControl_release(self.0);
         }
     }
@@ -299,7 +298,7 @@ impl Change {
     pub fn visible(&mut self, l: &Layer, on: bool) { unsafe { ASurfaceTransaction_setVisibility(self.0, l.0, on as i8) } }
     pub fn order(&mut self, l: &Layer, z: i32) { unsafe { ASurfaceTransaction_setZOrder(self.0, l.0, z) } }
     pub fn opaque(&mut self, l: &Layer, on: bool) { unsafe { ASurfaceTransaction_setBufferTransparency(self.0, l.0, if on { 2 } else { 1 }) } }
-    pub fn place(&mut self, l: &Layer, from: Rect, to: Rect) { unsafe { ASurfaceTransaction_setGeometry(self.0, l.0, &from, &to, 0) } }
+    pub fn place(&mut self, l: &Layer, from: Rect, to: Rect, turn: i32) { unsafe { ASurfaceTransaction_setGeometry(self.0, l.0, &from, &to, turn) } }
     pub fn buffer(&mut self, l: &Layer, b: &Buffer, ready: Option<OwnedFd>) {
         unsafe { ASurfaceTransaction_setBuffer(self.0, l.0, b.0, ready.map_or(-1, IntoRawFd::into_raw_fd)) }
     }
@@ -342,7 +341,32 @@ impl Change {
             }
         }
     }
-    pub fn apply(self) { unsafe { ASurfaceTransaction_apply(self.0) } }
+    /// Hands the changes to Android, in the order they were made. That is a call into another process
+    /// and can take half a millisecond, in which a game would wait for its next buffer; so a thread
+    /// of its own does it.
+    pub fn apply(self) {
+        static LINE: std::sync::OnceLock<Option<std::sync::mpsc::Sender<Change>>> = std::sync::OnceLock::new();
+        let line = LINE.get_or_init(|| {
+            let (to, from) = std::sync::mpsc::channel::<Change>();
+            std::thread::Builder::new().name("dghand".into()).spawn(move || {
+                hurry();
+                for c in from { c.now(); }
+            }).ok().map(|_| to)
+        });
+        match line {
+            Some(l) => if let Err(e) = l.send(self) { e.0.now(); },
+            None => self.now(),
+        }
+    }
+    fn now(self) { unsafe { ASurfaceTransaction_apply(self.0) } }
+}
+// SAFETY: a transaction belongs to whoever holds it; it holds on to its layers and buffers itself.
+unsafe impl Send for Change {}
+
+/// Puts the calling thread before ordinary ones, as Android does with threads that feed the display.
+pub fn hurry() {
+    // SAFETY: only changes this thread's priority; where that is not allowed nothing happens.
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, -8); }
 }
 
 impl Drop for Change {

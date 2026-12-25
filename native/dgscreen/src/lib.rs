@@ -89,6 +89,10 @@ pub extern "system" fn Java_com_directgames_play_Screen_shape(_: JNIEnv, _: JCla
     post(Event::Shape(match shape { 1 => desktop::Shape::Stretched, 2 => desktop::Shape::Filling, _ => desktop::Shape::Whole }));
 }
 
+/// How the phone is held, as Display.getRotation says.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_turn(_: JNIEnv, _: JClass, quarters: jint) { post(Event::Turn(quarters)); }
+
 /// The phone's clipboard holds a text.
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_offer(_: JNIEnv, _: JClass) { post(Event::Offer); }

@@ -35,7 +35,7 @@ pub unsafe extern "system" fn support(_: vk::PhysicalDevice, _: u32, _: vk::Surf
 pub unsafe extern "system" fn capabilities(_: vk::PhysicalDevice, _: vk::SurfaceKHR, out: *mut vk::SurfaceCapabilitiesKHR) -> vk::Result {
     *out = vk::SurfaceCapabilitiesKHR {
         min_image_count: 3,
-        max_image_count: 8,
+        max_image_count: 10,
         current_extent: vk::Extent2D { width: u32::MAX, height: u32::MAX },
         min_image_extent: vk::Extent2D { width: 1, height: 1 },
         max_image_extent: vk::Extent2D { width: LARGEST, height: LARGEST },

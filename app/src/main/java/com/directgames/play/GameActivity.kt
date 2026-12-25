@@ -107,7 +107,10 @@ class GameActivity : ComponentActivity() {
             defaultFocusHighlightEnabled = false
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(h: SurfaceHolder) {}
-                override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) = Screen.surface(h.surface, width, height)
+                override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    this@GameActivity.getDisplay()?.let { Screen.turn(it.rotation) }
+                    Screen.surface(h.surface, width, height)
+                }
                 override fun surfaceDestroyed(h: SurfaceHolder) = Screen.surface(null, 0, 0)
             })
             setOnTouchListener { _, e -> touch(e); true }
@@ -509,7 +512,7 @@ class GameActivity : ComponentActivity() {
     private val watcher = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
         override fun onDisplayRemoved(id: Int) {}
-        override fun onDisplayChanged(id: Int) { this@GameActivity.getDisplay()?.takeIf { it.displayId == id }?.let { Screen.refresh(it.refreshRate, shown.toFloat()) } }
+        override fun onDisplayChanged(id: Int) { this@GameActivity.getDisplay()?.takeIf { it.displayId == id }?.let { Screen.refresh(it.refreshRate, shown.toFloat()); Screen.turn(it.rotation) } }
     }
     fun vsync(v: Int) { keep { it.copy(vsync = v) }; game?.let { Screen.options(it.vsync, it.graph) } }
     fun graph(on: Boolean) { keep { it.copy(graph = on) }; game?.let { Screen.options(it.vsync, it.graph) } }

@@ -58,8 +58,64 @@ fn buffer_format(f: vk::Format) -> Option<u32> {
     })
 }
 
+/// What stands in the handle of a Qualcomm phone's buffer: None on other phones, else whether it is
+/// laid out compressed.
+fn qualcomm(buffer: *mut c_void) -> Option<bool> {
+    type Handle = unsafe extern "C" fn(*const c_void) -> *const i32;
+    static F: OnceLock<Option<Handle>> = OnceLock::new();
+    // SAFETY: Android gives this function exactly this signature; a handle is its size, the number of
+    // its files, the number of its values, then both.
+    unsafe {
+        let f = (*F.get_or_init(|| {
+            let p = libc::dlsym(libc::RTLD_DEFAULT, c"AHardwareBuffer_getNativeHandle".as_ptr());
+            (!p.is_null()).then(|| std::mem::transmute(p))
+        }))?;
+        let h = f(buffer);
+        if h.is_null() || *h.add(1) < 0 || *h.add(2) < 3 { return None; }
+        let values = std::slice::from_raw_parts(h.add(3 + *h.add(1) as usize), 3);
+        layout(values)
+    }
+}
+
+fn layout(values: &[i32]) -> Option<bool> {
+    if values[0] as u32 == u32::from_be_bytes(*b"gmsm") { return Some(values[1] as u32 & 0x0800_0000 != 0); }
+    // Since the Snapdragon 8 Elite another part of Android's makes them ("snapalloc").
+    (values[..2] == [0, 1]).then(|| values[2] as u32 & 0x0800_0000 != 0)
+}
+
+/// Compressed, if the phone is one with Qualcomm's buffers (elsewhere the same bit means something
+/// else). Only such a picture can the display turn and enlarge by itself; any other keeps the graphics
+/// chip busy at every refresh, and the game has to wait.
+fn compressed() -> u64 {
+    static BIT: OnceLock<u64> = OnceLock::new();
+    *BIT.get_or_init(|| {
+        let Some(b) = ask(64, 64, 1, 0) else { return 0 };
+        let known = qualcomm(b).is_some();
+        // SAFETY: the buffer was just made and is used nowhere else.
+        unsafe { AHardwareBuffer_release(b) };
+        if known { 1 << 28 } else { 0 }
+    })
+}
+
 fn allocate(width: u32, height: u32, format: u32, plain: bool) -> Option<*mut c_void> {
-    let more = if std::env::var_os("DG_SHOTS").is_some() { CPU_READ } else if plain { PLAIN } else { 0 };
+    let more = if std::env::var_os("DG_SHOTS").is_some() { CPU_READ } else if plain { PLAIN } else { compressed() };
+    ask(width, height, format, more).or_else(|| if more == 0 { None } else { ask(width, height, format, if plain { PLAIN } else { 0 }) })
+}
+
+/// Qualcomm's phones have no compressed buffers with blue first, which is what most games ask for. But
+/// Turnip keeps red first in all its compressed pictures and only swaps the two when a shader reads or
+/// writes them, so for the display it is a picture with red first.
+fn red_first(d: &Device, width: u32, height: u32, format: u32) -> Option<*mut c_void> {
+    const BLUE_FIRST: u32 = 5;
+    if format != BLUE_FIRST || !d.turnip || d.plain || compressed() == 0 { return None; }
+    let b = allocate(width, height, 1, false)?;
+    if qualcomm(b) == Some(true) { return Some(b); }
+    // SAFETY: the buffer was just made and is used nowhere else.
+    unsafe { AHardwareBuffer_release(b) };
+    None
+}
+
+fn ask(width: u32, height: u32, format: u32, more: u64) -> Option<*mut c_void> {
     let desc = BufferDesc { width, height, layers: 1, format, usage: GPU_READ | GPU_DRAW | DISPLAY | more, stride: 0, rfu0: 0, rfu1: 0 };
     let mut b = std::ptr::null_mut();
     // SAFETY: valid description and place for the result.
@@ -148,7 +204,7 @@ unsafe fn make_image(d: &Device, info: &vk::SwapchainCreateInfoKHR) -> Result<Im
     let (w, h) = (info.image_extent.width, info.image_extent.height);
     let number = buffer_format(info.image_format).ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
     // A phone that has no plain buffers for this format still gets a picture.
-    let buffer = allocate(w, h, number, d.plain).or_else(|| allocate(w, h, number, false)).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+    let buffer = red_first(d, w, h, number).or_else(|| allocate(w, h, number, d.plain)).or_else(|| allocate(w, h, number, false)).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
     let mut made = Image { buffer, image: vk::Image::null(), memory: vk::DeviceMemory::null(), drawn: vk::Semaphore::null() };
     let result = (|| {
         let mut p = vk::AndroidHardwareBufferPropertiesANDROID::default();
@@ -204,10 +260,11 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
         Err(e) => { log!("the app does not answer: {e}"); return vk::Result::ERROR_SURFACE_LOST_KHR; }
     };
     let every_frame = matches!(info.present_mode, vk::PresentModeKHR::FIFO | vk::PresentModeKHR::FIFO_RELAXED);
-    // Without vsync one buffer is on the display, one on its way there, one waiting, and the game
-    // draws into the rest: with fewer than five it would have to wait after all.
+    // The display chip reads one buffer, has the next one, and gives the one before back only when that
+    // has appeared; one more waits. Without vsync the game draws into the rest, and with fewer than
+    // seven it would have to wait after all.
     // With vsync `take` keeps the line short; the user may switch between the two at any time.
-    let count = info.min_image_count.clamp(5, 8);
+    let count = info.min_image_count.clamp(8, 10);
     let mut chain = Swapchain {
         device,
         link,
@@ -239,7 +296,8 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
         log!("buffers not handed over: {e}");
         return vk::Result::ERROR_SURFACE_LOST_KHR;
     }
-    log!("window {window:#x}: {count} screen buffers {}x{} {:?} {:?}{}, interface {api}", info.image_extent.width, info.image_extent.height, info.image_format, info.present_mode, if hdr { " HDR10" } else { "" });
+    let packed = match qualcomm(chain.images[0].buffer) { Some(true) => " compressed", Some(false) => " in plain rows", None => "" };
+    log!("window {window:#x}: {count} screen buffers {}x{} {:?} {:?}{}{packed}, interface {api}", info.image_extent.width, info.image_extent.height, info.image_format, info.present_mode, if hdr { " HDR10" } else { "" });
     *out = vk::SwapchainKHR::from_raw(Box::into_raw(Box::new(chain)) as u64);
     vk::Result::SUCCESS
 }
@@ -289,7 +347,8 @@ impl Swapchain {
 
     /// Takes the longest free buffer, waiting up to `timeout` for the app to hand one back.
     fn take(&self, timeout: u64) -> Result<(u32, Option<OwnedFd>), vk::Result> {
-        let end = Instant::now().checked_add(Duration::from_nanos(timeout));
+        let start = Instant::now();
+        let end = start.checked_add(Duration::from_nanos(timeout));
         let mut state = self.state.lock().unwrap();
         self.listen(&mut state);
         loop {
@@ -298,7 +357,10 @@ impl Swapchain {
             // later than needed.
             let under_way = self.images.len() - state.free.len() - state.drawing;
             if !self.every() || state.drawing > 0 || under_way < 3 {
-                if let Some(x) = state.free.pop_front() { state.drawing += 1; return Ok(x); }
+                // Without vsync a better one comes in a moment.
+                let any = self.every() || timeout == 0 || start.elapsed() > PATIENCE;
+                if let Some(x) = next(&mut state.free, any, |f| dglink::wait_readable(f.as_raw_fd(), 0)) { state.drawing += 1; return Ok(x); }
+                if !any && !state.free.is_empty() { state = self.wait(state, PATIENCE); continue; }
             }
             if timeout == 0 { return Err(vk::Result::NOT_READY); }
             let left = end.map_or(Duration::from_secs(1), |e| e.saturating_duration_since(Instant::now()));
@@ -328,6 +390,20 @@ impl Swapchain {
                 _ => self.wait(state, left),
             };
         }
+    }
+}
+
+/// How long a buffer the display is done with is waited for while there are only others.
+const PATIENCE: Duration = Duration::from_millis(2);
+
+/// The buffer to draw into next: the one that is free the longest and no longer read by the display.
+/// `any`: rather one that is than none; the game's drawing then waits for the display, up to a whole
+/// refresh.
+fn next<F>(free: &mut VecDeque<(u32, Option<F>)>, any: bool, ended: impl Fn(&F) -> bool) -> Option<(u32, Option<F>)> {
+    match free.iter().position(|(_, f)| f.as_ref().map_or(true, &ended)) {
+        Some(n) => free.remove(n).map(|(b, _)| (b, None)),
+        None if any => free.pop_front(),
+        None => None,
     }
 }
 
@@ -444,6 +520,23 @@ pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::Present
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_buffer_says_how_it_is_laid_out() {
+        let magic = i32::from_be_bytes(*b"gmsm");
+        assert_eq!([layout(&[magic, 0x0800_0001, 0]), layout(&[magic, 1, -1]), layout(&[7, 0x0800_0000, 0])], [Some(true), Some(false), None]);
+        assert_eq!([layout(&[0, 1, 0x0a00_0000]), layout(&[0, 1, 0x200])], [Some(true), Some(false)]);
+    }
+
+    #[test]
+    fn a_buffer_the_display_still_reads_comes_last() {
+        let mut free: VecDeque<(u32, Option<bool>)> = [(3, Some(false)), (1, Some(true)), (2, None)].into();
+        assert_eq!(next(&mut free, true, |f| *f), Some((1, None)));
+        assert_eq!(next(&mut free, false, |f| *f), Some((2, None)));
+        assert_eq!(next(&mut free, false, |f| *f), None);
+        assert_eq!(next(&mut free, true, |f| *f), Some((3, Some(false))), "better than none");
+        assert_eq!(next(&mut free, true, |f| *f), None);
+    }
 
     #[test]
     fn mesa_draws_plain_rows_except_on_adreno() {

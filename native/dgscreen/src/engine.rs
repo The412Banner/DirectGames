@@ -1,7 +1,7 @@
 //! One thread that owns the whole screen: it takes frames and windows from the Wine processes,
 //! hands them to the display and passes the input on.
 
-use crate::desktop::{fit, inside, Area, Desktop, Game, Pixels, Shape};
+use crate::desktop::{fit, inside, Area, Desktop, Game, Pixels, Shape, Turn};
 use crate::post::{self, Job, Look, Made, Picture, Post, Work};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
@@ -22,6 +22,8 @@ pub enum Event {
     /// Frames per second, 0 = no limit.
     Limit(f32),
     Shape(Shape),
+    /// The quarters by which Android turns what is shown.
+    Turn(i32),
     /// The display's refresh rate, and the pictures a second that will be shown (0 = any number).
     Refresh { hz: f32, shown: f32 },
     /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
@@ -40,8 +42,9 @@ pub enum Event {
     Taken { chain: u64, epoch: u32, at: u64 },
     /// `number`: the game wants to know when this frame appeared (0 = no).
     Shown { chain: u64, epoch: u32, before: Option<Pic>, number: i32, latched: u64, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
+    WindowsDrawn(Box<Drawn>),
     WindowsTaken { epoch: u32 },
-    WindowsShown { epoch: u32, before: Option<usize>, previous: Option<OwnedFd> },
+    WindowsShown { round: u32, before: Option<usize>, previous: Option<OwnedFd> },
     Stop,
 }
 
@@ -195,10 +198,75 @@ struct Overlay {
     next: Vec<u32>,
     now: Vec<u32>,
     place: Option<Area>,
+    /// How the picture lies in the buffers, and how often there were new ones.
+    turn: Turn,
+    round: u32,
+    /// Draws them; `drawing` while it does.
+    painter: Option<mpsc::Sender<Drawing>>,
+    drawing: bool,
+}
+
+/// A picture of the windows to be drawn. That takes a millisecond or two, in which nobody would hand a
+/// game its buffers back; so it is not done where that happens.
+struct Drawing {
+    desktop: Desktop,
+    /// The game windows that have a picture of their own.
+    live: Vec<i32>,
+    turn: Turn,
+    number: usize,
+    buffer: Buffer,
+    /// Ends when the display is done with the buffer.
+    ended: Option<OwnedFd>,
+    /// Also when it looks like the one that is shown.
+    always: bool,
+    /// A program has painted since the last one.
+    painted: bool,
+    round: u32,
+    /// Made in ordinary memory: a buffer of the display may be very slow to read. On a Mali-G720
+    /// looking through an empty one took a fifth of a second, for every picture of the game.
+    next: Vec<u32>,
+    now: Vec<u32>,
+}
+
+enum Outcome { /** Only games are to be seen. */ Nothing, Same, Drawn }
+
+pub struct Drawn { outcome: Outcome, number: usize, /** Not waited for: nothing was drawn. */ ended: Option<OwnedFd>, painted: bool, round: u32, next: Vec<u32>, now: Vec<u32> }
+
+impl Drawing {
+    fn draw(mut self) -> Drawn {
+        let d = &self.desktop;
+        let width = d.w.max(1) as usize;
+        self.next.resize(width * d.h.max(0) as usize, 0);
+        let outcome = if !d.draw(&mut self.next, width, |hwnd| self.live.contains(&hwnd)) { Outcome::Nothing }
+            else if !self.always && self.now == self.next { Outcome::Same }
+            else {
+                if let Some(f) = self.ended.take() { dglink::wait_readable(f.as_raw_fd(), 100); }
+                if self.buffer.paint(|out, stride| self.turn.put(&self.next, width, out, stride)) { std::mem::swap(&mut self.now, &mut self.next); Outcome::Drawn } else { Outcome::Same }
+            };
+        Drawn { outcome, number: self.number, ended: self.ended, painted: self.painted, round: self.round, next: self.next, now: self.now }
+    }
+}
+
+fn painter(me: Handle) -> Option<mpsc::Sender<Drawing>> {
+    let (to, from) = mpsc::channel::<Drawing>();
+    std::thread::Builder::new().name("dgwindows".into()).spawn(move || {
+        ndk::hurry();
+        for d in from { me.post(Event::WindowsDrawn(Box::new(d.draw()))); }
+    }).ok().map(|_| to)
+}
+
+impl Overlay {
+    /// The buffers no longer fit: others are made for the next picture. What Android still reports
+    /// about the old ones is not meant for those.
+    fn renew(&mut self) {
+        self.buffers.clear();
+        self.free.clear();
+        (self.last, self.dirty, self.round) = (None, true, self.round + 1);
+    }
 }
 
 /// `resting`: out of sight in a game, because nobody has moved it for a while.
-struct Cursor { layer: Option<Layer>, image: Option<Buffer>, hot: (i32, i32), x: i32, y: i32, shown: bool, resting: bool, moved: Instant }
+struct Cursor { layer: Option<Layer>, image: Option<(Buffer, Turn)>, hot: (i32, i32), x: i32, y: i32, shown: bool, resting: bool, moved: Instant }
 
 /// How often a window that is being resized gets a new size. Windows paints only when nothing else is
 /// waiting: with every small movement passed on it would never come to it.
@@ -243,9 +311,11 @@ struct Engine {
     desktop: Desktop,
     chains: HashMap<u64, Chain>,
     windows: Overlay,
+    /// How our own pictures are best drawn for the way the phone is held.
+    turn: Turn,
     cursor: Cursor,
     /// The last pointer of each process, None = hidden, and whose is shown.
-    cursors: HashMap<u64, Option<(Buffer, (i32, i32))>>,
+    cursors: HashMap<u64, Option<(Buffer, Turn, (i32, i32))>>,
     pointing: u64,
     clip: bool,
     /// The part of the desktop the pointer is kept in.
@@ -288,7 +358,8 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
         Engine {
             listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None, clipboard: None, offered: false, nits, taken: (0, 0), left: false, sizing: false, stepped: now, owed: false, unfinished: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
-            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0, next: Vec::new(), now: Vec::new(), place: None },
+            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0, next: Vec::new(), now: Vec::new(), place: None, turn: Turn::No, round: 0, painter: None, drawing: false },
+            turn: Turn::No,
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
             cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, longest: Duration::ZERO, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
@@ -347,6 +418,10 @@ impl Engine {
             Event::Surface(s) => self.set_surface(s),
             Event::Send(m) => self.to_input(&m),
             Event::Limit(f) => { self.asked = f; self.set_limit(); }
+            Event::Turn(n) => if Turn::from_quarters(n) != self.turn {
+                self.turn = Turn::from_quarters(n);
+                self.windows.renew();
+            },
             Event::Shape(s) => {
                 self.shape = s;
                 self.windows.dirty = true;
@@ -430,9 +505,10 @@ impl Engine {
                     }
                 }
             }
+            Event::WindowsDrawn(d) => self.windows_drawn(d),
             Event::WindowsTaken { epoch } => if epoch == self.epoch { self.windows.waiting = false },
-            Event::WindowsShown { epoch, before, previous } => {
-                if let Some(b) = before.filter(|_| epoch == self.epoch) { self.windows.free[b] = (true, previous); }
+            Event::WindowsShown { round, before, previous } => {
+                if let Some(b) = before.filter(|_| round == self.windows.round) { self.windows.free[b] = (true, previous); }
             }
         }
         true
@@ -441,9 +517,8 @@ impl Engine {
     fn set_surface(&mut self, s: Option<(Window, i32, i32)>) {
         self.epoch += 1;
         let w = &mut self.windows;
-        (w.layer, w.last, w.waiting, w.shown, w.dirty) = (None, None, false, false, true);
-        w.buffers.clear();
-        w.free.clear();
+        (w.layer, w.waiting, w.shown) = (None, false, false);
+        w.renew();
         self.cursor.layer = None;
         self.cursor.shown = false;
         let epoch = self.epoch;
@@ -647,7 +722,7 @@ impl Engine {
             }
             (dglink::ROLE_WINDOWS, kind::PIXELS) => {
                 self.owner.insert(v[0], id);
-                self.desktop.windows.entry(v[0]).or_default().pixels = extra.and_then(|f| Pixels::open(&f, v[1], v[2]));
+                self.desktop.windows.entry(v[0]).or_default().pixels = extra.and_then(|f| Pixels::open(&f, v[1], v[2])).map(Arc::new);
                 self.windows.dirty = true;
             }
             (dglink::ROLE_WINDOWS, kind::ALPHA) => {
@@ -686,10 +761,7 @@ impl Engine {
                 if v[0] > 0 && v[1] > 0 && (v[0], v[1]) != (self.desktop.w, self.desktop.h) {
                     log(&format!("desktop is now {}x{}", v[0], v[1]));
                     (self.desktop.w, self.desktop.h) = (v[0], v[1]);
-                    self.windows.buffers.clear();
-                    self.windows.free.clear();
-                    self.windows.last = None;
-                    self.windows.dirty = true;
+                    self.windows.renew();
                     self.replace_all();
                     self.fence = Area { x: 0, y: 0, w: v[0], h: v[1] };
                     self.agree();
@@ -716,21 +788,24 @@ impl Engine {
                 self.pointing = id;
                 let image = extra.filter(|_| v[0] > 0).and_then(|f| Pixels::open(&f, v[0], v[1]));
                 let new = image.and_then(|p| {
-                    let b = Buffer::drawable(p.w as u32, p.h as u32)?;
-                    b.paint(|out, stride| for y in 0..p.h {
-                        let at = y as usize * stride;
-                        for (d, &s) in out[at..].iter_mut().zip(p.row(y)) {
-                            // The display wants colours already multiplied by alpha.
+                    let mut picture = Vec::with_capacity((p.w * p.h) as usize);
+                    for y in 0..p.h {
+                        // The display wants colours already multiplied by alpha.
+                        picture.extend(p.row(y).iter().map(|&s| {
                             let a = s >> 24;
                             let m = |c: u32| (c & 0xff) * a / 255;
-                            *d = a << 24 | m(s) << 16 | m(s >> 8) << 8 | m(s >> 16);
-                        }
-                    }).then_some((b, (v[2], v[3])))
+                            a << 24 | m(s) << 16 | m(s >> 8) << 8 | m(s >> 16)
+                        }));
+                    }
+                    let turn = self.turn;
+                    let (w, h) = turn.size((p.w, p.h));
+                    let b = Buffer::drawable(w as u32, h as u32)?;
+                    b.paint(|out, stride| turn.put(&picture, p.w as usize, out, stride)).then_some((b, turn, (v[2], v[3])))
                 });
                 if v[0] >= 0 { self.cursors.insert(id, new); }
                 let now = self.cursors.get(&id).cloned().flatten();
-                self.cursor.hot = now.as_ref().map_or((0, 0), |c| c.1);
-                self.cursor.image = now.map(|c| c.0);
+                self.cursor.hot = now.as_ref().map_or((0, 0), |c| c.2);
+                self.cursor.image = now.map(|c| (c.0, c.1));
                 self.cursor.layer = None;
                 self.move_cursor();
             }
@@ -788,7 +863,7 @@ impl Engine {
         let Some(layer) = c.layer.as_ref().filter(|_| c.last.is_some()) else { return };
         let mut t = Change::new();
         t.visible(layer, place.is_some());
-        if let Some((a, z)) = place { put(&mut t, layer, c.source, a, z); }
+        if let Some((a, z)) = place { put(&mut t, layer, c.source, Turn::No, a, z); }
         let source = c.source;
         c.placed = place.map(|(a, z)| (a, z, source));
         t.apply();
@@ -901,7 +976,7 @@ impl Engine {
             t.visible(layer, true);
             t.colours(layer, c.hdr, c.about.as_ref());
             t.rate(layer, if shown > 0.0 { shown } else { hz });
-            put(&mut t, layer, source, place.0, place.1);
+            put(&mut t, layer, source, Turn::No, place.0, place.1);
             c.placed = Some((place.0, place.1, source));
         }
         let (me, before) = (self.me.clone(), c.last);
@@ -946,7 +1021,7 @@ impl Engine {
     // ---- ordinary windows and the pointer
 
     fn draw_windows(&mut self) {
-        let Some((window, w, h)) = &self.surface else {
+        let Some((_, w, h)) = &self.surface else {
             // Tests have no display; they get a picture of the windows. What is drawn too early for the next one waits.
             self.windows.dirty = self.shots.as_ref().is_some_and(|s| s.1 > Instant::now());
             if let Some((folder, due)) = self.shots.as_mut().filter(|s| s.1 <= Instant::now()) {
@@ -961,30 +1036,47 @@ impl Engine {
         };
         let d = &self.desktop;
         let o = &mut self.windows;
-        if o.waiting { return; }
-        // Made in ordinary memory: a buffer of the display may be very slow to read. On a Mali-G720
-        // looking through an empty one took a fifth of a second, for every picture of the game.
-        let (chains, width) = (&self.chains, d.w.max(1) as usize);
-        o.next.resize(width * d.h.max(0) as usize, 0);
-        let anything = d.draw(&mut o.next, width, |hwnd| chains.values().any(|c| c.live && c.window == hwnd));
-        if !anything {
-            o.dirty = false;
-            if let Some(l) = o.layer.as_ref().filter(|_| o.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
-            o.shown = false;
-            return;
-        }
-        let place = fit((d.w, d.h), (*w, *h), self.shape);
-        if o.shown && o.now == o.next && o.place == Some(place) && !o.painted { o.dirty = false; return; }
+        if o.waiting || o.drawing { return; }
         if o.buffers.is_empty() {
-            o.buffers = (0..3).filter_map(|_| Buffer::drawable(d.w as u32, d.h as u32)).collect();
+            o.turn = self.turn;
+            let (w, h) = o.turn.size((d.w, d.h));
+            o.buffers = (0..3).filter_map(|_| Buffer::drawable(w as u32, h as u32)).collect();
             o.free = o.buffers.iter().map(|_| (true, None)).collect();
         }
         let Some(n) = o.free.iter().position(|f| f.0) else { return };
-        if let Some(f) = o.free[n].1.take() { dglink::wait_readable(f.as_raw_fd(), 100); }
+        let place = fit((d.w, d.h), (*w, *h), self.shape);
+        let painted = std::mem::take(&mut o.painted);
         o.dirty = false;
-        let next = &o.next;
-        if !o.buffers[n].paint(|out, stride| for (to, from) in out.chunks_mut(stride).zip(next.chunks(width)) { to[..width].copy_from_slice(from); }) { return; }
-        std::mem::swap(&mut o.now, &mut o.next);
+        let job = Drawing {
+            desktop: d.clone(), live: self.chains.values().filter(|c| c.live).map(|c| c.window).collect(), turn: o.turn, number: n, buffer: o.buffers[n].clone(), ended: o.free[n].1.take(),
+            always: painted || !o.shown || o.last.is_none() || o.place != Some(place), painted, round: o.round, next: std::mem::take(&mut o.next), now: std::mem::take(&mut o.now),
+        };
+        if o.painter.is_none() { o.painter = painter(self.me.clone()); }
+        // Where no thread can be had it is done here.
+        match &o.painter {
+            Some(p) => { o.drawing = p.send(job).is_ok(); }
+            None => { let drawn = Box::new(job.draw()); self.windows_drawn(drawn); }
+        }
+    }
+
+    fn windows_drawn(&mut self, drawn: Box<Drawn>) {
+        let o = &mut self.windows;
+        (o.drawing, o.next, o.now) = (false, drawn.next, drawn.now);
+        if drawn.round != o.round { (o.dirty, o.painted) = (true, o.painted || drawn.painted); return; }
+        let n = drawn.number;
+        o.free[n].1 = drawn.ended;
+        match drawn.outcome {
+            Outcome::Nothing => {
+                if let Some(l) = o.layer.as_ref().filter(|_| o.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
+                o.shown = false;
+                return;
+            }
+            Outcome::Same => return,
+            Outcome::Drawn => {}
+        }
+        let Some((window, w, h)) = &self.surface else { return };
+        let d = &self.desktop;
+        let place = fit((d.w, d.h), (*w, *h), self.shape);
         o.place = Some(place);
         if o.layer.is_none() { o.layer = Layer::new(window, c"DirectGames windows"); }
         let Some(l) = &o.layer else { return };
@@ -992,16 +1084,16 @@ impl Engine {
         t.buffer(l, &o.buffers[n], None);
         t.opaque(l, false);
         t.visible(l, true);
-        put(&mut t, l, (d.w, d.h), place, Z_WINDOWS);
-        let (me, epoch, before) = (self.me.clone(), self.epoch, o.last);
+        put(&mut t, l, o.turn.size((d.w, d.h)), o.turn, place, Z_WINDOWS);
+        let (me, epoch, round, before) = (self.me.clone(), self.epoch, o.round, o.last);
         t.report(l, move |r| me.post(match r {
             Report::Taken => Event::WindowsTaken { epoch },
-            Report::Shown { previous, .. } => Event::WindowsShown { epoch, before, previous },
+            Report::Shown { previous, .. } => Event::WindowsShown { round, before, previous },
         }));
         t.apply();
         o.free[n].0 = false;
         (o.last, o.waiting, o.shown) = (Some(n), true, true);
-        if std::mem::take(&mut o.painted) {
+        if drawn.painted {
             o.count += 1;
             o.made.push_back(1 + self.started.elapsed().as_nanos() as u64);
             if o.made.len() > 10_000 { o.made.pop_front(); }
@@ -1011,7 +1103,7 @@ impl Engine {
     fn move_cursor(&mut self) {
         let Some((window, w, h)) = &self.surface else { return };
         let c = &mut self.cursor;
-        let Some(image) = c.image.as_ref().filter(|_| !c.resting) else {
+        let Some((image, turn)) = c.image.as_ref().map(|i| (&i.0, i.1)).filter(|_| !c.resting) else {
             if let Some(l) = c.layer.as_ref().filter(|_| c.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
             c.shown = false;
             return;
@@ -1025,14 +1117,14 @@ impl Engine {
         }
         let Some(l) = &c.layer else { return };
         let d = fit((self.desktop.w, self.desktop.h), (*w, *h), self.shape);
-        let (iw, ih) = image.size();
+        let (iw, ih) = turn.size(image.size());
         let (kx, ky) = (d.w as f32 / self.desktop.w.max(1) as f32, d.h as f32 / self.desktop.h.max(1) as f32);
         // The arrow itself keeps its proportions.
         let k = kx.min(ky);
         let at = Area { x: d.x + (c.x as f32 * kx - c.hot.0 as f32 * k) as i32, y: d.y + (c.y as f32 * ky - c.hot.1 as f32 * k) as i32,
             w: ((iw as f32 * k) as i32).max(1), h: ((ih as f32 * k) as i32).max(1) };
         t.visible(l, true);
-        put(&mut t, l, (iw, ih), at, Z_CURSOR);
+        put(&mut t, l, turn.size((iw, ih)), turn, at, Z_CURSOR);
         t.apply();
         c.shown = true;
     }
@@ -1111,8 +1203,9 @@ fn read_text(f: &OwnedFd, bytes: i32) -> Option<String> {
     Some(String::from_utf16_lossy(&units))
 }
 
-fn put(t: &mut Change, l: &Layer, size: (i32, i32), a: Area, z: i32) {
-    t.place(l, Rect { left: 0, top: 0, right: size.0, bottom: size.1 }, Rect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h });
+/// `size`: that of the buffer, in which the picture may lie turned.
+fn put(t: &mut Change, l: &Layer, size: (i32, i32), turn: Turn, a: Area, z: i32) {
+    t.place(l, Rect { left: 0, top: 0, right: size.0, bottom: size.1 }, Rect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h }, turn.undo());
     t.order(l, z);
 }
 

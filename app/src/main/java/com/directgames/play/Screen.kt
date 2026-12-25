@@ -18,6 +18,8 @@ object Screen {
     @JvmStatic external fun limit(fps: Float)
     /** 0 = whole picture, 1 = stretched, 2 = filling the display. */
     @JvmStatic external fun shape(shape: Int)
+    /** How the phone is held (Display.getRotation): our own pictures are drawn turned to suit the display. */
+    @JvmStatic external fun turn(quarters: Int)
     /** The phone's clipboard holds a text; the text itself goes over only when Windows wants it. */
     @JvmStatic external fun offer()
     @JvmStatic external fun paste(text: String)
