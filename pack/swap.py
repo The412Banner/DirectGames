@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Puts a new build of our display part into finished parts, without making the others anew.
+"""Puts a new build of our display part (and of OpenGL) into finished parts, without making the others anew.
 
-swap.py PARTS WINEDIRECT WINEDIRECT_X86 WORK
+swap.py PARTS WINEDIRECT WINEDIRECT_X86 WORK [OPENGL]
   PARTS            folder with base.json and its files; changed in place
   WINEDIRECT       output of the winedirect build for arm64ec, WINEDIRECT_X86 the one for x86_64
+  OPENGL           output of the opengl build, if that is new too
 """
 import hashlib, json, shutil, subprocess, sys
 from pathlib import Path
 
 parts, arm, x86, work = map(Path, sys.argv[1:5])
+opengl = Path(sys.argv[5]) if len(sys.argv) > 5 else None
 
 
 def unpack(name):
@@ -39,6 +41,13 @@ for new, places in ((arm / "aarch64-unix/winedirect.so", [wine / "lib/wine/aarch
         shutil.copy(new, p)
 pack(wine, "wine")
 pack(direct, "winedirect")
+if opengl:
+    helpers = unpack("helpers")
+    for new in (opengl / "lib").iterdir():
+        old = helpers / new.name
+        assert old.is_file(), f"OpenGL's {new.name} is not in the parts"
+        shutil.copy(new, old)
+    pack(helpers, "helpers")
 
 base = json.loads((parts / "base.json").read_text())
 for e in base:
@@ -46,7 +55,7 @@ for e in base:
     now = {"bytes": len(d), "sha256": hashlib.sha256(d).hexdigest()}
     if e["sha256"] != now["sha256"]:
         print("changed", e["file"], e["bytes"], "->", now["bytes"])
-        assert e["file"] in ("wine.tzst", "winedirect.tzst")
+        assert e["file"] in ("wine.tzst", "winedirect.tzst", *(["helpers.tzst"] if opengl else []))
     e.update(now)
 (parts / "base.json").write_text(json.dumps(base, indent=1))
 print("base.json", hashlib.sha256((parts / "base.json").read_bytes()).hexdigest())

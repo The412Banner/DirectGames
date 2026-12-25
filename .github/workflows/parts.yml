@@ -6,6 +6,7 @@ on:
     inputs:
       arm: { description: 'Number of the winedirect run for arm64ec', required: true }
       x86: { description: 'Number of the winedirect run for x86_64', required: true }
+      opengl: { description: 'Number of the opengl run, if that is new too', default: '' }
 permissions:
   contents: write
   actions: read
@@ -27,8 +28,13 @@ jobs:
             read -r end sha < <(gh run view $r --json conclusion,headSha -q '.conclusion+" "+.headSha'); test "$end" = success
             git fetch -q --depth 1 origin "$sha"; git diff --exit-code --stat "$sha" HEAD -- wine/winedirect.drv
           done
+          if [ -n "${{ inputs.opengl }}" ]; then
+            read -r end sha < <(gh run view ${{ inputs.opengl }} --json conclusion,headSha -q '.conclusion+" "+.headSha'); test "$end" = success
+            git fetch -q --depth 1 origin "$sha"; git diff --exit-code --stat "$sha" HEAD -- wine/opengl
+            gh run download ${{ inputs.opengl }} -n opengl-android-arm64 -D "$RUNNER_TEMP/opengl"
+          fi
       - name: Put the display part in
-        run: python3 -I pack/swap.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/arm" "$RUNNER_TEMP/x86" "$RUNNER_TEMP/work"
+        run: python3 -I pack/swap.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/arm" "$RUNNER_TEMP/x86" "$RUNNER_TEMP/work" ${{ inputs.opengl && format('"{0}/opengl"', runner.temp) }}
       - name: Keep them
         run: |
           sum=$(sha256sum "$RUNNER_TEMP/base/base.json" | cut -d' ' -f1); name=parts-$(echo $sum | cut -c1-8)
