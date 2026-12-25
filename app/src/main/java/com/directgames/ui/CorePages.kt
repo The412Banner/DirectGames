@@ -83,32 +83,61 @@ private fun ghz(khz: Long) = String.format(Locale.getDefault(), "%.2f", khz / 1e
 fun VariablesSheet(text: String, onClose: () -> Unit, onChange: (String) -> Unit) {
     var now by remember { mutableStateOf(text) }
     var open by remember { mutableStateOf("") }
+    var asked by remember { mutableStateOf<Variable?>(null) }
+    asked?.let { v -> ExplainSheet(v) { asked = null }; return }
     fun set(id: String, value: String?) { now = Variable.change(now, id, value); onChange(now) }
     when {
         open == "add" -> Sheet("Add", { open = "" }) {
-            for (v in Variable.entries) if (v.id !in Runner.variables(now)) Line(v.title, v.id) { open = v.id }
+            for (v in Variable.entries) if (v.id !in Runner.variables(now)) Asked({ asked = v }) { Line(v.title, v.id) { open = v.id } }
             Line("Write your own", "NAME=value") { open = "text" }
         }
         open == "text" -> TextSheet("Environment variables", now, { open = "" }, lines = 6, example = "NAME=value") { t -> now = t.trim(); onChange(now); open = "" }
-        open.isNotEmpty() -> VariableSheet(open, Runner.variables(now)[open], { open = "" }) { v -> set(open, v) }
-        else -> Sheet("Environment variables", onClose, bottom = { PillButton("Add", main = true) { open = "add" } }) { VariableLines(now, { open = it }, { open = "add" }) }
+        open.isNotEmpty() -> VariableSheet(open, Runner.variables(now)[open], { open = "" }, { asked = it }) { v -> set(open, v) }
+        else -> Sheet("Environment variables", onClose, bottom = { PillButton("Add", main = true) { open = "add" } }) { VariableLines(now, { open = it }, { open = "add" }) { asked = it } }
     }
 }
 
 @Composable
-internal fun VariableLines(text: String, onOpen: (String) -> Unit, onAdd: () -> Unit) {
+internal fun VariableLines(text: String, onOpen: (String) -> Unit, onAdd: () -> Unit, onAsk: (Variable) -> Unit) {
     val set = Runner.variables(text)
     if (set.isEmpty()) Line("None") { onAdd() }
-    for ((id, value) in set) Line(Variable.of(id)?.title ?: id, value, id = id) { onOpen(id) }
+    for ((id, value) in set) {
+        val known = Variable.of(id)
+        if (known == null) Line(id, value) { onOpen(id) } else Asked({ onAsk(known) }) { Line(known.title, value, id = id) { onOpen(id) } }
+    }
+}
+
+/** A line with a "?" beside it. */
+@Composable
+private fun Asked(onAsk: () -> Unit, line: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Box(Modifier.weight(1f)) { line() }
+    Ask(onAsk)
+}
+
+@Composable
+private fun Ask(onAsk: () -> Unit) = Box(Modifier.size(48.dp).choice(RoundedCornerShape(14.dp), onClick = onAsk).background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) {
+    Text("?", color = Cyan, fontWeight = FontWeight.Bold)
+}
+
+/** What a variable does, in plain words, and what its values mean. */
+@Composable
+internal fun ExplainSheet(v: Variable, onClose: () -> Unit) = Sheet(v.title, onClose) {
+    Text(v.what, Modifier.fillMaxWidth().choice(TILE, 1.01f) {}.padding(horizontal = 8.dp, vertical = 6.dp), color = Color.White)
+    for (value in v.values) Variable.meanings[value]?.takeIf { v.several }?.let { means ->
+        Column(Modifier.fillMaxWidth().choice(TILE, 1.01f) {}.background(Color.White.copy(alpha = 0.05f)).padding(horizontal = 12.dp, vertical = 7.dp)) {
+            Name(value, color = Cyan, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(means, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
 }
 
 /** One variable: its values to tap, several where they go together. */
 @Composable
-private fun VariableSheet(id: String, value: String?, onClose: () -> Unit, onSet: (String?) -> Unit) {
+private fun VariableSheet(id: String, value: String?, onClose: () -> Unit, onAsk: (Variable) -> Unit, onSet: (String?) -> Unit) {
     val known = Variable.of(id)
     var typing by remember { mutableStateOf(false) }
     if (typing) { TextSheet(id, value ?: "", { typing = false }) { typing = false; onSet(it.trim()) }; return }
-    Sheet(known?.title ?: id, onClose) {
+    Sheet(known?.title ?: id, onClose, action = known?.let { { Ask { onAsk(it) } } }) {
         val on = if (known?.several == true) value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() } else listOfNotNull(value)
         for (v in (known?.values.orEmpty().toList() + on).distinct()) Line(v, chosen = v in on) {
             if (known?.several != true) onSet(v)

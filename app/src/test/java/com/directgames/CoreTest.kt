@@ -1060,6 +1060,10 @@ class CoreTest {
         assertEquals("$t\nC=3".replace("\n\n", "\n"), Variable.change(t, "C", "3")); assertEquals("X=1", Variable.change("", "X", "1"))
         assertEquals("X=2", Variable.change("X=1\nX=5", "X", "2"))
         assertEquals(Variable.entries.size, Variable.entries.map { it.id }.toSet().size)
+        // Each is explained, in every language, and so is every value that needs it.
+        val all = words("en").keys
+        assertEquals(emptyList<String>(), (Variable.entries.map { it.what } + Variable.meanings.values).filter { it !in all })
+        assertEquals(emptyList<String>(), Variable.entries.filter { it.several }.flatMap { it.values.toList() }.filter { it !in Variable.meanings })
     }
 
     @Test fun `file managers see the games and nothing else`() {

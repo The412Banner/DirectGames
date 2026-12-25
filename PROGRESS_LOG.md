@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 8:05 AM EST — A "?" that explains the variables (branch feat/explain, in work)
+- Owner, 7:48 AM: a "?" button with a simple explanation for each variable. It stands beside every line of the list and beside the ✕ of a variable; it opens what the variable does and, where several values go together, what each value means. 42 new texts in all 33 languages.
+- Checked against the sources (DXVK 2.4.1, VKD3D-Proton 3.2, Mesa's docs, the driver and Wine that are installed): "noconform" is not in the driver, "no_upload_hvv" and "small_vram_rebar" do nothing on a phone, where all memory is shared; all three are gone from the list. WINE_LARGE_ADDRESS_AWARE is always on, so only 0 is offered.
+- Lead: with WINE_CPU_TOPOLOGY=3:0,6,7 a 64-bit test program saw 4 cores, not 3; where that comes from is not known.
+- Resume: app run, install, look at it on the Odin; merge on the owner's word.
+
 ## 2026-12-25 7:01 AM EST — Automatic per game: cores, known fixes; list of variables; files in file managers (merged)
 - Owner's yes at 6:52; his rule at 6:53: everything works by itself with the best setting, the pages are for those who want to tinker.
 - text/fixes.txt: 125 entries from Proton's start script (by Steam number or name). On 8 cores its limits of 8 and more change nothing; DiRT and Outcast get 4, Command & Conquer 1.
