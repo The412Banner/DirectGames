@@ -42,7 +42,7 @@ pub enum Event {
     /// `at`: when Android said so.
     Taken { chain: u64, epoch: u32, at: u64 },
     /// The app has drawn a picture into its own surface.
-    Drawn { chain: u64, epoch: u32, pic: Pic, before: Option<Pic>, number: i32, done: bool, fence: Option<OwnedFd> },
+    Drawn { chain: u64, epoch: u32, before: Option<Pic>, number: i32, done: bool, fence: Option<OwnedFd> },
     /// `number`: the game wants to know when this frame appeared (0 = no).
     Shown { chain: u64, epoch: u32, before: Option<Pic>, number: i32, latched: u64, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
     WindowsTaken { epoch: u32 },
@@ -432,13 +432,13 @@ impl Engine {
                 }
                 self.pump(chain);
             }
-            Event::Drawn { chain, epoch, pic, before, number, done, fence } => {
+            Event::Drawn { chain, epoch, before, number, done, fence } => {
                 if !done { self.canvas_fails = true; }
                 if number != 0 { self.tell_shown(chain, number, None); }
                 let limit = self.limit;
                 if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) {
-                    // The picture before the first of these is still on its layer.
-                    if before.is_some() { c.layer = None; }
+                    // The picture before the first of these was still on its layer.
+                    c.layer = None;
                     c.waiting = false;
                     let now = post::now();
                     c.way.add(2, c.way.handed, now);
@@ -446,15 +446,15 @@ impl Engine {
                     c.times.push_back(now);
                     while c.times.len() > 10_000 { c.times.pop_front(); }
                     c.last_vsync = now;
-                    for (p, f) in [(before, None), (Some(pic), fence)] {
-                        match p {
-                            Some(Pic::Game(b)) => c.release(b, f, limit),
-                            Some(Pic::Ours(n)) => {
-                                c.ours.retain(|&o| o != n);
-                                if let Some(p) = &self.post { p.work(Work::Back { buffer: n, fence: f }); }
-                            }
-                            None => {}
+                    // As with a layer the buffer goes back one picture later: with all of them free
+                    // the game would draw pictures that nobody sees.
+                    match before {
+                        Some(Pic::Game(b)) => c.release(b, fence, limit),
+                        Some(Pic::Ours(n)) => {
+                            c.ours.retain(|&o| o != n);
+                            if let Some(p) = &self.post { p.work(Work::Back { buffer: n, fence }); }
                         }
+                        None => {}
                     }
                 }
                 self.pump(chain);
@@ -932,8 +932,8 @@ impl Engine {
                     (Pic::Game(f.buffer), c.buffers[f.buffer].clone(), f.ready, f.number)
                 }
             };
-            let (me, before) = (self.me.clone(), c.last.take());
-            canvas.show(Some(Show { buffer, ready, to: place.0, tell: Box::new(move |done, fence| me.post(Event::Drawn { chain: id, epoch, pic, before, number, done, fence })) }));
+            let (me, before) = (self.me.clone(), c.last.replace(pic));
+            canvas.show(Some(Show { buffer, ready, to: place.0, tell: Box::new(move |done, fence| me.post(Event::Drawn { chain: id, epoch, before, number, done, fence })) }));
             c.waiting = true;
             self.goes_live(id);
             return;
