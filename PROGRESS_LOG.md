@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 7:07 PM EST — GOG tab proven on the Odin, polished (feat/gog-tab a7caf5c9, run 51690597094 all green)
+- 68e6775c on the Odin with DOOM: a pretend game reported two invented achievements, both cards came with real icons over the game and left; GOG tab with Friends, Achievements (33, still 0 unlocked on the account), Pop-ups; "Nobody has this name at GOG"; Show me online seen from outside ("Playing - DOOM + DOOM II") and gone after switching off; Store tab and Stores > GOG > Friends; quitting ends everything.
+- Polished: the name field opens only from "Add friend", the menu hides title and tabs while the keyboard is up, cards 6 dp lower.
+- Not proven: a chat and a request with a real second person, the sound heard by the user, a real achievement.
+
 ## 2026-12-24 6:55 PM EST — GOG tab and achievement cards (feat/gog-tab 68e6775c, build 51689096716 running)
 - 0.2 is out: main = da70be86, release run 51688415486, tag v0.2, file identical to the one on the Odin (b62f6683). Backup refs/backup/20261224/main-before-gog-online.
 - User: "like part of the in game side menu for gog games only", "build it all and let me know when it's all done and ready, working to test", "in game achievements popups like we do in bannerlator".
