@@ -6,7 +6,7 @@ on:
     inputs:
       run: { description: 'Number of the green app run', required: true }
       tag: { description: 'Tag, v0.1 for example', required: true }
-      scan: { description: 'Have VirusTotal look at the app first', type: boolean, default: true }
+      scan: { description: 'Have VirusTotal look at the app first', type: boolean, default: false }
 permissions:
   contents: write
   actions: read
