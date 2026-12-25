@@ -1056,7 +1056,7 @@ class CoreTest {
     /** What the pages show has to be in the list; a new text without translations is noticed here. */
     @Test fun `every text of the pages is in the list`() {
         val all = words("en").keys
-        val names = setOf("DirectGames", "Steam", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
+        val names = setOf("DirectGames", "Steam", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Steam Input", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
         val call = Regex("(?:Line|Sheet|PillButton|Text|Pick|PickSome|Fold|Option|TextSheet|FilePicker|Heading)(?:<[^>]*>)?\\(\"((?:[^\"\\\\$]|\\\\.)*)\"")
         val missing = File("src/main/java/com/directgames/ui").listFiles()!!.filter { it.extension == "kt" }.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.filter { t -> Regex("[A-Za-z]{3}").containsMatchIn(t) && t !in all && t !in names }.map { "${f.name}: $it" } }
         assertEquals(emptyList<String>(), missing)

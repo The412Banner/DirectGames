@@ -162,6 +162,8 @@ jobs:
       - name: Tests
         # Maven's server sends a machine away now and then (429). That says nothing about the app: once more, up to three times.
         run: |
+          # Without this the end of the pipe, tee, would speak for the tests.
+          set -o pipefail
           for n in 1 2 3; do
             gradle --configuration-cache testReleaseUnitTest -Pgroup=${{ matrix.group }} 2>&1 | tee tests.log && exit 0
             grep -q "Could not download\|Could not GET\|Could not resolve" tests.log || exit 1

@@ -197,8 +197,9 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onNodeWithText("Japan, Tokyo").performScrollTo().performClick(); rule.waitForIdle()
         assertEquals("tyo1", SteamServers.chosen)
         rule.onNodeWithText("Japan, Tokyo").assertExists(); shot("connection-chosen")
-        SteamServers.says("strict"); speaks("de"); shot("connection-de")
-        speaks("en"); SteamServers.choose("")
+        SteamServers.says("strict")
+        try { speaks("de"); shot("connection-de") } finally { com.directgames.core.Words.take("en", "{}"); SteamServers.choose("") }
+        rule.waitForIdle()
         rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
         rule.onAllNodesWithText("Stores").onFirst().performClick(); rule.waitForIdle(); shot("stores-cog")
         rule.onNodeWithContentDescription("Steam connection").assertExists()
