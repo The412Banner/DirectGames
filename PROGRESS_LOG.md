@@ -4,13 +4,16 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 10:50 AM EST — 0.6, the first public release (in work)
+## 2026-12-25 10:50 AM EST — 0.6, the first public release, out at 10:53 AM
 - Owner, 10:41-10:47 AM: release 0.6, public repository, the only release shown (0.4 and 0.5 are deleted), short but full text, accurate README with the scrubbed logs and screenshots, the Mali-G57 fixes go in.
 - History checked before going public: no keys, tokens, private mail or home addresses; authors are noreply addresses.
 - Parts: run 51809042474 made parts-8f72b701 from parts-7bbb1ef3 with the display part of 94911a50 (pack/swap.py). Parts are kept as draft releases from now on: release.yml finds them, visitors are not shown them.
 - main merged from fix/mali-g57 (backup refs/backup/20261225/main-before-mali-g57). versionCode 29.
 - Screenshots (docs/screenshots) taken on the Odin; account names on the stores page covered.
-- Resume: app run of this commit on main, release.yml with it (scan off, as for 0.5), delete v0.4 and v0.5, parts-7bbb1ef3 to draft, make the repository public, check the download and the updater.
+- App run 51809502183 (3f1e3a79) green, release run 51810046465, tag v0.6 -> 8e35d313, 7 files; DirectGames-0.6.apk sha 2ee45991 (published == installed on the Odin 10:55 AM). AIO there: 1411 pictures, clean end, no crash.
+- Releases 0.4 and 0.5 deleted (tags stay), parts-7bbb1ef3 is a draft now. Repository public since 10:56 AM; page, pictures and download checked without a login.
+- docs/WINEDIRECT.md (owner's wish): what WineDirect is, how it works and how it came to be; linked in the README. The README says that this is a side project and an experiment.
+- Not tried: the updater against the public page (the next version will show it).
 
 ## 2026-12-25 10:12 AM EST — Mali-G57 with PanVK: scrambled picture, DirectX 11 refused, 1024x768 (branch fix/mali-g57, in work)
 - Logs of a second Mali tester (realme RMX3636, MT6789, Mali-G57 MC2, Android 15, driver FristOneRR v4.0.1-test493) from Discord, 7 zips, six of them of 0.2, the last of 63dfe7bd.
