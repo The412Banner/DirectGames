@@ -7,7 +7,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 ## 2026-12-25 6:36 AM EST — Variables for all games, what a frozen game waits in (branch feat/variables-for-all, in work)
 - Owner's yes at 6:32 AM. Settings > Games > Environment variables: count for every game, a game's own come after them; WINEDLLOVERRIDES of both are joined.
 - programs.txt in the logs names the call each thread waits in, with the file behind it (ppoll on an eventfd = Wine's esync), and always lists a program's first thread. For The Messenger on the Mali-G720.
-- Resume: app run, test on the Odin (variable reaches a game, programs.txt filled), then the APK.
+- App run 51778531049 (63dfe7bd) green, installed on the Odin (sha e0e99070). Tested there: DXVK_HUD=full set for all games shows in AIO; programs.txt names futex, ppoll and socket waits; closing by the menu ended AIO by itself after 0.1 s. This was also the first start of 0.5's code with the parts of 0.4. The settings line itself was not tapped on the device.
+- Resume: APK with the tester, two logs of The Messenger wanted (esync, Wine server); merge on the owner's word.
 
 ## 2026-12-24 10:45 PM EST — 0.5, released 12-25 12:19 AM EST
 - Built and device-proven: update button and sheet, renamed copies for 6 packages, own signing key that takes over from the old one, labelled 32-bit Wine files (base4).
