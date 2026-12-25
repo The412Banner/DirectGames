@@ -126,18 +126,6 @@ jobs:
       # Handed over before the tests; a run counts only when they have passed.
       - uses: actions/upload-artifact@v4
         with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
-      # The same app under the names of pack/variants; only the manifest differs.
-      - name: Variants
-        run: |
-          mkdir variants
-          while read -r v p; do
-            gradle --configuration-cache assembleRelease -Pvariant=$v ${{ (github.event_name == 'push' || inputs.small) && '-Psmall' || '' }}
-            cp app/build/outputs/apk/release/app-release.apk "variants/DirectGames-$v.apk"
-            "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump badging "variants/DirectGames-$v.apk" | grep -q "^package: name='$p'"
-          done < pack/variants
-          ls -l variants
-      - uses: actions/upload-artifact@v4
-        with: { name: DirectGames-app-variants, path: variants, retention-days: 14, compression-level: 1 }
       - name: Keep what was compiled
         if: success()
         run: rm -rf app/build/outputs app/build/shots app/build/reports app/build/test-results

@@ -33,14 +33,13 @@ object Galaxy {
         // GOG's libraries for playing with others: one copy for all games.
         val at = File(prefix, "drive_c/$DATA/redists")
         if (Files.isSymbolicLink(at.toPath()) || !at.exists()) { at.parentFile!!.mkdirs(); Sharing.link(at, redist) }
-        // A service of this name has to be there; it does nothing.
-        val service = File(dir, "GalaxyCommunication.exe")
-        val bytes = context.resources.openRawResource(com.directgames.R.raw.galaxy_communication).use { it.readBytes() }
-        if (service.length() != bytes.size.toLong() || !service.readBytes().contentEquals(bytes)) service.writeBytes(bytes)
+        // Games first look for Galaxy's Windows service and wake it. Wine's own spooler, which only waits, stands there under that name.
         val registry = File(prefix, "system.reg")
         val head = "[" + SERVICE.replace("\\", "\\\\") + "]"
-        if (registry.useLines(Charsets.ISO_8859_1) { l -> l.none { it.startsWith(head, true) } }) Registry(registry)
-            .set(SERVICE, "DisplayName", "GalaxyCommunication").set(SERVICE, "ImagePath", WindowsFolder.path(service)).set(SERVICE, "ObjectName", "LocalSystem")
+        val there = registry.useLines(Charsets.ISO_8859_1) { l -> l.dropWhile { !it.startsWith(head, true) }.drop(1).takeWhile { !it.startsWith("[") }.any { "spoolsv.exe" in it } }
+        if (!there) Registry(registry)
+            .set(SERVICE, "DisplayName", "GalaxyCommunication").set(SERVICE, "ImagePath", "C:\\windows\\system32\\spoolsv.exe").set(SERVICE, "ObjectName", "LocalSystem")
             .raw(SERVICE, "ErrorControl", "dword:00000001").raw(SERVICE, "Start", "dword:00000003").raw(SERVICE, "Type", "dword:00000010").save()
+        File(dir, "GalaxyCommunication.exe").delete()
     }
 }

@@ -64,7 +64,7 @@ def main():
                 print(f"{f.name} ready", flush=True)
         if runs and time.time() > end:
             sys.exit("no result in an hour: " + ", ".join(f.name for f in runs))
-    lines, wrong = ["", "## VirusTotal", "", "Every file was checked before this release.", ""], []
+    lines, wrong = ["", "## VirusTotal", "", "Checked before this release. The other files are the same app under another package name.", ""], []
     for f in files:
         r = done[f]["last_analysis_results"]
         flags = {e: x.get("result") for e, x in sorted(r.items()) if x.get("category") in ("malicious", "suspicious")}

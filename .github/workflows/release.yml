@@ -32,7 +32,6 @@ jobs:
         run: |
           read -r name sum < pack/PARTS
           gh run download "$RUN" -n DirectGames-app-only -D "$RUNNER_TEMP/app"
-          gh run download "$RUN" -n DirectGames-app-variants -D "$RUNNER_TEMP/app"
           gh release download "$name" -D "$RUNNER_TEMP/base"
           echo "$sum  $RUNNER_TEMP/base/base.json" | sha256sum -c
           python3 -c "
@@ -43,22 +42,27 @@ jobs:
               assert (len(d), hashlib.sha256(d).hexdigest()) == (p['bytes'], p['sha256']), p['file']
               print('right', p['file'])" "$RUNNER_TEMP/base"
       - name: Put together
+        env: { KS: '${{ secrets.DIRECTGAMES_KEYSTORE_B64 }}', DG_KEYSTORE_PASSWORD: '${{ secrets.DIRECTGAMES_KEYSTORE_PASSWORD }}' }
         run: |
+          export DG_KEYSTORE="$RUNNER_TEMP/key.p12"; (umask 077; printf %s "$KS" | base64 -d > "$DG_KEYSTORE"); test -s "$DG_KEYSTORE"
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); export PATH="$tools:$PATH"
           mkdir "$RUNNER_TEMP/files"
           while read -r v p; do
-            n=${v:+-$v}; [ "$v" = plain ] && n=
+            n="-$v"; [ "$v" = plain ] && n=
+            # The same finished app each time; only the name in it differs.
+            [ -z "$n" ] || python3 -I pack/variant.py "$RUNNER_TEMP/app/DirectGames.apk" "$v" "$RUNNER_TEMP/app/DirectGames$n.apk"
             f="$RUNNER_TEMP/files/DirectGames-${TAG#v}$n.apk"
             sh pack/apk.sh "$RUNNER_TEMP/app/DirectGames$n.apk" "$RUNNER_TEMP/base" "$f"
             aapt2 dump badging "$f" | grep -q "^package: name='$p' .*versionName='${TAG#v}'"
             echo "$v $p"; unzip -lv "$f" | awk '{print $7, $8}' | grep -v META-INF | sha256sum
           done < <(echo "plain com.directgames"; cat pack/variants)
-      # Nothing is published before every file was looked at and is clean.
+          rm "$DG_KEYSTORE"
+      # Nothing is published before the app was looked at and is clean. The variants differ from it only in their name.
       - name: VirusTotal
         env: { VT_API_KEY: '${{ secrets.VT_API_KEY }}' }
         run: |
           cp "docs/releases/${TAG#v}.md" "$RUNNER_TEMP/notes.md"
-          python3 -I pack/virustotal.py "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/files/*.apk
+          python3 -I pack/virustotal.py "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/files/DirectGames-${TAG#v}.apk"
       - name: Publish
         run: |
           gh release create "$TAG" "$RUNNER_TEMP"/files/*.apk --target "$GITHUB_SHA" --title "DirectGames ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"

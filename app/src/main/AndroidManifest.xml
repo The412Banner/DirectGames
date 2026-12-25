@@ -15,7 +15,7 @@
 
     <application
         android:name=".App"
-        android:label="${label}"
+        android:label="DirectGames"
         android:icon="@mipmap/icon"
         android:theme="@style/App"
         android:allowBackup="false"
@@ -25,8 +25,8 @@
         android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="true"
         android:hardwareAccelerated="true">
-        <!-- Which of pack/variants this is; its updates have the same ending. -->
-        <meta-data android:name="variant" android:value="v:${variant}" />
+        <!-- Which of pack/variants this is, written by pack/variant.py; its updates have the same ending. -->
+        <meta-data android:name="variant" android:value="v:" />
         <meta-data android:name="android.game_mode_config" android:resource="@xml/game_modes" />
         <activity
             android:name=".MainActivity"
