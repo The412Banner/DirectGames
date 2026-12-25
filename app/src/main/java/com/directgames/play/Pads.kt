@@ -84,8 +84,13 @@ class Pads(private val context: Context) {
         publish(0)
     }
 
-    fun connect() {
+    /**
+     * [first]: the first place counts as plugged in from the start, whoever plays on it later. Steam's client gives
+     * a game its controller layout once, before the game is there; a controller that comes after that gets none.
+     */
+    fun connect(first: Boolean = false) {
         for (id in InputDevice.getDeviceIds()) if (isPad(InputDevice.getDevice(id))) place(id)
+        if (first) { open(0); publish(0) }
     }
 
     private fun publish(n: Int) {

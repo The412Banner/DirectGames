@@ -231,7 +231,7 @@ class GameActivity : ComponentActivity() {
             runner = r
             ui.post { coresUsed = r.plan?.cores }
             Screen.log(r.record.screen.path)
-            ui.post { pads = Pads(this).apply { connect() } }
+            ui.post { pads = Pads(this).apply { connect(first = r.asksSteam) } }
             if (ending) r.stop()
             // Wine's desktop stays open when the game is gone, so the game itself is watched.
             var quiet = 0
