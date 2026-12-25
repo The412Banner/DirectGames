@@ -31,13 +31,14 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early t
 **Playing**
 - Controllers with vibration, mouse and keyboard, and touch layouts you can edit and share
 - Settings for all games, and for each game where it needs something else
+- 33 languages, chosen at the first start or under Settings > Device
 - A menu inside the game; most of what it changes counts at once
 - Leaving the app pauses the game completely, so it uses no power in the background. Coming back shows a Resume button
 
 **Under the hood, for those who want it**
 - ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets
 - Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file
-- Logs for a bug report in one tap, with account names, Steam numbers and addresses taken out
+- Logs for a bug report in one tap, with everything about the device, and with account names, Steam numbers and addresses taken out
 
 ## Snapdragon and Mali
 

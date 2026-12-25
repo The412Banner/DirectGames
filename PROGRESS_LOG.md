@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 8:24 PM EST — 0.4 cut (feat/languages, versionCode 27)
+
+- User: "yes" to merge and release. New parts release parts-7bbb1ef3, made on GitHub (run 51700989172): only wine.tzst is new, its 1750 files are the ones tested on the Odin.
+- Resume: app run of this commit green -> refs/backup/20261224/main-before-languages -> main fast-forward -> release.yml (run, tag v0.4) -> verify.
+
 ## 2026-12-24 8:17 PM EST — Cyberpunk: sound, settings; Wine's esync mended (feat/languages c66b68c5, installed)
 
 - **Sound:** nine more starts of Cyberpunk 2077 (four of them with fresh caches) with the sound ring read from memory: never silent. The user's silent run (19:19) was its very first start and the only one with "esync_set_event write: Bad file descriptor". Not reproduced, so the cause is not proven.
