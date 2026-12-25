@@ -18,7 +18,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Third log of the tester (fa288f10, Bleak Sword DX): Android took each picture after 7 ms, but our engine noticed only 190-230 ms later: it slept until its 250 ms time was over, while messages from the game woke it. So an eventfd does not wake it there; cause of that unknown. Now a socket pair wakes it, and after five late notices it looks by itself every 2 ms and writes to the log what its two ends are.
 - Tasks tab: three pages as in layout A of the mock-up (owner's pick): Programs, Performance, Details (ui/LoadPages.kt, Runner.cores/facts). A core's share is what the game and this app use of it; Android tells no more.
 - CI: Google's copy of Maven Central comes first, and the tests try again when a download is refused (429).
-- Resume: build, test on the Odin, APK to the tester. The Messenger may have stopped for the same reason (Wine's esync waits on eventfds): he should try Sync > Wine server.
+- App run 51723138903 (317e7649) all green, installed on the Odin (sha cd2478a1). Tested there with AIO: the three Tasks pages with real numbers, New task > Notepad over the running program, End task on it, End task on services.exe (its services went too, AIO went on at 120 fps); the new wake-up works, "noticed after 0.0 ms". Typed commands and Choose a file: not tried on the device.
+- Resume: the tester has 317e7649; wait for his log. The Messenger may have stopped for the same reason (Wine's esync waits on eventfds): he should try Sync > Wine server.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 
