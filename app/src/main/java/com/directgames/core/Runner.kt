@@ -94,9 +94,30 @@ class Runner private constructor(private val process: Process, private val env: 
             val memory = runCatching { File("/proc/$pid/status").readLines().first { it.startsWith("VmRSS") }.filter { it.isDigit() }.toLong() / 1024 }.getOrDefault(0)
             val head = String.format(java.util.Locale.US, "%s: %.1f s of processor time, %d MB, %s threads\n", name, p.second.seconds(), memory, p.second.getOrNull(17))
             if (name.lowercase() in helpers) head
-            else head + File("/proc/$pid/task").listFiles().orEmpty().mapNotNull { stat(File(it, "stat")) }.sortedByDescending { it.second.seconds() }.take(10).joinToString("") { String.format(java.util.Locale.US, "    %s %s %.1f s\n", it.first, it.second.first(), it.second.seconds()) }
+            // Its first thread is usually the game's own, so that one always.
+            else head + File("/proc/$pid/task").listFiles().orEmpty().mapNotNull { t -> stat(File(t, "stat"))?.let { t.name to it } }.sortedByDescending { if (it.first == "$pid") 1e9 else it.second.second.seconds() }.take(12).joinToString("") { (t, s) -> String.format(java.util.Locale.US, "    %s %s %.1f s %s\n", s.first, s.second.first(), s.second.seconds(), waits(pid, t)) }
         }
     }
+
+    /** What a thread waits in: a game that stands still for ever says so here. */
+    private fun waits(pid: Int, thread: String): String = runCatching {
+        val f = File("/proc/$pid/task/$thread/syscall").readText().trim().split(' ')
+        val call = f[0].toIntOrNull() ?: return f[0]
+        val a = f.drop(1).map { it.removePrefix("0x").toULong(16).toLong() }
+        fun file(fd: Int) = runCatching { android.system.Os.readlink("/proc/$pid/fd/$fd").substringAfterLast('/') }.getOrDefault("?")
+        when (call) {
+            73 -> "ppoll " + runCatching {
+                val n = a[1].toInt().coerceIn(0, 6)
+                val b = java.nio.ByteBuffer.wrap(ByteArray(n * 8)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                java.io.RandomAccessFile("/proc/$pid/mem", "r").use { it.seek(a[0]); it.readFully(b.array()) }
+                (0 until n).joinToString(" ") { file(b.getInt(it * 8)) } + (if (a[1] > n) " and ${a[1] - n} more" else "") + if (a[2] == 0L) " for ever" else ""
+            }.getOrDefault("")
+            63, 212, 207 -> "read " + file(a[0].toInt())
+            29 -> "ioctl " + file(a[0].toInt())
+            98 -> "futex " + java.lang.Long.toHexString(a[0]) + if (a[3] == 0L) " for ever" else ""
+            else -> calls[call] ?: "call $call"
+        }
+    }.getOrDefault("")
 
     /** The part that brings the file this start failed on. */
     fun missing(): WindowsPart? = Regex("import_dll Library (\\S+) \\(which is needed by").findAll(runCatching { log.readText() }.getOrDefault("")).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
@@ -285,7 +306,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val (typed, plain) = startOptions(game.arguments)
             val arguments = store?.arguments ?: plain
             // The user's say about libraries comes on top of ours instead of in its place.
-            val mine = variables(game.variables) + typed
+            val mine = variables(Settings.variables, game.variables) + typed
             env += mine - "WINEDLLOVERRIDES"
             env["WINEDLLOVERRIDES"] = overrides(env["WINEDLLOVERRIDES"], exe.name, mine["WINEDLLOVERRIDES"])
 
@@ -294,11 +315,11 @@ class Runner private constructor(private val process: Process, private val env: 
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
                     "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else "${fex.name}, ${Presets.of(fex.engine, game).title}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
-                    "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${(variables(game.variables) + typed).entries.joinToString(" ")}\nSize: $size\n\n"
+                    "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${mine.entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine
             record.dir?.let { d ->
-                if (typed["WINEDEBUG"] == null && variables(game.variables)["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,fixme-keyboard,+loaddll,+timestamp"
+                if (mine["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,fixme-keyboard,+loaddll,+timestamp"
                 env["DXVK_LOG_PATH"] = WindowsFolder.path(d)
             }
             val what = when {
@@ -389,6 +410,13 @@ class Runner private constructor(private val process: Process, private val env: 
         private val variable = Regex("([A-Za-z_][A-Za-z0-9_]*)=(.*)")
 
         /** NAME=value, one per line; anything else is passed over. */
+        /** [own] goes before [all]; of the libraries both count, and for the same one [own]. */
+        internal fun variables(all: String, own: String): Map<String, String> {
+            val (a, b) = variables(all) to variables(own)
+            val name = "WINEDLLOVERRIDES"
+            return a + b + (if (name in a && name in b) mapOf(name to a[name]!!.trim(';') + ";" + b[name]) else emptyMap())
+        }
+
         fun variables(text: String): Map<String, String> = text.lines().mapNotNull { variable.matchEntire(it.trim()) }.associate { it.groupValues[1] to it.groupValues[2].trim().removeSurrounding("\"") }
 
         /** Start options as Steam takes them too: NAME=value %command% -option. */
@@ -409,6 +437,9 @@ class Runner private constructor(private val process: Process, private val env: 
 
         /** Stay when the game is gone, and have nothing of the game to save. */
         val beside = setOf("steam.exe", "steamservice.exe", "steamwebhelper.exe", "steamerrorreporter.exe", "steamerrorreporter64.exe", "crashpad_handler.exe", "unitycrashhandler64.exe", "unitycrashhandler32.exe", "unitycrashhandler.exe")
+
+        /** Linux's numbers for calls that wait (arm64). */
+        private val calls = mapOf(22 to "epoll", 72 to "pselect", 101 to "sleep", 115 to "sleep", 124 to "yield", 133 to "sigsuspend", 137 to "sigtimedwait", 260 to "wait", 95 to "wait")
 
         private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe", "galaxycommunication.exe")
 

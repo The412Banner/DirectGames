@@ -392,6 +392,9 @@ class CoreTest {
         assertEquals(mapOf("DXVK_HUD" to "fps", "WINEDLLOVERRIDES" to "d3d9=n,b") to listOf("-dx11"), Runner.startOptions("""DXVK_HUD=fps WINEDLLOVERRIDES="d3d9=n,b" %command% -dx11"""))
         assertEquals(mapOf("A" to "1") to listOf("-x", "B=2"), Runner.startOptions("A=1 -x B=2"))
         assertEquals(mapOf("A" to "1", "B" to "x y"), Runner.variables("A=1\n  B=x y \nnonsense\n=3"))
+        // Those of all games, then the game's own.
+        assertEquals(mapOf("DXVK_HUD" to "0", "A" to "1", "WINEDLLOVERRIDES" to "x=n;x=b;y=n"), Runner.variables("DXVK_HUD=full\nWINEDLLOVERRIDES=x=n;", "DXVK_HUD=0\nA=1\nWINEDLLOVERRIDES=x=b;y=n"))
+        assertEquals(mapOf("DXVK_HUD" to "full"), Runner.variables("DXVK_HUD=full", ""))
     }
 
     @Test fun `storages are called what they are`() {

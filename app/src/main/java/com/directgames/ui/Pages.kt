@@ -291,6 +291,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                     }
                     1 -> {
                         Pick("Sync", listOf(recommended(Sync.ESYNC.title)) + syncs, Settings.sync) { Settings.sync = it; version++ }
+                        Line("Environment variables", Runner.variables(Settings.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                         Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
                     }
                     2 -> {
@@ -333,6 +334,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     }
     when (open) {
         "update" -> UpdateSheet(activity, { open = "" }) { open = "" }
+        "variables" -> TextSheet("Environment variables", Settings.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> Settings.variables = n.trim(); open = ""; version++ }
         "language" -> LanguageSheet { open = ""; version++ }
         "device" -> DeviceSheet { open = "" }
         "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }

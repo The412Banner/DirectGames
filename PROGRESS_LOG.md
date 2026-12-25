@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 6:36 AM EST — Variables for all games, what a frozen game waits in (branch feat/variables-for-all, in work)
+- Owner's yes at 6:32 AM. Settings > Games > Environment variables: count for every game, a game's own come after them; WINEDLLOVERRIDES of both are joined.
+- programs.txt in the logs names the call each thread waits in, with the file behind it (ppoll on an eventfd = Wine's esync), and always lists a program's first thread. For The Messenger on the Mali-G720.
+- Resume: app run, test on the Odin (variable reaches a game, programs.txt filled), then the APK.
+
 ## 2026-12-24 10:45 PM EST — 0.5, released 12-25 12:19 AM EST
 - Built and device-proven: update button and sheet, renamed copies for 6 packages, own signing key that takes over from the old one, labelled 32-bit Wine files (base4).
 - In release.yml: VirusTotal scan of the plain APK before publishing. The last few 32-bit Wine files that scanners complain about are still being looked for.

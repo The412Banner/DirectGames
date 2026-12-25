@@ -22,6 +22,11 @@ object Settings {
         get() = data.optInt("limit")
         set(v) = set("limit", v)
 
+    /** Environment variables for every game; a game's own come after them. */
+    var variables: String
+        get() = data.optString("variables")
+        set(v) = set("variables", v)
+
     var sync: String?
         get() = data.optString("sync").ifEmpty { null }
         set(v) = set("sync", v)
