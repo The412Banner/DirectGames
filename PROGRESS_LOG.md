@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 7:49 PM EST — Device tab finished and installed; Crysis 3 report; Cyberpunk's sound (feat/languages)
+
+- 4d5eecb8: run 51695933057 green (all tests, wide and tall, de/ar/ja/ru looked at). Since the last entry: Copy stands beside the cross; panels run from right to left in Arabic too.
+- **Cyberpunk's sound:** the one "esync_set_event write: Bad file descriptor" in its log can be made with a test program (112 times in 461,000 events): a waiter sees a manual-reset event and closes it before the setter's write. Harmless there, so not shown to be why the sound died. A fix for it and for a race at an object's first use builds on proton-wine staging/proton_11.19.1-DroidDeck/esync-first-use b18cafe8. Next for the sound: a run with the driver's log.
+- **Crysis 3 (Telegram, POCO F5 class, Adreno 725):** DirectGames 0.0.4, DXVK 3.2.1, frame generation 2x on (LSFG 3.1), 32 bit: 3 pictures in 55 s, no crash, no error of ours. Cause unknown; first the current version, frame generation off, new log.
+
 ## 2026-12-24 7:36 PM EST — Device tab: language, all details of the phone, both in the logs (feat/languages, building)
 
 **Why:** user: a Device tab in the settings with the language and a page with everything about the phone as in Bannerlator, the language asked at the first start, the same details in the logs, and the page has to flow with the app upright and sideways.
