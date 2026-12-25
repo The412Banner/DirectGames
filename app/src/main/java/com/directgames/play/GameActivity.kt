@@ -275,6 +275,10 @@ class GameActivity : ComponentActivity() {
     }
 
     fun tasks() = runner?.tasks().orEmpty()
+    fun start(what: List<String>) {
+        menu = false
+        runner?.let { r -> thread(name = "task") { runCatching { r.start(what) }.onFailure { android.util.Log.w("DirectGames", "task", it) } } }
+    }
     fun end(t: com.directgames.core.Task) { runner?.let { r -> thread(name = "task") { r.end(t) } } }
 
     /** Hands over what is known about this start. */

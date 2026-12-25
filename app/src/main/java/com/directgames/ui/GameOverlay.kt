@@ -168,7 +168,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     4 -> {
                                         ControlLines(com.directgames.core.Handling.now, a.layout, true, version, { version++ }, { a.redrawButtons() }, { a.editLayout() }) { a.layout(it) }
                                     }
-                                    5 -> TaskLines({ a.tasks() }) { a.end(it) }
+                                    5 -> TaskLines(game?.exe?.let { java.io.File(it).parentFile }, { a.tasks() }, { a.end(it) }) { a.start(it) }
                                     else -> SteamLines(game?.origin?.app, a.steam)
                                 }
                             }

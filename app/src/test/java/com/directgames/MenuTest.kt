@@ -213,23 +213,32 @@ class MenuTest {
         assertEquals(first, at(0), 2f)
     }
 
-    @Test fun `running programs can be ended, Windows' own cannot`() {
-        var ended = 0
-        var tasks by mutableStateOf(listOf(Task(100, "explorer.exe", 76, 0f, true), Task(200, "TheMessenger.exe", 580, 0.123f, false), Task(300, "Launcher.exe", 1536, null, false)))
-        open { TaskList(tasks) { t -> ended = t.pid; tasks = tasks - t } }
-        title("TheMessenger.exe")
+    @Test fun `programs can be ended and started`() {
+        var ended = 0; var asked = ""; var started = emptyList<String>()
+        var tasks by mutableStateOf(listOf(Task(100, "explorer.exe", 76, 0f, true), Task(200, "TheMessenger.exe", 580, 0.123f, false), Task(300, "Launcher.exe", 1536, 0.004f, false)))
+        open { TaskList(tasks, { t -> ended = t.pid; tasks = tasks - t }, { asked = it }, { started = it }) }
+        title("New task")
         rule.onNodeWithText("12 % · 580 MB").assertExists()
-        rule.onNodeWithText("1.5 GB").assertExists()
+        rule.onNodeWithText("0.4 % · 1.5 GB").assertExists()
         rule.onNodeWithText("explorer.exe").assertDoesNotExist()
-        press(Key.DirectionDown); press(Key.DirectionCenter); press(Key.DirectionDown)
+        press(Key.DirectionDown, 2); press(Key.DirectionCenter); press(Key.DirectionDown)
         title("End task"); tidy("open"); shot("tasks")
         press(Key.DirectionCenter)
         assertEquals(300, ended)
         rule.onNodeWithText("Launcher.exe").assertDoesNotExist()
+        // Windows' own programs as well.
         rule.onNodeWithText("In the background").performClick(); rule.waitForIdle()
         rule.onNodeWithText("explorer.exe").performClick(); rule.waitForIdle()
-        rule.onNodeWithText("End task").assertDoesNotExist()
         shot("tasks-windows")
+        rule.onNodeWithText("End task").performClick(); rule.waitForIdle()
+        assertEquals(100, ended)
+        rule.onNodeWithText("New task").performClick(); rule.waitForIdle()
+        shot("tasks-new")
+        rule.onNodeWithText("Choose a file").performClick(); rule.waitForIdle()
+        assertEquals("file", asked)
+        rule.onNodeWithText("New task").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Command Prompt").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals(listOf("C:\\windows\\system32\\cmd.exe"), started)
     }
 
     @Test fun `cards come in over the game and leave by themselves`() {

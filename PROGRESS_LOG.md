@@ -12,6 +12,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Test on the Odin with "late": "1" (b32e9e65, fa288f10): right picture, 120 shown a second. A program without vsync draws more than is shown, as it should.
 - Fixed: a rare crash at the start of a game (IllegalStateException, "Reading a state that was created after the snapshot"): Shelf was made by another thread while the first page was drawn. App.kt now makes the four lists first.
 - New tab Tasks in the in-game menu (owner's wish, asked for by the tester): programs, processor share, memory, End task; Windows' own ones are only shown. Tested on the Odin: AIO ended with it, the app closed as after a normal end.
+- Owner: background programs must be endable too, and new ones startable: New task (file, command, the tools of the Start menu) on the running desktop (Runner.start).
 - App run 51720314436 (fa288f10): all jobs green. Installed on the Odin, sha f6702aae.
 - Second log of the tester (Bleak Sword DX, 99c770d8): word from Android comes 200-208 ms after every picture, whatever was tried; 5 fps.
 - Resume: wait for the tester's log of fa288f10 ("really" = when Android took the picture, by its own account). VirusTotal: the hunt for the last 32-bit Wine files goes on.

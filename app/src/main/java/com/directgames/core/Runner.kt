@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
-class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val record: Logs.Run) {
+class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val record: Logs.Run, /** What tells Wine the desktop, see [start]. */ private val desk: String) {
     private val log get() = record.wine
     fun isAlive() = process.isAlive
     /** For another program in the same Windows. */
@@ -44,6 +44,16 @@ class Runner private constructor(private val process: Process, private val env: 
         looked = now
         spent = used
         return all
+    }
+
+    /** Starts another program on the running game's desktop. */
+    fun start(what: List<String>) {
+        val prefix = File(env.getValue("WINEPREFIX"))
+        WindowsDesktop.bring(prefix, File(Paths.files, "extras/windows"))
+        val file = what.firstOrNull { it.startsWith("Z:\\") }?.let { File(it.substring(2).replace('\\', '/')) }
+        val b = ProcessBuilder(wine.program("wine") + "explorer" + desk + what).directory(file?.parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+        b.environment().apply { clear(); putAll(env) }
+        b.start()
     }
 
     /** Ends one program at once, as Windows' own task manager does. */
@@ -269,12 +279,12 @@ class Runner private constructor(private val process: Process, private val env: 
             }
             val what = when {
                 store?.instead != null -> store.instead
-                exe.extension.equals("msi", true) -> listOf("msiexec", "/i", WindowsFolder.path(exe))
-                exe.extension.equals("bat", true) || exe.extension.equals("cmd", true) -> listOf("cmd", "/c", WindowsFolder.path(exe))
-                else -> listOf(WindowsFolder.path(store?.exe ?: exe)) + if (program == null) arguments else emptyList()
+                exe.extension.lowercase() in setOf("msi", "bat", "cmd") -> command(exe)
+                else -> command(store?.exe ?: exe) + if (program == null) arguments else emptyList()
             }
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
-            val command = wine.program("wine") + "explorer" + if (desktop) listOf("/desktop=shell,$size", "C:\\windows\\stay.exe") else listOf("/desktop=dg,$size") + what
+            val desk = "/desktop=${if (desktop) "shell" else "dg"},$size"
+            val command = wine.program("wine") + "explorer" + desk + if (desktop) listOf("C:\\windows\\stay.exe") else what
             if (desktop) {
                 val own = drives.firstOrNull { it.letter == 'g' }?.folder
                 val seen = own?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "G:\\" + it.replace('/', '\\') }
@@ -284,7 +294,7 @@ class Runner private constructor(private val process: Process, private val env: 
             store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
             val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
-            return Runner(b.start(), env, wine, record)
+            return Runner(b.start(), env, wine, record, desk)
         }
 
         /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */
@@ -354,6 +364,11 @@ class Runner private constructor(private val process: Process, private val env: 
             val before = if (first >= 0) all.take(first) else all.takeWhile { variable.matches(it) }
             return before.mapNotNull { variable.matchEntire(it) }.associate { it.groupValues[1] to it.groupValues[2] } to all.drop(if (first >= 0) first + 1 else before.size)
         }
+
+        /** Whether Windows can run it. */
+        fun runs(f: File) = f.extension.lowercase() in setOf("exe", "msi", "bat", "cmd")
+
+        fun command(f: File) = when (f.extension.lowercase()) { "msi" -> listOf("msiexec", "/i"); "bat", "cmd" -> listOf("cmd", "/c"); else -> emptyList() } + WindowsFolder.path(f)
 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()

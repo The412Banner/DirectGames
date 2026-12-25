@@ -33,14 +33,22 @@ object WindowsDesktop {
     )
     private const val COMPUTER = "C:\\windows\\wfm.exe"
 
+    /** The programs of the Start menu, by name. */
+    val tools: Map<String, String> = menu.values.flatMap { it.entries }.sortedBy { it.key }.associate { it.key to it.value }
+
+    /** The file manager and what it needs: one copy for all games. */
+    fun bring(prefix: File, files: File) {
+        val windows = File(prefix, "drive_c/windows")
+        for (f in files.listFiles().orEmpty()) File(windows, f.name).let { if (!it.isFile || java.nio.file.Files.isSymbolicLink(it.toPath())) Sharing.link(it, f) }
+    }
+
     /**
      * Sets [prefix] up, once: what the user changes there later stays. [game] is the game's program
      * as Windows sees it, with its [name]; [files] holds the file manager; [drives] get icons by name.
      */
     fun prepare(prefix: File, files: File, name: String, game: String?, drives: List<Pair<String, String>> = emptyList()) {
         val windows = File(prefix, "drive_c/windows")
-        // The file manager and what it needs: one copy for all games.
-        for (f in files.listFiles().orEmpty()) File(windows, f.name).let { if (!it.isFile || java.nio.file.Files.isSymbolicLink(it.toPath())) Sharing.link(it, f) }
+        bring(prefix, files)
         val desktop = File(prefix, "drive_c/users/Public/Desktop").apply { mkdirs() }
         if (game != null) File(desktop, plain(name) + ".lnk").writeBytes(link(game, game.substringBeforeLast('\\')))
 
