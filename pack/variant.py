@@ -55,8 +55,8 @@ def renamed(d, name, package):
     label = "DirectGames " + name.replace("-", " ")
     # What belongs to the package: its name, permissions and providers. Our classes keep theirs.
     own = {HOME: package, "DirectGames": label, "v:": "v:" + name}
-    own |= {w: package + w[len(HOME):] for w in words if w.startswith(HOME + ".") and (w.endswith(("_PERMISSION", ".logs", ".androidx-startup")))}
-    for need in (HOME, "DirectGames", "v:", HOME + ".logs"):
+    own |= {w: package + w[len(HOME):] for w in words if w.startswith(HOME + ".") and (w.endswith(("_PERMISSION", ".logs", ".documents", ".androidx-startup")))}
+    for need in (HOME, "DirectGames", "v:", HOME + ".logs", HOME + ".documents"):
         assert words.count(need) == 1, need
     new = [own.get(w, w) for w in words]
     d = d[:8] + packed(new, flags) + d[end:]

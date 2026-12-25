@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 7:05 AM EST — Automatic per game: cores, known fixes; list of variables; files in file managers (branch feat/automatic, in work)
+- Owner's yes at 6:52; his rule at 6:53: everything works by itself with the best setting, the pages are for those who want to tinker.
+- text/fixes.txt: 125 entries from Proton's start script (by Steam number or name). On 8 cores its limits of 8 and more change nothing; DiRT and Outcast get 4, Command & Conquer 1.
+- Processor cores (Options > System, Settings > Games, Tasks > Performance): Automatic, All, Fast ones (70 % of the fastest and more), Own. taskset puts the game on them, WINE_CPU_TOPOLOGY tells Windows; put on again after a pause.
+- Environment variables: list of 19 that do something here, tap values, or write your own.
+- FilesProvider: Games, Art, Layouts, Components (read only) in file managers, authority <package>.documents, each variant its own. Never shown: sign-ins, settings, links that lead elsewhere (dosdevices). Deleting goes through Wipe; writing to a file all games share makes a copy for this game first.
+- Resume: app run, then on the Odin: DiRT-like limit, own cores in a running game, the file manager.
+
 ## 2026-12-25 6:36 AM EST — Variables for all games, what a frozen game waits in (branch feat/variables-for-all, in work)
 - Owner's yes at 6:32 AM. Settings > Games > Environment variables: count for every game, a game's own come after them; WINEDLLOVERRIDES of both are joined.
 - programs.txt in the logs names the call each thread waits in, with the file behind it (ppoll on an eventfd = Wine's esync), and always lists a program's first thread. For The Messenger on the Mali-G720.

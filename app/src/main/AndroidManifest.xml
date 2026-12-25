@@ -56,5 +56,9 @@
         <service android:name=".play.PlayService" android:exported="false" />
         <service android:name=".stores.LoadService" android:exported="false" />
         <provider android:name=".core.LogProvider" android:authorities="${applicationId}.logs" android:exported="false" android:grantUriPermissions="true" />
+        <!-- The app's own files for file managers; only Android itself may ask, for what the user has picked. -->
+        <provider android:name=".core.FilesProvider" android:authorities="${applicationId}.documents" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER" /></intent-filter>
+        </provider>
     </application>
 </manifest>

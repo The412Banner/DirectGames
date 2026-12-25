@@ -1062,6 +1062,36 @@ class CoreTest {
         assertEquals(Variable.entries.size, Variable.entries.map { it.id }.toSet().size)
     }
 
+    @Test fun `file managers see the games and nothing else`() {
+        val top = java.nio.file.Files.createTempDirectory("app").toFile()
+        val home = File(top, "files").apply { mkdirs() }
+        val phone = File(top, "phone").apply { mkdirs(); File(this, "photo.jpg").writeText("mine") }
+        val windows = File(home, "games/g1/windows/drive_c/windows").apply { mkdirs() }
+        File(home, "shared/x.dll").apply { parentFile!!.mkdirs(); writeText("shared") }
+        File(home, "stores/steam.vault").apply { parentFile!!.mkdirs(); writeText("secret") }
+        File(home, "settings.json").writeText("{}")
+        fun link(at: File, to: File) { at.parentFile!!.mkdirs(); java.nio.file.Files.createSymbolicLink(at.toPath(), to.toPath()) }
+        link(File(windows, "x.dll"), File(home, "shared/x.dll"))
+        link(File(home, "games/g1/windows/dosdevices/e:"), phone); link(File(windows, "out"), phone); link(File(windows, "photo.jpg"), File(phone, "photo.jpg")); link(File(windows, "vault"), File(home, "stores/steam.vault"))
+        File(windows, "my.ini").writeText("a=1")
+        assertEquals(listOf("games"), AppFiles.children(AppFiles.ROOT, home))
+        assertEquals(listOf("games/g1/windows/drive_c"), AppFiles.children("games/g1/windows", home))
+        val w = "games/g1/windows/drive_c/windows"
+        assertEquals(listOf("$w/my.ini", "$w/x.dll"), AppFiles.children(w, home).filter { !it.endsWith("vault") })
+        for (bad in listOf("stores/steam.vault", "settings.json", "games/../stores/steam.vault", "games/g1/windows/dosdevices/e:/photo.jpg", "$w/out", "$w/out/photo.jpg", "$w/photo.jpg", "$w/vault", "games//g1", "", "games/g1/nothing"))
+            assertTrue(bad, runCatching { AppFiles.at(bad, home) }.exceptionOrNull() is java.io.FileNotFoundException)
+        assertEquals("Balatro", AppFiles.name("games/g1") { "Balatro" }); assertEquals("Games", AppFiles.name("games") { null })
+        // The app's own folders stay; what lies in them may go.
+        assertEquals(listOf(false, false, false, true, false, true), listOf("top", "games", "games/g1", "games/g1/windows", "components/wine", "covers/a.jpg").map { AppFiles.free(it) })
+        // Written to, a shared file becomes the game's own.
+        AppFiles.own(AppFiles.at("$w/x.dll", home)).writeText("changed")
+        assertEquals("shared", File(home, "shared/x.dll").readText()); assertEquals("changed", File(windows, "x.dll").readText())
+        AppFiles.delete(AppFiles.at("games/g1/windows", home), home)
+        assertTrue(!File(home, "games/g1/windows").exists() && File(phone, "photo.jpg").readText() == "mine" && File(home, "stores/steam.vault").isFile && File(home, "shared/x.dll").isFile)
+        assertEquals("a (1).txt", AppFiles.fresh(phone.also { File(it, "a.txt").writeText("") }, "a.txt").name)
+        Wipe.folder(top, top.parentFile!!)
+    }
+
     @Test fun `every release since 0_5 says what is new in a few lines`() {
         for (f in File("../docs/releases").listFiles()!!.filter { it.extension == "md" && Updates.newer(it.nameWithoutExtension, "0.4") }) { val l = Updates.highlights(f.readText()); assertTrue(f.name, l.size in 1..6 && l.all { it.length <= 100 }) }
         assertEquals(6, File("../pack/variants").readLines().filter { it.matches(Regex("[A-Za-z-]+ [A-Za-z.]+")) }.size)
