@@ -15,7 +15,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Owner: background programs must be endable too, and new ones startable: New task (file, command, the tools of the Start menu) on the running desktop (Runner.start).
 - App run 51720314436 (fa288f10): all jobs green. Installed on the Odin, sha f6702aae.
 - Second log of the tester (Bleak Sword DX, 99c770d8): word from Android comes 200-208 ms after every picture, whatever was tried; 5 fps.
-- Resume: wait for the tester's log of fa288f10 ("really" = when Android took the picture, by its own account). VirusTotal: the hunt for the last 32-bit Wine files goes on.
+- Third log of the tester (fa288f10, Bleak Sword DX): Android took each picture after 7 ms, but our engine noticed only 190-230 ms later: it slept until its 250 ms time was over, while messages from the game woke it. So an eventfd does not wake it there; cause of that unknown. Now a socket pair wakes it, and after five late notices it looks by itself every 2 ms and writes to the log what its two ends are.
+- Tasks tab: three pages as in layout A of the mock-up (owner's pick): Programs, Performance, Details (ui/LoadPages.kt, Runner.cores/facts). A core's share is what the game and this app use of it; Android tells no more.
+- CI: Google's copy of Maven Central comes first, and the tests try again when a download is refused (429).
+- Resume: build, test on the Odin, APK to the tester. The Messenger may have stopped for the same reason (Wine's esync waits on eventfds): he should try Sync > Wine server.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 

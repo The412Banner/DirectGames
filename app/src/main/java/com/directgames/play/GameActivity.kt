@@ -57,6 +57,8 @@ class GameActivity : ComponentActivity() {
     var menu by mutableStateOf(false)
     /** The menu opens again as it was left. */
     val picks = Picks()
+    /** Of the Tasks tab: programs, performance or details. */
+    var taskPage by mutableIntStateOf(0)
     val lines = List(7) { t -> LineMemory(Settings.menuLine(t)) }
     val places = List(7) { ListPlace() }
     var problem by mutableStateOf<String?>(null); private set
@@ -275,6 +277,26 @@ class GameActivity : ComponentActivity() {
     }
 
     fun tasks() = runner?.tasks().orEmpty()
+    private val metrics by lazy { com.winlator.star.widget.HudMetrics(applicationContext) }
+    fun load(): com.directgames.core.Load {
+        val s = metrics.snapshot()
+        val n = maxOf(s.perCoreClockMhz.size, Runtime.getRuntime().availableProcessors())
+        val cores = runner?.cores(n)
+        return com.directgames.core.Load(
+            cores?.average()?.toFloat(), s.cpuTempC, List(n) { com.directgames.core.Load.Core(cores?.get(it), s.perCoreClockMhz.getOrElse(it) { 0 }) },
+            Phone.current.shortName, s.gpuPercent?.let { it / 100f }, s.gpuClockMhz, s.gpuTempC,
+            tasks().sumOf { it.memory }, s.ramUsedBytes shr 20, s.ramTotalBytes shr 20,
+        )
+    }
+    /** What the game runs with. */
+    fun facts(): List<Pair<String, String>> {
+        val s = Screen.stats()
+        val screen = window.decorView.let { "${it.width} × ${it.height}" }
+        return listOfNotNull(
+            if (s.games > 0) "Draws with" to Screen.Stats.name(s.api) + if (s.hdr) " HDR" else "" else null,
+            "Resolution" to (if (s.width > 0) "${s.width} × ${s.height} → " else "") + "$screen · ${Math.round(display?.refreshRate ?: 0f)} Hz",
+        ) + runner?.facts.orEmpty()
+    }
     fun start(what: List<String>) {
         menu = false
         runner?.let { r -> thread(name = "task") { runCatching { r.start(what) }.onFailure { android.util.Log.w("DirectGames", "task", it) } } }

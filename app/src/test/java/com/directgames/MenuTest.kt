@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.directgames.core.Look
+import com.directgames.core.Load
 import com.directgames.core.Task
 import com.directgames.ui.*
 import org.junit.Assert.assertEquals
@@ -239,6 +240,27 @@ class MenuTest {
         rule.onNodeWithText("New task").performClick(); rule.waitForIdle()
         rule.onNodeWithText("Command Prompt").performScrollTo().performClick(); rule.waitForIdle()
         assertEquals(listOf("C:\\windows\\system32\\cmd.exe"), started)
+    }
+
+    @Test fun `the phone's load and what the game runs with`() {
+        var page by mutableIntStateOf(1)
+        val cores = listOf(41 to 2550, 38 to 2550, 22 to 2550, 19 to 2550, 12 to 1960, 9 to 1960, 87 to 4090, 100 to 4320).map { (p, m) -> Load.Core(p / 100f, m) }
+        val load = Load(0.36f, 61, cores, "Adreno 830", 0.97f, 1100, 58, 3891, 9830, 15155)
+        val bare = Load(null, null, List(8) { Load.Core(null, 0) }, "Mali-G720 MC7", null, null, null, 900, 7000, 11264)
+        open {
+            TaskTabs(listOf("Programs", "Performance", "Details"), page) { page = it }
+            when (page) {
+                0 -> LoadCards(bare)
+                1 -> LoadCards(load)
+                else -> FactLines(listOf("Draws with" to "D3D11", "Resolution" to "1280 × 720 → 1920 × 1080 · 120 Hz", "Program" to "GoW.exe · x86-64", "Proton" to "DroidDeck-Proton 11-19.1 · ARM64EC", "Graphics driver" to "Banners-Turnip AIO 20261216-r2", "Windows components" to "Visual C++ 2022, .NET 9, DirectX 9, XAudio, XNA 4.0, PhysX"))
+            }
+        }
+        rule.onNodeWithText("8 cores · 61 °C").assertExists()
+        rule.onNodeWithText("4.32 GHz").assertExists()
+        shot("load"); press(Key.DirectionDown, 3); shot("load-below")
+        rule.runOnIdle { page = 0 }; rule.waitForIdle(); shot("load-bare")
+        rule.runOnIdle { page = 2 }; rule.waitForIdle(); shot("facts")
+        rule.onNodeWithText("GoW.exe · x86-64").assertExists()
     }
 
     @Test fun `cards come in over the game and leave by themselves`() {

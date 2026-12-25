@@ -11,6 +11,14 @@ class ExeInfo private constructor(val is64: Boolean, val product: String?, val i
         /** True for 64-bit, false for 32-bit, null when it is not a Windows program. */
         fun is64Bit(f: File): Boolean? = runCatching { RandomAccessFile(f, "r").use { header(it)?.is64 } }.getOrNull()
 
+        /** What processor a program was made for. */
+        fun machine(f: File): String? = runCatching {
+            RandomAccessFile(f, "r").use { r ->
+                if (header(r) == null) return null
+                when (bytes(r, bytes(r, 0, 64).getInt(60).toLong(), 6).getShort(4).toInt() and 0xffff) { 0x8664 -> "x86-64"; 0x14c -> "x86 (32 bit)"; 0xaa64 -> "ARM64"; else -> null }
+            }
+        }.getOrNull()
+
         fun read(f: File): ExeInfo? = runCatching {
             RandomAccessFile(f, "r").use { r ->
                 val h = header(r) ?: return null

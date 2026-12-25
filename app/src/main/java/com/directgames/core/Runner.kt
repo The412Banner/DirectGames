@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Starts a game and cleans up after it. */
-class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val record: Logs.Run, /** What tells Wine the desktop, see [start]. */ private val desk: String) {
+class Runner private constructor(private val process: Process, private val env: Map<String, String>, private val wine: Part, val record: Logs.Run, /** What tells Wine the desktop, see [start]. */ private val desk: String, /** What the game runs with. */ val facts: List<Pair<String, String>>) {
     private val log get() = record.wine
     fun isAlive() = process.isAlive
     /** For another program in the same Windows. */
@@ -44,6 +44,30 @@ class Runner private constructor(private val process: Process, private val env: 
         looked = now
         spent = used
         return all
+    }
+
+    private var lookedAtCores = 0L
+    private var threads = emptyMap<Int, Long>()
+
+    /** How much of each core the game and this app use, from 0 to 1; null at the first look. Android tells apps no more than that. */
+    @Synchronized fun cores(count: Int): FloatArray? {
+        val now = System.nanoTime()
+        val hundredths = (now - lookedAtCores) / 1e7f
+        val used = HashMap<Int, Long>()
+        val sums = FloatArray(count)
+        for (pid in processes(env.getValue("WINEPREFIX")) + android.os.Process.myPid()) for (t in File("/proc/$pid/task").list().orEmpty()) {
+            // proc(5): fields 14 and 15 are the time in hundredths of a second, 39 is the core it was on last.
+            val f = runCatching { File("/proc/$pid/task/$t/stat").readText().substringAfterLast(") ").split(' ') }.getOrNull() ?: continue
+            val time = (f.getOrNull(11)?.toLongOrNull() ?: continue) + (f.getOrNull(12)?.toLongOrNull() ?: 0)
+            val id = t.toIntOrNull() ?: continue
+            used[id] = time
+            val core = f.getOrNull(36)?.toIntOrNull() ?: continue
+            if (core in sums.indices) sums[core] += (time - (threads[id] ?: if (lookedAtCores == 0L) time else 0L)).toFloat()
+        }
+        val first = lookedAtCores == 0L
+        lookedAtCores = now
+        threads = used
+        return if (first) null else FloatArray(count) { (sums[it] / hundredths).coerceIn(0f, 1f) }
     }
 
     /** Starts another program on the running game's desktop. */
@@ -294,7 +318,17 @@ class Runner private constructor(private val process: Process, private val env: 
             store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
             val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
-            return Runner(b.start(), env, wine, record, desk)
+            val facts = listOfNotNull(
+                (if (desktop) null else store?.exe ?: exe)?.let { "Program" to listOfNotNull(it.name, ExeInfo.machine(it)).joinToString(" · ") },
+                "Proton" to "${wine.name} · ${if (pc) "x86-64" else "ARM64EC"}",
+                "Translator" to if (pc) "${Box64.NAME} · ${Presets.of(Engine.BOX64, game).title}" else "${fex.name} · ${Presets.of(fex.engine, game).title}" + if (own32) "\n${box64!!.name} (32 bit)" else "",
+                "Graphics driver" to (driver?.name ?: Components.PHONE_DRIVER),
+                "DirectX 8-11" to (dxvk?.name ?: "None"),
+                "DirectX 12" to if (no12) Components.NONE else vkd3d?.name ?: "None",
+                "Sync" to sync.title,
+                "Windows components" to windowsParts.joinToString { it.title }.ifEmpty { "None" },
+            )
+            return Runner(b.start(), env, wine, record, desk, facts)
         }
 
         /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */
@@ -392,3 +426,12 @@ class Runner private constructor(private val process: Process, private val env: 
 
 /** A Windows program that runs. [memory] in MB; [busy]: its share of the whole processor, null at the first look; [own]: a part of Windows itself. */
 class Task(val pid: Int, val name: String, val memory: Long, val busy: Float?, val own: Boolean)
+
+/** How busy the phone is; shares from 0 to 1, memory in MB, null where the phone does not tell. */
+class Load(
+    val busy: Float?, val heat: Int?, val cores: List<Core>, val chip: String, val chipBusy: Float?, val chipMhz: Int?, val chipHeat: Int?,
+    /** What the game's programs take, all apps together, and what there is. */
+    val game: Long, val used: Long, val total: Long,
+) {
+    class Core(val busy: Float?, val mhz: Int)
+}

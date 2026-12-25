@@ -168,7 +168,14 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     4 -> {
                                         ControlLines(com.directgames.core.Handling.now, a.layout, true, version, { version++ }, { a.redrawButtons() }, { a.editLayout() }) { a.layout(it) }
                                     }
-                                    5 -> TaskLines(game?.exe?.let { java.io.File(it).parentFile }, { a.tasks() }, { a.end(it) }) { a.start(it) }
+                                    5 -> {
+                                        TaskTabs(listOf("Programs", "Performance", "Details"), a.taskPage) { a.taskPage = it; a.picks.open = null }
+                                        when (a.taskPage) {
+                                            0 -> TaskLines(game?.exe?.let { java.io.File(it).parentFile }, { a.tasks() }, { a.end(it) }) { a.start(it) }
+                                            1 -> LoadPage { a.load() }
+                                            else -> FactLines(remember { a.facts() })
+                                        }
+                                    }
                                     else -> SteamLines(game?.origin?.app, a.steam)
                                 }
                             }
