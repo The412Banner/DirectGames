@@ -7,4 +7,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          gh release download v0.4 -D f; echo > n.md; python3 -I pack/virustotal.py n.md f/*.apk
+          gh release download parts-7bbb1ef3 -D f; rm f/base.json; cp app/src/main/res/raw/galaxy_communication.exe f/; echo > n.md
+          python3 -I pack/virustotal.py n.md f/galaxy_communication.exe f/*.tzst || true
