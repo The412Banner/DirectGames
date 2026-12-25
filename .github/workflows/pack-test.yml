@@ -1,0 +1,25 @@
+# A finished build of the app and the packed parts, put together as a test build. Not published.
+name: pack-test
+on: { push: { branches: ['tmp/pack-*'] } }
+permissions: { contents: write, actions: read }
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', RUN: '51822944986', SHA: 'a17f0fdcf0a9fda195d9e9a41aaa3a40e08dd59b' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put together
+        env: { KS: '${{ secrets.DIRECTGAMES_KEYSTORE_B64 }}', DG_KEYSTORE_PASSWORD: '${{ secrets.DIRECTGAMES_KEYSTORE_PASSWORD }}' }
+        run: |
+          test "$(gh run view "$RUN" --json conclusion,headSha -q '.conclusion+" "+.headSha')" = "success $SHA"
+          read -r name sum < pack/PARTS
+          gh run download "$RUN" -n DirectGames-app-only -D "$RUNNER_TEMP/app"
+          gh release download "$name" -D "$RUNNER_TEMP/base"
+          echo "$sum  $RUNNER_TEMP/base/base.json" | sha256sum -c
+          export DG_KEYSTORE="$RUNNER_TEMP/key.p12"; (umask 077; printf %s "$KS" | base64 -d > "$DG_KEYSTORE"); test -s "$DG_KEYSTORE"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); export PATH="$tools:$PATH"
+          mkdir out; sh pack/apk.sh "$RUNNER_TEMP/app/DirectGames.apk" "$RUNNER_TEMP/base" out/DirectGames-test.apk
+          rm "$DG_KEYSTORE"; aapt2 dump badging out/DirectGames-test.apk | head -1
+      - uses: actions/upload-artifact@v4
+        with: { name: DirectGames-test, path: out, retention-days: 3, compression-level: 0 }
