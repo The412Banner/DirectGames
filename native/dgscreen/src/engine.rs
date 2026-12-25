@@ -676,7 +676,9 @@ impl Engine {
             }
             (dglink::ROLE_WINDOWS, kind::CLIENT) => {
                 self.owner.entry(v[0]).or_insert(id);
-                self.desktop.games.insert(v[0], Game { area: Area::from(&v[1..5]), visible: v[5] != 0, top: v[6] });
+                let game = Game { area: Area::from(&v[1..5]), visible: v[5] != 0, top: v[6] };
+                // Wine says it again with every picture of the game.
+                if self.desktop.games.insert(v[0], game) == Some(game) { return true; }
                 self.windows.dirty = true;
                 self.replace_all();
             }

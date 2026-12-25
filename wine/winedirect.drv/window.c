@@ -24,6 +24,7 @@
 
 #include "config.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -303,6 +304,30 @@ LRESULT direct_WindowMessage( HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam 
     return 0;
 }
 
+/* Wine asks for this with every picture of the game. Only news goes to the app, and four times a second
+ * all of it again: what a window is on, and whether it should fill the screen, takes long to find out. */
+static BOOL is_news( const struct dg_message *msg )
+{
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    static struct { struct dg_message msg; DWORD time; } said[8];
+    static UINT next;
+    DWORD now = NtGetTickCount();
+    BOOL ret = TRUE;
+    UINT i;
+
+    pthread_mutex_lock( &lock );
+    for (i = 0; i < ARRAY_SIZE(said); i++) if (said[i].msg.v[0] == msg->v[0]) break;
+    if (i == ARRAY_SIZE(said)) i = next++ % ARRAY_SIZE(said);
+    else ret = now - said[i].time >= 250 || memcmp( &said[i].msg, msg, sizeof(*msg) );
+    if (ret)
+    {
+        said[i].msg = *msg;
+        said[i].time = now;
+    }
+    pthread_mutex_unlock( &lock );
+    return ret;
+}
+
 static void game_surface_send( HWND hwnd, BOOL attached )
 {
     struct dg_message msg = { DG_CLIENT, { HandleToLong( hwnd ) } };
@@ -318,9 +343,10 @@ static void game_surface_send( HWND hwnd, BOOL attached )
         msg.v[4] = rect.bottom - rect.top;
         msg.v[5] = is_shown( hwnd );
         msg.v[6] = HandleToLong( top );
-        /* Its own thread does it, when it has time for messages. */
-        if (wants_whole_screen( top, &rect )) NtUserPostMessage( top, WM_DIRECT_WHOLE_SCREEN, 0, 0 );
     }
+    if (!is_news( &msg )) return;
+    /* Its own thread does it, when it has time for messages. */
+    if (msg.v[6] && wants_whole_screen( top, &rect )) NtUserPostMessage( top, WM_DIRECT_WHOLE_SCREEN, 0, 0 );
     link_send( &msg, -1 );
 }
 

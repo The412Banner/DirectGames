@@ -62,7 +62,7 @@ impl Default for WindowInfo {
 }
 
 /// A game's place inside a window.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Game { pub area: Area, pub visible: bool, pub top: i32 }
 
 #[derive(Default)]
