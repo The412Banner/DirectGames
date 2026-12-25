@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 5:30 PM EST: 0.7.1 (owner, 5:24 PM: put it on main and release); Brawlhalla online, Steam connection page, dead IPv6
+- **Brawlhalla solved**, owner on the Red Magic, 5:21 PM (c9afebc1, sha b25b60bc). It asks GetBestInterfaceEx, Wine's nsiproxy.sys reads /proc/net/route for that, and Android refuses the file: error 50, "Incorrect Version". ip.c now builds the routes from the addresses (UDP connect and getifaddrs, with DG_GATEWAY from the app). DroidDeck 0.8 shows the same on this phone; Bannerlator's Wine reads the same file. This corrects the entry below, which had ruled out everything on our side.
+- **Dead IPv6** (IIIap's logs): his network gives out IPv6 that leads nowhere, SteamLite's certificate check hung twice for 21 s and the list of servers failed after 23 s. The app asks two IPv6 addresses once for each network; if none answers, games look up names as IPv4 only (libdgnet4.so). Not proven on his device yet.
+- **Servers for SteamLite**: cmlist.json and WN_STEAM_CMLIST from the app's own connection. Counter-Strike: Source signs in after 1.7 s, before 5.3 s.
+- **Steam connection page**: cog beside Steam (library, Stores), 27 places, speed, network test. Seen working by the owner.
+- **CI**: since 12-24 11:14 PM the test step could not fail (tee without pipefail). Put right; the tests of 0.7 had truly passed.
+- Parts parts-10f31510. versionCode 31.
+
 ## 2026-12-25 4:40 PM EST: Steam Input, log privacy, network card, hand-over to SteamLite (feat/steam-input, on main by the owner's word, no release yet)
 - Steam Input: Left 4 Dead 2 had no controls. It never reads a controller itself but asks Steam for it, and nobody had switched that on in SteamLite (Bannerlator has a switch per game). Now automatic: a game that brings its own list of actions, or one of Valve's engine (bin/inputsystem.dll names SteamInput) that Steam knows a controller layout for; Store tab: Automatic, On, Off. Layouts: the game's own, else Valve's templates from the SteamLite package. First try still failed: Steam gives out the layout before the game starts, and our on-screen controller was plugged in at the first touch only. For these games place 1 now counts as plugged in from the start.
 - Proven on the Red Magic (d0cef846, sha 18d6a741): Left 4 Dead 2 with on-screen controls, online on "CORE-SS :: US Coop", 24 players, whose server answers VAC on: the first VAC server joined from DirectGames. Counter-Strike: Source: 28 minutes on a server, 189 pictures a second on average.
