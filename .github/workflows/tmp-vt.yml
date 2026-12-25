@@ -1,0 +1,10 @@
+name: tmp vt
+on: { push: { branches: [ 'tmp/vt' ] } }
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    env: { GH_TOKEN: '${{ github.token }}', VT_API_KEY: '${{ secrets.VT_API_KEY }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          gh release download v0.4 -D f; echo > n.md; python3 -I pack/virustotal.py n.md f/*.apk
