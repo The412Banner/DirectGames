@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 7:01 AM EST — Automatic per game: cores, known fixes; list of variables; files in file managers (branch feat/automatic, in work)
+## 2026-12-25 7:01 AM EST — Automatic per game: cores, known fixes; list of variables; files in file managers (merged)
 - Owner's yes at 6:52; his rule at 6:53: everything works by itself with the best setting, the pages are for those who want to tinker.
 - text/fixes.txt: 125 entries from Proton's start script (by Steam number or name). On 8 cores its limits of 8 and more change nothing; DiRT and Outcast get 4, Command & Conquer 1.
 - Processor cores (Options > System, Settings > Games, Tasks > Performance): Automatic, All, Fast ones (70 % of the fastest and more), Own. taskset puts the game on them, WINE_CPU_TOPOLOGY tells Windows; put on again after a pause.
@@ -13,7 +13,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - App run 51781807185 (bfd84364) green, installed on the Odin 7:38 AM (sha 1c8b603d). Tested with AIO: cores 0, 6, 7 at the start (all programs of Wine, WINE_CPU_TOPOLOGY=3:0,6,7); other cores while it runs reach every thread; kept over a pause and back; Automatic, All and Own. Android's own file manager: Games by name, Art, Components, Layouts; dosdevices and links not shown; a test folder with links to a folder in Download was deleted there, that folder and its file stayed. No crash of the app.
 - Found there and changed: a variable is only set when a value is tapped (its first one was set at once), the last value can be tapped off again; the line "Windows sees only these" is always there, so the page does not jump.
 - Not tried on the device: an automatic limit of a known game (none of the owned ones has one; Titanfall 2 gets a variable), copying into and editing files in a file manager.
-- Resume: app run of the change, install, then merge on the owner's word.
+- App run 51787028339 (9ca804bc) green, installed (sha 135b5a80). Proof with eight busy threads in a running game: cores 0, 6, 7 = only those three at 100 %; "All" tapped = all eight at 100 % at once; core 0 taken away = the other seven. What Windows sees stays as at the start (and it said 4 with three cores: to look at).
+- MERGED into main 7:50 AM on the owner's "yes merge both" (backup refs/backup/20261225/main-before-automatic = ed6bcf65). Not released.
 
 ## 2026-12-25 6:36 AM EST — Variables for all games, what a frozen game waits in (branch feat/variables-for-all, in work)
 - Owner's yes at 6:32 AM. Settings > Games > Environment variables: count for every game, a game's own come after them; WINEDLLOVERRIDES of both are joined.
