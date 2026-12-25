@@ -11,6 +11,7 @@ import android.system.Os
 import android.system.OsConstants
 import android.util.Log
 import java.io.File
+import com.winlator.star.widget.gpu.KgslGpuFallback
 import kotlin.math.abs
 
 /**
@@ -103,7 +104,7 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
             for ((p, _) in top) for (t in numbers("/proc/$p/task")) {
                 val n = used("/proc/$p/task/$t/stat") ?: continue
                 each[t] = n
-                threads[t]?.let { busy[t] = ((n - it) / ticks / seconds + (before[t] ?: 0.0)) / 2 }
+                threads[t]?.let { val now = (n - it) / ticks / seconds; busy[t] = before[t]?.let { b -> (now + b) / 2 } ?: now }
             }
             threads = each
             before = busy
@@ -126,6 +127,8 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
 
         /** How busy the graphics chip is, in percent. */
         private fun gpu(): Int? = runCatching { File("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage").readText().filter(Char::isDigit).toInt() }.getOrNull()
+            // Most phones keep that from apps.
+            ?: runCatching { KgslGpuFallback.busyPercent() }.getOrNull()
 
         /** From which share of its time on a thread counts as busy. */
         internal fun least(gpu: Int?) = if (gpu != null && gpu < 80) 0.35 else 0.6

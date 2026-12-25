@@ -1302,10 +1302,17 @@ fn pace(times: &VecDeque<u64>) -> (f32, [f32; 3]) {
     let mut gaps: Vec<u64> = times.iter().zip(times.iter().skip(1)).map(|(a, b)| b.saturating_sub(*a))
         // While the game was paused there were no frames.
         .filter(|&g| g < 2_000_000_000).collect();
-    gaps.sort_unstable();
+    // Only the slowest hundredth has to be in order. Sorting all of up to 10,000 took so long that the
+    // game had to wait for it, four times a second.
+    let total = gaps.len();
+    let n = (gaps.len() / 100).max(1).min(gaps.len());
+    let at = gaps.len() - n;
+    if at > 0 { gaps.select_nth_unstable(at); }
+    let worst = &mut gaps[at..];
+    worst.sort_unstable();
     let slow = |part: usize| {
-        let n = (gaps.len() / part).max(1).min(gaps.len());
-        let worst = &gaps[gaps.len() - n..];
+        let n = (total / part).max(1).min(worst.len());
+        let worst = &worst[worst.len() - n..];
         worst.iter().sum::<u64>() as f32 / worst.len().max(1) as f32 / 1e6
     };
     (fps, [slow(100), slow(1000), slow(10_000)])
@@ -1371,6 +1378,11 @@ mod tests {
         let mut hitch = even.clone();
         for t in hitch.iter_mut().skip(100) { *t += 100_000_000; }
         assert!(pace(&hitch).1[0] > 100.0);
+        // The slowest of many, in any order: 1 % are 20 frames of 11..=30 ms, 0.1 % the last two of them.
+        let mut t = 1;
+        let many: VecDeque<u64> = (0..2001u64).map(|i| { let gap = if i % 100 == 7 { 11 + i / 100 } else { 1 + i % 5 }; t += gap * 1_000_000; t }).collect();
+        let (_, slow) = pace(&many);
+        assert!((slow[0] - 20.5).abs() < 0.01 && (slow[1] - 29.5).abs() < 0.01 && (slow[2] - 30.0).abs() < 0.01, "{slow:?}");
         assert_eq!(pace(&VecDeque::new()), (0.0, [0.0; 3]));
         assert_eq!(pace(&VecDeque::from([5])).0, 0.0);
     }
