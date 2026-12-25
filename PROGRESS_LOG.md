@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-24 10:45 PM EST — 0.5 in work (branch feat/updates b32e9e65, not merged, not released)
+## 2026-12-24 10:45 PM EST — 0.5, released 12-25 12:19 AM EST
 - Built and device-proven: update button and sheet, renamed copies for 6 packages, own signing key that takes over from the old one, labelled 32-bit Wine files (base4).
 - In release.yml: VirusTotal scan of the plain APK before publishing. The last few 32-bit Wine files that scanners complain about are still being looked for.
 - Mali-G720, Android 17 (POCO 2412DPC0AG), log of build 99c770d8 with The Messenger: word that Android took a picture comes after 173-206 ms. "Draws along" and "with a time" did not help. The game itself stops after steam_api64.dll is loaded, as it did in the build before (23 and 34 pictures); cause unknown.
@@ -28,7 +28,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Scan of the whole app with 12 rebuilt 32-bit Wine files: 7 of 58, all repeating Bitdefender's guess, for crypt32.dll and bcrypt.dll. Built with -O1, -O3, -Os or with another maker's name they are disliked all the same. Owner: everything stays in the app for now; whether Wine is loaded at the first start (as Bannerlator does, whose app holds no Wine) is decided another time. The release job stops at such alarms, so that has to be decided before 0.5.
 - Owner, 12:13 AM EST: merge and release. 0.5 is released with the parts of 0.4 (parts-7bbb1ef3); the labelled and the rebuilt Wine files wait, as they do not make the scan clean. The eight scanners with Bitdefender's guess are in pack/virustotal-known with the reason, and the release page says it.
 - App run 51730260203 (9645a744) green, merged to main (backup refs/backup/20261225/main-before-0.5 = 97b3c643). First release run cancelled: owner, 12:18 AM EST, "skip the virus scan for now". release.yml has a switch for it now (scan, on by default) and takes a green run that differs only in texts; 0.5 does not claim to have been scanned.
-- Resume: release.yml with run 51730260203, tag v0.5, scan off; check the files, install 0.5 on the Odin; the tester's log of f30d9e9d is still to come.
+- **Released 12:19 AM EST: v0.5 = Latest**, tag on 5e00864e (run 51730876824, scan left out), 7 APKs of 105 MB. Plain one sha256 875999eb..., own key, versionCode 28; checked: names, signature, sums of plain and PuBG. Installed on the Odin; not started there yet (its display was off). Same app code as f30d9e9d, with the parts of 0.4.
+- Resume: a short start of 0.5 on the Odin; the Mali tester's log; Wine inside or loaded at the first start (scan); making the repository public.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 
