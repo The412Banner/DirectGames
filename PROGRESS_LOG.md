@@ -4,6 +4,18 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 2:13 PM EST: 0.7 is NOT out: the scan before the release raised a new alarm (Odin session)
+- Release run 51831587478 (main c975dd4f, app run 51831245815) stopped at the VirusTotal step, 1:51 PM. Nothing was published: no tag v0.7, 0.6 is still Latest.
+- DirectGames-0.7.apk, sha 83cf8dbf...: 7 of 59. Six are the known ones with Bitdefender's guess (Arcabit, BitDefender, CTX, Emsisoft, GData, VIPRE). New and not in pack/virustotal-known: Google, "Detected", without a name.
+- Looked into, each scanned by itself:
+  - Between the parts of 0.6 (parts-8f72b701) and 0.7 (parts-ff4a6f54) only five different files changed, none of them a Windows file: nsiproxy.so and winedirect.so for both kinds of Wine, and OpenGL's libgallium. Google finds nothing in any of them. Microsoft alone takes libgallium for "Wacatac.B!ml", a guess by machine learning (the one in 0.6: 0 of 65).
+  - The app of 0.7 without the parts: 1 of 67, only the public test key it carries before the release signs it.
+  - The public DirectGames-0.6.apk, scanned for the first time: 6 of 58, the same six.
+  - What Google means is not found. It did not answer in time for 0.6, so 0.6 is no proof either way; it finds nothing in the app of 0.7 without the parts. By elimination the alarm would come from the parts that are the same in 0.6 (Wine's Windows files, where Google raised alarms in the search of 12-24), but that is not proven: the scan of the packed Wine of 0.6 was still waiting at 2:12 PM.
+- Not done, as it is the owner's decision: a run without the scan, or Google in the list of known alarms. A change of pack/virustotal-known needs a new app run first (release.yml compares everything but texts with the green run).
+- The release text is finished: docs/releases/0.7.md (Fixes, thanks to the testers).
+- Open: the owner decides; then release.yml with run=51831245815 and tag=v0.7, check tag, 7 files, package, version, key, Latest.
+
 ## 2026-12-25 1:44 PM EST: 0.7 (owner: "get directgames up to date on main, release a new 0.7")
 versionCode 30, versionName 0.7 (31171106). Parts parts-ff4a6f54. Everything since 0.6: speed, .NET, Add button, triggers, freeze and game folder fixes. App run 51831245815, then release.yml.
 
