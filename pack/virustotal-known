@@ -1,2 +1,10 @@
 # Scanners at VirusTotal whose alarm about the app was looked into and is a mistake, with the reason:
 # Scanner: what it says, and why that is wrong
+ALYac: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+Arcabit: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+BitDefender: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+CTX: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+Emsisoft: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+GData: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+MicroWorld-eScan: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.
+VIPRE: Bitdefender's engine, which the others here use or repeat, takes some 32-bit Windows files of Wine for malware by guesswork (names with Gen: or Heur). They are built from Wine's open source code. Nothing else in the app raises an alarm.

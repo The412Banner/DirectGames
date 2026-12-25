@@ -43,7 +43,7 @@ def main():
     if not os.environ.get("VT_API_KEY", "").strip():
         sys.exit("VT_API_KEY is not set")
     notes, files = Path(sys.argv[1]), [Path(f) for f in sys.argv[2:]]
-    known = {l.split(":", 1)[0].strip() for l in (Path(__file__).parent / "virustotal-known").read_text().splitlines() if ":" in l and not l.startswith("#")}
+    known = {l.split(":", 1)[0].strip(): l.split(":", 1)[1].strip() for l in (Path(__file__).parent / "virustotal-known").read_text().splitlines() if ":" in l and not l.startswith("#")}
     sums = {f: hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
     done, runs = {}, {}
     for f, sha in sums.items():
@@ -73,6 +73,7 @@ def main():
             wrong.append(f"{f.name}: only {said} scanners answered")
         wrong += [f"{f.name}: {e}: {x}" for e, x in flags.items() if e not in known]
         lines.append(f"- [`{f.name}`](https://www.virustotal.com/gui/file/{sums[f]}): {len(flags)} of {said} scanners raise an alarm" + (f" ({', '.join(flags)})" if flags else ""))
+        lines += [f"  - {why}" for why in dict.fromkeys(known[e] for e in flags if e in known)]
         print(lines[-1], *[f"    {e}: {x}" for e, x in flags.items()], sep="\n", flush=True)
     with notes.open("a") as o:
         o.write("\n".join(lines) + "\n")

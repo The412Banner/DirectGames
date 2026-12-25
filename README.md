@@ -41,6 +41,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - The app itself works with touch and with a controller, upright and sideways
 - Settings for all games, and for each game where it needs something else
 - A menu inside the game; most of what it changes counts at once
+- A task manager in that menu: end and start Windows programs, use of each processor core, the graphics chip and the memory, and what the game runs with
 - Leaving the app pauses the game completely, so it uses no power in the background. Coming back shows a Resume button
 - Closing a game gives it time to finish writing its settings and saves
 
