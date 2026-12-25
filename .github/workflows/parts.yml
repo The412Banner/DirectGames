@@ -26,7 +26,7 @@ jobs:
           # Both made of the display part as it is here.
           for r in ${{ inputs.arm }} ${{ inputs.x86 }}; do
             read -r end sha < <(gh run view $r --json conclusion,headSha -q '.conclusion+" "+.headSha'); test "$end" = success
-            git fetch -q --depth 1 origin "$sha"; git diff --exit-code --stat "$sha" HEAD -- wine/winedirect.drv
+            git fetch -q --depth 1 origin "$sha"; git diff --exit-code --stat "$sha" HEAD -- wine/winedirect.drv wine/fixes.py
           done
           if [ -n "${{ inputs.opengl }}" ]; then
             read -r end sha < <(gh run view ${{ inputs.opengl }} --json conclusion,headSha -q '.conclusion+" "+.headSha'); test "$end" = success

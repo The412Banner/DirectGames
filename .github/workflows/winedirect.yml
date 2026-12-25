@@ -2,7 +2,7 @@ name: winedirect (Wine display part)
 on:
   push:
     branches: [main]
-    paths: ['wine/winedirect.drv/**', '.github/workflows/winedirect.yml']
+    paths: ['wine/winedirect.drv/**', 'wine/fixes.py', '.github/workflows/winedirect.yml']
   workflow_dispatch:
     inputs:
       kind: { description: 'For Wine made of', type: choice, options: [arm64ec, x86_64], default: arm64ec }
@@ -64,19 +64,8 @@ jobs:
         run: |
           # Only files that differ are touched, so make sees no change where there is none.
           rsync -rc --delete --exclude='*.o' --exclude='*-windows/' dg/wine/winedirect.drv/ wine/dlls/winedirect.drv/
-      - name: Fixes from newer Wine
-        run: |
-          # An old game's list of input devices was filled far past its end (DiRT Showdown with a controller).
-          python3 - <<'END'
-          p = 'wine/dlls/wow64win/user.c'
-          s = open(p).read()
-          i = s.index('NTSTATUS WINAPI wow64_NtUserGetRawInputDeviceList(')
-          j = s.index('\n}\n', i)
-          part = s[i:j]
-          if 'i < ret' not in part:
-              assert part.count('i < *count') == 1
-              open(p, 'w').write(s[:i] + part.replace('i < *count', 'i < ret') + s[j:])
-          END
+      - name: Fixes in Wine
+        run: python3 dg/wine/fixes.py wine
       - name: Configure Wine and build its tools
         if: steps.tree.outputs.cache-hit != 'true'
         working-directory: wine
@@ -104,10 +93,10 @@ jobs:
         working-directory: wine
         run: |
           export PATH="$HOME/mingw/bin:$PATH"
-          D=dlls/winedirect.drv
+          D=dlls/winedirect.drv; NSI='device icmp_echo ip ndis nsi tcp udp'
           grep -oE "^$D/[a-z0-9_]+-windows/winedirect\.drv" Makefile | sort -u > targets
           echo dlls/wow64win/$CPU-windows/wow64win.dll >> targets; cat targets
-          make -j$(nproc) $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $(cat targets) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
+          make -j$(nproc) $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $(cat targets) $(for f in $NSI; do echo dlls/nsiproxy.sys/$f.o; done) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
           grep -E 'winedirect.*warning' -A3 build.log || true
       - name: Link with the finished Wine
         working-directory: wine
@@ -118,7 +107,10 @@ jobs:
           U=layer/lib/wine/$CPU-unix; D=dlls/winedirect.drv
           $N/$CPU-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,winedirect.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -Wl,--pack-dyn-relocs=none -s \
             -o $O/$CPU-unix/winedirect.so $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $U/win32u.so $U/ntdll.so -lm
-          $N/llvm-readelf -d $O/$CPU-unix/winedirect.so | grep NEEDED
+          # Wine's own network list, with the fix for newer Androids (wine/fixes.py).
+          $N/$CPU-linux-android28-clang -shared -Wl,-Bsymbolic -Wl,-soname,nsiproxy.so -Wl,-z,defs -Wl,-z,max-page-size=16384 -Wl,--pack-dyn-relocs=none -s \
+            -o $O/$CPU-unix/nsiproxy.so dlls/nsiproxy.sys/*.o $U/ntdll.so
+          for f in winedirect nsiproxy; do $N/llvm-readelf -d $O/$CPU-unix/$f.so | grep NEEDED; done
           for f in $(cat targets); do case $f in *i386*) cp $f $O/i386-windows/;; *) cp $f $O/$CPU-windows/;; esac; done
           file $O/*/*; ls -l $O/*
           sha256sum $U/win32u.so
