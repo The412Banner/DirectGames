@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,12 +68,15 @@ internal fun DeviceSheet(onClose: () -> Unit) {
         val scroll = rememberScrollState()
         val scope = rememberCoroutineScope()
         val step = with(LocalDensity.current) { 150.dp.toPx() }
+        var goal by remember { mutableFloatStateOf(0f) }
         // There is nothing to choose in here: up and down move the page until it ends.
         Row(
             Modifier.weight(1f, fill = false).clip(RoundedCornerShape(14.dp)).onKeyEvent { e ->
                 val down = e.key == Key.DirectionDown
                 if (e.type != KeyEventType.KeyDown || !(down && scroll.canScrollForward || e.key == Key.DirectionUp && scroll.canScrollBackward)) return@onKeyEvent false
-                scope.launch { scroll.animateScrollBy(if (down) step else -step, tween(140)) }
+                // A held button is faster than one step's movement: each press adds to where it is going.
+                goal = ((if (scroll.isScrollInProgress) goal else scroll.value.toFloat()) + if (down) step else -step).coerceIn(0f, scroll.maxValue.toFloat())
+                scope.launch { scroll.animateScrollTo(goal.toInt(), tween(140)) }
                 true
             }.focusable().verticalScroll(scroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
