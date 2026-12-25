@@ -8,6 +8,7 @@ use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -85,14 +86,22 @@ pub struct Stats {
 }
 
 #[derive(Clone)]
-pub struct Handle { send: mpsc::Sender<Event>, wake: Arc<OwnedFd>, pub stats: Arc<Mutex<Stats>> }
+pub struct Handle {
+    send: mpsc::Sender<Event>,
+    /// Two ends of a socket: where the engine waits, and where others wake it. An eventfd did not
+    /// wake it on a Mali-G720 phone (Android 17), while the games' sockets did.
+    wake: Arc<(OwnedFd, OwnedFd)>,
+    /// What went wrong the last time somebody wanted to wake the engine.
+    deaf: Arc<AtomicI32>,
+    pub stats: Arc<Mutex<Stats>>,
+}
 
 impl Handle {
     pub fn post(&self, e: Event) {
         if self.send.send(e).is_ok() {
-            let one = 1u64;
-            // SAFETY: eventfd takes 8 bytes.
-            unsafe { libc::write(self.wake.as_raw_fd(), &one as *const u64 as *const _, 8) };
+            // SAFETY: a valid socket and one byte. A full one wakes the engine all the same.
+            let sent = unsafe { libc::send(self.wake.1.as_raw_fd(), [1u8].as_ptr() as *const _, 1, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL) };
+            if sent < 0 { self.deaf.store(std::io::Error::last_os_error().raw_os_error().unwrap_or(-1), Relaxed); }
         }
     }
 }
@@ -104,12 +113,13 @@ pub enum Pic { Game(usize), Ours(usize) }
 struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool, number: i32, at: u64 }
 
 /// Android normally takes a picture over within one or two beats of the display. On a Mali-G720 phone
-/// with Android 17 word of it came after a fifth of a second, for every picture, and the game waited.
-/// Then the app draws the pictures into its own surface (canvas.rs).
+/// with Android 17 it looked as if word of it came after a fifth of a second (it was the engine that
+/// slept, see Handle::wake). Where it really comes late, the app draws the pictures into its own surface (canvas.rs).
 #[derive(Default)]
 struct Taking { drawn: bool, times: Vec<u64>, since: u64 }
 
 const LATE_MS: f64 = 90.0;
+const OVERSLEPT: u32 = 5;
 
 impl Taking {
     /// `took`: nanoseconds from the finished picture until Android had it. True: it is too late.
@@ -273,6 +283,8 @@ struct Engine {
     /// The part of the desktop the pointer is kept in.
     fence: Area,
     late_taking: Taking,
+    /// How often Android's word lay here for long: then the engine is not woken as it should be, and looks by itself.
+    overslept: u32,
     canvas: Option<Canvas>,
     canvas_fails: bool,
     /// The user's limit in frames per second (0 = none), and the one in force.
@@ -299,10 +311,14 @@ struct Engine {
 /// Starts the engine. `name` is the socket the Wine processes connect to.
 pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> std::io::Result<Handle> {
     let listener = dglink::listen(name)?;
-    // SAFETY: a new descriptor.
-    let wake = unsafe { OwnedFd::from_raw_fd(libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)) };
+    let mut ends = [0; 2];
+    // SAFETY: two new descriptors that nobody else owns.
+    let wake = unsafe {
+        if libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0, ends.as_mut_ptr()) != 0 { return Err(std::io::Error::last_os_error()); }
+        (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
+    };
     let (send, events) = mpsc::channel();
-    let me = Handle { send, wake: Arc::new(wake), stats: Default::default() };
+    let me = Handle { send, wake: Arc::new(wake), deaf: Default::default(), stats: Default::default() };
     let handle = me.clone();
     let now = Instant::now();
     std::thread::Builder::new().name("dgscreen".into()).spawn(move || {
@@ -313,7 +329,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
-            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, late_taking: Taking::default(), canvas: None, canvas_fails: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, late_taking: Taking::default(), overslept: 0, canvas: None, canvas_fails: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -323,16 +339,16 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
 impl Engine {
     fn run(mut self) {
         loop {
-            let mut fds: Vec<libc::pollfd> = [self.me.wake.as_raw_fd(), self.listener.as_raw_fd()].into_iter()
+            let mut fds: Vec<libc::pollfd> = [self.me.wake.0.as_raw_fd(), self.listener.as_raw_fd()].into_iter()
                 .chain(self.connections.iter().map(|c| c.fd.as_raw_fd()))
                 .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
             let wait = self.wait_time();
             // SAFETY: a valid list of descriptors.
             unsafe { libc::ppoll(fds.as_mut_ptr(), fds.len() as _, &wait, std::ptr::null()) };
             if fds[0].revents != 0 {
-                let mut n = 0u64;
-                // SAFETY: eventfd gives 8 bytes.
-                unsafe { libc::read(fds[0].fd, &mut n as *mut u64 as *mut _, 8) };
+                let mut all = [0u8; 256];
+                // SAFETY: room for as many bytes; however many calls there were, all events are read below.
+                while unsafe { libc::read(fds[0].fd, all.as_mut_ptr() as *mut _, all.len()) } == all.len() as isize {}
             }
             while let Ok(e) = self.events.try_recv() {
                 if !self.event(e) { return; }
@@ -355,7 +371,7 @@ impl Engine {
     fn wait_time(&self) -> libc::timespec {
         let now = Instant::now();
         let next = self.chains.values().filter_map(|c| c.back.front().map(|b| b.0)).min();
-        let most = Duration::from_millis(if self.owed || self.unfinished.is_some() { 4 } else { 250 });
+        let most = Duration::from_millis(if self.overslept >= OVERSLEPT { 2 } else if self.owed || self.unfinished.is_some() { 4 } else { 250 });
         let d = next.map_or(most, |t| t.saturating_duration_since(now)).min(most);
         libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
     }
@@ -429,6 +445,13 @@ impl Engine {
                     // Time the chip was still drawing is not Android's.
                     let ready = c.way.drawn.as_ref().map_or(Some(0), ndk::fence_time);
                     if let Some(ready) = ready.filter(|_| handed > 0) { self.late_taking.took(at.saturating_sub(handed.max(ready)), now); }
+                }
+                if self.overslept < OVERSLEPT && post::now().saturating_sub(at) > 50_000_000 {
+                    self.overslept += 1;
+                    if self.overslept == OVERSLEPT {
+                        let end = |f: &OwnedFd| std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).map_or_else(|e| e.to_string(), |p| p.display().to_string());
+                        log(&format!("nobody wakes the engine here (error {}, {} and {}); it looks for news by itself now", self.me.deaf.load(Relaxed), end(&self.me.wake.0), end(&self.me.wake.1)));
+                    }
                 }
                 self.pump(chain);
             }
