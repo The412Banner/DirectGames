@@ -4,6 +4,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 2:19 PM EST: 0.7 is out
+Owner, 2:17 PM: "skip virus checks for now on". release.yml's scan is off unless asked for (91ff3529). Release run 51835294240, app run 51831245815, parts-ff4a6f54.
+Checked on the public file: Latest, tag v0.7 == 91ff3529, 7 files, com.directgames 0.7 (30), own key, parts as built, sha 83cf8dbf (the same app the scan looked at).
+
 ## 2026-12-25 2:13 PM EST: 0.7 is NOT out: the scan before the release raised a new alarm (Odin session)
 - Release run 51831587478 (main c975dd4f, app run 51831245815) stopped at the VirusTotal step, 1:51 PM. Nothing was published: no tag v0.7, 0.6 is still Latest.
 - DirectGames-0.7.apk, sha 83cf8dbf...: 7 of 59. Six are the known ones with Bitdefender's guess (Arcabit, BitDefender, CTX, Emsisoft, GData, VIPRE). New and not in pack/virustotal-known: Google, "Detected", without a name.
