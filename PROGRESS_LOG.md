@@ -4,6 +4,19 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 1:40 PM EST: Programs in a folder inside the game find the rest of it (branch fix/network-list, not tried yet)
+Why: the owner's Crypt of the NecroDancer 4.2.1 showed its title but no walls, floors or music, and "error loading level".
+- Its own log: "Non-existent directory '../data'". G: was given to NecroDancer64, the folder of the program, and Wine names the start folder by the drive that fits best: G:\\. Nothing lies above a drive, so "../data" was looked for in NecroDancer64 (its "../mods" was made there too).
+- GameNames.folder now takes the folder with GOG's goggame-*.info, or the one right below Steam's "common", or the one above if program parts (.dll) lie there. Test: "the game's folder is the whole game". It also gives such games their right name when added.
+
+## 2026-12-25 1:30 PM EST: Freeze at the start of GOG games (branch fix/network-list, small test passed, no game tried yet)
+Why: Timespinner stood still before the first picture on a tester's Retroid Duo (Android 16) and on the owner's Red Magic (Android 17); so did the tester's Crypt of the NecroDancer, an older 32-bit one with Galaxy.dll. The owner's NecroDancer 4.2.1 (64-bit, newer Galaxy64.dll) runs at 60 a second on the Red Magic without the fix.
+- Cause, proven on the Red Magic with a small program that only calls Galaxy.dll's GalaxyInstance.Init: Galaxy asks Windows for the network cards. Wine's nsiproxy calls if_nameindex(), which newer Androids refuse apps (NULL, "permission denied"). Wine did not look at that, its driver's thread broke down with the lock held, and the question was never answered.
+- Fix: wine/fixes.py (also holds the raw input fix that was in winedirect.yml) lets ndis.c take the devices from getifaddrs() when if_nameindex() gives nothing. winedirect.yml builds nsiproxy.so for both kinds of Wine; swap.py puts it into the packed Wine and beside our display part, so Wines added by hand get it too.
+- Before: the small program waits for ever in Init. With the new nsiproxy.so: Init and sign-in return, the program ends.
+- The same source is in Bannerlator's Wine layers and DroidDeck's Bionic one.
+- Lesson: the test must run outside proot; inside it if_nameindex works.
+
 ## 2026-12-25 1:05 PM EST: Add button, .NET, triggers, joined with the speed work (feat/all-0.7 c68a6c7f, merged to main)
 Owner, 12:58 PM: "merge all together on main and make new build", and keep it for the next release's description (docs/releases/0.7.md, a draft that grows until the release).
 - Add button below the lists of drivers and other components in a game's options (d7663c8e, owner's wish 12:23 PM). What is added is there for every game; only the game it was added from changes to it. Removing stays in the settings. MenuTest walks to it with the controller.

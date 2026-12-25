@@ -377,6 +377,21 @@ class CoreTest {
         assertEquals(GameNames.Known(null, listOf("Insane 2")), GameNames.known(other, "Insane2"))
     }
 
+    @Test fun `the game's folder is the whole game`() {
+        fun file(path: String) = File(temp.root, path).also { it.parentFile!!.mkdirs(); it.writeText("x") }
+        fun top(path: String) = GameNames.folder(file(path))!!.relativeTo(temp.root.absoluteFile).path
+        file("Games/crypt/game/goggame-1432297044.info").writeText("{\"name\": \"Crypt of the NecroDancer\"}")
+        assertEquals("Games/crypt/game", top("Games/crypt/game/NecroDancer64/NecroDancer.exe"))
+        assertEquals("Crypt of the NecroDancer", GameNames.known(File(temp.root, "Games/crypt/game/NecroDancer64/NecroDancer.exe"), null).names.first())
+        assertEquals("steamapps/common/Thing", top("steamapps/common/Thing/Thing64/Thing.exe"))
+        file("Games/Old one/engine.dll")
+        assertEquals("Games/Old one", top("Games/Old one/Program/old.exe"))
+        assertEquals("Games/Old one", top("Games/Old one/Binaries/Win64/old.exe"))
+        file("Games/loose.dll")
+        assertEquals("Games/Insane 2", top("Games/Insane 2/Insane2.exe"))
+        assertEquals("Games/Two/Super 64", top("Games/Two/Super 64/Super.exe"))
+    }
+
     @Test fun `small screen sizes find their place in wine`() {
         val f = temp.newFile("win32u.so").apply { writeBytes(ByteArray(64) { 9 } + ScreenSizes.before + ByteArray(20)) }
         assertTrue(ScreenSizes.apply(f))

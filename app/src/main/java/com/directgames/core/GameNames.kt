@@ -72,11 +72,22 @@ object GameNames {
     private val inner = setOf("bin", "bin32", "bin64", "binaries", "win32", "win64", "x86", "x64", "x86_64", "amd64", "retail", "shipping", "release", "system")
     private val shelves = setOf("games", "game", "download", "downloads", "desktop", "documents", "common", "steamapps", "program files", "program files (x86)", "0", "emulated", "storage", "")
 
-    /** The game's folder: above "Binaries/Win64" and the like. */
+    /**
+     * The game's folder: above "Binaries/Win64" and the like. It becomes a drive (Drives.kt), and nothing lies above
+     * a drive: a program started in "NecroDancer64" that wants "../data" finds it only if the folder here is the right one.
+     */
     fun folder(exe: File): File? {
-        var d = exe.absoluteFile.parentFile
+        val own = exe.absoluteFile.parentFile
+        val above = generateSequence(own) { it.parentFile }.take(4).toList()
+        // GOG's list of a game lies at its top; Steam keeps every game in a folder of "common".
+        above.firstOrNull { d -> d.list().orEmpty().any { it.startsWith("goggame-") && it.endsWith(".info") } }?.let { return it }
+        above.firstOrNull { it.parentFile?.name.equals("common", true) }?.let { return it }
+        var d = own
         repeat(3) { if (d != null && d!!.name.lowercase() in inner) d = d!!.parentFile }
         if (exe.name.contains("-Shipping", true) && File(d?.parentFile, "Engine").isDirectory) d = d?.parentFile
+        // Parts of a program right above: this is only one of the game's folders.
+        val up = d?.parentFile
+        if (d == own && up != null && up.name.lowercase() !in shelves && up.list().orEmpty().any { it.endsWith(".dll", true) }) return up
         return d
     }
 
