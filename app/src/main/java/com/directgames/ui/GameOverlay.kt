@@ -172,7 +172,11 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                         TaskTabs(listOf("Programs", "Performance", "Details"), a.taskPage) { a.taskPage = it; a.picks.open = null }
                                         when (a.taskPage) {
                                             0 -> TaskLines(game?.exe?.let { java.io.File(it).parentFile }, { a.tasks() }, { a.end(it) }) { a.start(it) }
-                                            1 -> LoadPage { a.load() }
+                                            1 -> {
+                                                var choosing by remember { mutableStateOf(false) }
+                                                if (choosing) CoresSheet(a.game?.cores, a.game?.coresSeen ?: Settings.coresSeen, remember { a.automaticCores() }, { choosing = false }, { a.cores(it) }) { a.cores(it) }
+                                                LoadPage(coresSay(a.game?.cores), a.coresUsed, { choosing = true }) { a.load() }
+                                            }
                                             else -> FactLines(remember { a.facts() })
                                         }
                                     }

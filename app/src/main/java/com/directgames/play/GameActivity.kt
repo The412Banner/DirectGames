@@ -226,6 +226,7 @@ class GameActivity : ComponentActivity() {
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
             val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
             runner = r
+            ui.post { coresUsed = r.plan?.cores }
             Screen.log(r.record.screen.path)
             ui.post { pads = Pads(this).apply { connect() } }
             if (ending) r.stop()
@@ -286,6 +287,19 @@ class GameActivity : ComponentActivity() {
             Phone.current.shortName, s.gpuPercent?.let { it / 100f }, s.gpuClockMhz, s.gpuTempC,
             tasks().sumOf { it.memory }, s.ramUsedBytes shr 20, s.ramTotalBytes shr 20,
         )
+    }
+    /** The cores the running game is on, null = all. */
+    var coresUsed by mutableStateOf<List<Int>?>(null); private set
+    fun automaticCores() = game?.copy(cores = null)?.let { com.directgames.core.Cores.plan(it)?.cores } ?: com.directgames.core.CpuCores.read().map { it.index }
+    /** Another choice of cores counts at once; what Windows sees changes with the next start. */
+    fun cores(choice: String?) = keepCores { it.copy(cores = choice) }
+    fun cores(seen: Boolean) = keepCores { it.copy(coresSeen = seen) }
+    private fun keepCores(how: (GameEntry) -> GameEntry) {
+        val g = how(game ?: return)
+        game = g
+        val plan = com.directgames.core.Cores.plan(g)
+        coresUsed = plan?.cores
+        writer.execute { Library.change(g.id, how); runner?.pin(plan) }
     }
     /** What the game runs with. */
     fun facts(): List<Pair<String, String>> {
@@ -385,6 +399,8 @@ class GameActivity : ComponentActivity() {
         super.onStart()
         if (!away) return
         away = false
+        // Android puts an app that comes back on all cores again.
+        runner?.let { r -> r.plan?.let { p -> writer.execute { r.pin(p) } } }
         ui.removeCallbacks(tick)
         ui.post(tick)
     }

@@ -70,12 +70,22 @@ class Runner private constructor(private val process: Process, private val env: 
         return if (first) null else FloatArray(count) { (sums[it] / hundredths).coerceIn(0f, 1f) }
     }
 
+    /** The cores it was started on, or has been put on since. */
+    @Volatile var plan: Cores.Plan? = null
+
+    /** Puts everything that runs on these cores (null: on all). Also after a pause: Android may have moved it. */
+    fun pin(to: Cores.Plan?) {
+        plan = to
+        val mask = to?.mask ?: Cores.Plan(CpuCores.read().map { it.index }, false).mask
+        for (pid in processes(env.getValue("WINEPREFIX"))) runCatching { ProcessBuilder("/system/bin/taskset", "-ap", mask, "$pid").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.to(File("/dev/null"))).start().waitFor(2, TimeUnit.SECONDS) }
+    }
+
     /** Starts another program on the running game's desktop. */
     fun start(what: List<String>) {
         val prefix = File(env.getValue("WINEPREFIX"))
         WindowsDesktop.bring(prefix, File(Paths.files, "extras/windows"))
         val file = what.firstOrNull { it.startsWith("Z:\\") }?.let { File(it.substring(2).replace('\\', '/')) }
-        val b = ProcessBuilder(wine.program("wine") + "explorer" + desk + what).directory(file?.parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+        val b = ProcessBuilder(Cores.before(plan) + wine.program("wine") + "explorer" + desk + what).directory(file?.parentFile?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
         b.environment().apply { clear(); putAll(env) }
         b.start()
     }
@@ -303,6 +313,13 @@ class Runner private constructor(private val process: Process, private val env: 
                 env += s.env
                 if (s.overrides.isNotEmpty()) env["WINEDLLOVERRIDES"] = s.overrides.joinToString(";") + ";" + env["WINEDLLOVERRIDES"]
             }
+            // What is known about this game; the user's own word comes later and counts more.
+            val fixes = Fixes.of(game)
+            val known = Fixes.variables(fixes)
+            env += known - "WINEDLLOVERRIDES"
+            known["WINEDLLOVERRIDES"]?.let { env["WINEDLLOVERRIDES"] = "$it;" + env["WINEDLLOVERRIDES"] }
+            val plan = Cores.plan(game)
+            if (plan != null && plan.seen) env["WINE_CPU_TOPOLOGY"] = plan.topology
             val (typed, plain) = startOptions(game.arguments)
             val arguments = store?.arguments ?: plain
             // The user's say about libraries comes on top of ours instead of in its place.
@@ -314,7 +331,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else "${fex.name}, ${Presets.of(fex.engine, game).title}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${Presets.of(Engine.BOX64, game).title}" else "${fex.name}, ${Presets.of(fex.engine, game).title}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${Presets.of(Engine.BOX64, game).title}" else if (fex.engine == Engine.BOX64) "FEX, ${preset.title}" else "the same"}\nSync: ${sync.title}\nCores: ${plan?.let { "${Cores.says(it.cores)}${if (it.seen) ", the only ones Windows sees" else ""}" } ?: "all"}\nKnown about the game: ${fixes.joinToString().ifEmpty { "nothing" }}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${mine.entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine
@@ -329,7 +346,7 @@ class Runner private constructor(private val process: Process, private val env: 
             }
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
             val desk = "/desktop=${if (desktop) "shell" else "dg"},$size"
-            val command = wine.program("wine") + "explorer" + desk + if (desktop) listOf("C:\\windows\\stay.exe") else what
+            val command = Cores.before(plan) + wine.program("wine") + "explorer" + desk + if (desktop) listOf("C:\\windows\\stay.exe") else what
             if (desktop) {
                 val own = drives.firstOrNull { it.letter == 'g' }?.folder
                 val seen = own?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "G:\\" + it.replace('/', '\\') }
@@ -347,9 +364,11 @@ class Runner private constructor(private val process: Process, private val env: 
                 "DirectX 8-11" to (dxvk?.name ?: "None"),
                 "DirectX 12" to if (no12) Components.NONE else vkd3d?.name ?: "None",
                 "Sync" to sync.title,
+                "Processor cores" to (plan?.let { "${it.cores.size} · ${Cores.says(it.cores)}" } ?: "All"),
+                if (fixes.isEmpty()) null else "Automatic fixes" to fixes.joinToString("\n") { f -> Variable.of(f.substringBefore('='))?.title ?: f.substringBefore('=') },
                 "Windows components" to windowsParts.joinToString { it.title }.ifEmpty { "None" },
             )
-            return Runner(b.start(), env, wine, record, desk, facts)
+            return Runner(b.start(), env, wine, record, desk, facts).also { it.plan = plan }
         }
 
         /** A store's own setup of the game (registry entries and the like): once in each Windows, out of sight. */

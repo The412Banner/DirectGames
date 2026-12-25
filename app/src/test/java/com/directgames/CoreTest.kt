@@ -1021,6 +1021,47 @@ class CoreTest {
         assertEquals(listOf(true, false, true, false, true), listOf("0.10" to "0.9", "0.9" to "0.10", "1.0" to "0.99", "0.5" to "0.5", "0.5.1" to "0.5").map { (a, b) -> Updates.newer(a, b) })
     }
 
+    @Test fun `what single games need comes from the list`() {
+        val t = Fixes.parse(File("src/main/text/fixes.txt").readText())
+        fun game(name: String, steam: String? = null) = GameEntry("g", name, "/x/a.exe", origin = steam?.let { com.directgames.stores.Origin(com.directgames.stores.StoreId.STEAM, it) })
+        assertEquals(listOf("cores 4"), Fixes.of(game("DiRT"), t)); assertEquals(4, Fixes.cores(listOf("cores 4")))
+        assertEquals(listOf("cores 4"), Fixes.of(game("anything", "11440"), t))
+        // DiRT Showdown is another game, and a Steam game goes by its number alone.
+        assertEquals(emptyList<String>(), Fixes.of(game("DiRT Showdown"), t)); assertEquals(emptyList<String>(), Fixes.of(game("DiRT", "201700"), t))
+        assertEquals(mapOf("OPENSSL_ia32cap" to "~0x20000000"), Fixes.variables(Fixes.of(game("Titanfall® 2"), t)))
+        assertEquals(mapOf("WINEDLLOVERRIDES" to "ddraw=n,b"), Fixes.variables(Fixes.of(game("Arcanum"), t)))
+        assertEquals(Sync.SERVER, Fixes.sync(Fixes.of(game("Call of Duty 2"), t)))
+        assertEquals(mapOf("PROTON_LIMIT_RESOLUTIONS" to "32"), Fixes.variables(Fixes.of(game("NieR Automata"), t)))
+        // Every line of the list is understood.
+        val kinds = t.numbers.values.flatten().toSet()
+        assertTrue(kinds.all { Fixes.variables(listOf(it)).isNotEmpty() || Fixes.cores(listOf(it)) != null || Fixes.sync(listOf(it)) != null })
+        assertTrue(t.numbers.size > 110)
+    }
+
+    @Test fun `cores are chosen by what they can do`() {
+        fun cores(vararg mhz: Int) = mhz.mapIndexed { i, m -> CpuCores.Core(i, maxKhz = m * 1000L) }
+        val odin = cores(3533, 3533, 3533, 3533, 3533, 3533, 4320, 4320)
+        val mali = cores(2100, 2100, 2100, 2100, 3000, 3000, 3000, 3250)
+        assertEquals((0..7).toList(), Cores.fast(odin)); assertEquals(listOf(4, 5, 6, 7), Cores.fast(mali))
+        assertEquals(listOf(0, 1, 6, 7), Cores.fastest(odin, 4)); assertEquals(listOf(7), Cores.fastest(mali, 1))
+        assertEquals((0..7).toList(), Cores.list(null, mali)); assertEquals((0..7).toList(), Cores.list(null, mali, 16))
+        assertEquals(listOf(4, 5, 6, 7), Cores.list(null, mali, 0)); assertEquals((0..7).toList(), Cores.list(Cores.ALL, mali, 4))
+        assertEquals(listOf(1, 6), Cores.list("6, 1,1,99", odin)); assertEquals((0..7).toList(), Cores.list("99", odin))
+        val p = Cores.Plan(listOf(0, 1, 6, 7), true)
+        assertEquals("c3" to "4:0,1,6,7", p.mask to p.topology)
+        assertEquals(listOf("/system/bin/taskset", "c3"), Cores.before(p)); assertEquals(emptyList<String>(), Cores.before(null))
+        assertEquals("0–3, 6, 7", Cores.says(listOf(0, 1, 2, 3, 6, 7))); assertEquals("0, 1, 5–7", Cores.says(listOf(0, 1, 5, 6, 7)))
+    }
+
+    @Test fun `one variable changes and the others stay`() {
+        val t = "A=1\n\nDXVK_HUD=fps\nmy note\nB=2"
+        assertEquals("A=1\nDXVK_HUD=fps,api\nmy note\nB=2", Variable.change(t, "DXVK_HUD", "fps,api"))
+        assertEquals("A=1\nmy note\nB=2", Variable.change(t, "DXVK_HUD", null))
+        assertEquals("$t\nC=3".replace("\n\n", "\n"), Variable.change(t, "C", "3")); assertEquals("X=1", Variable.change("", "X", "1"))
+        assertEquals("X=2", Variable.change("X=1\nX=5", "X", "2"))
+        assertEquals(Variable.entries.size, Variable.entries.map { it.id }.toSet().size)
+    }
+
     @Test fun `every release since 0_5 says what is new in a few lines`() {
         for (f in File("../docs/releases").listFiles()!!.filter { it.extension == "md" && Updates.newer(it.nameWithoutExtension, "0.4") }) { val l = Updates.highlights(f.readText()); assertTrue(f.name, l.size in 1..6 && l.all { it.length <= 100 }) }
         assertEquals(6, File("../pack/variants").readLines().filter { it.matches(Regex("[A-Za-z-]+ [A-Za-z.]+")) }.size)

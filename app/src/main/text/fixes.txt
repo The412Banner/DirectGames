@@ -1,0 +1,149 @@
+# What single games need, from the start script of Valve's Proton (github.com/ValveSoftware/Proton, BSD-3-Clause), read on 2026-12-25.
+# Left out: what is about Nvidia, AMD and Intel cards, Wayland, fsync and screen readers.
+# "= what" and then the games it is for: Steam's number and the name.
+= WINE_HEAP_DELAY_FREE=1
+202990 Call of Duty: Black Ops II - Multiplayer
+212910 Call of Duty: Black Ops II - Zombies
+499100 Dark Parables: The Exiled Prince Collector's Edition
+1404090 Trivia Tricks
+2052410 WITCH ON THE HOLY NIGHT
+789910 Planet of the Apes: Last Frontier
+1183470 Imperiums: Greek Wars
+876340 VR Slots 3D
+= WINE_HEAP_ZERO_MEMORY=1
+21980 Call of Juarez: Bound in Blood
+553850 Helldivers 2
+2055290 Sonic Colors: Ultimate
+= WINE_HEAP_TOP_DOWN=1
+71230 Crazy Taxi
+3328910 MySims Kingdom
+= WINE_LARGE_ADDRESS_AWARE=0
+2710 Act of War: Direct Action
+1621680 Sword and Fairy 4
+888040 Metal Fatigue
+= WINE_DO_NOT_CREATE_DXGI_DEVICE_MANAGER=1
+1331440 FUSER
+2620730 DEVIATOR
+2882920 SSR Wives: The Murder Of My Winter Crush Demo
+2712910 Spark & Kling
+= WINE_DISABLE_HARDWARE_SCHEDULING=1
+275850 No Man's Sky
+2012840 Portal with RTX
+= FNA3D_FORCE_DRIVER=D3D11
+249610 Galactic Arms Race
+287240 Eterium Demo
+280200 Eterium
+312530 Duck Game
+448230 AsteroidsHD
+1072860 Real Scary
+512490 Zombie Estate 2
+= sync server
+2630 Call of Duty 2
+1060210 Disaster Report 4: Summer Memories
+414740 RAID: World War II
+201510 Flatout 3
+1233880 Disgaea 4 Complete+
+= OPENSSL_ia32cap=~0x20000000
+661920 Claybook
+558260 Gravel
+386360 SMITE
+487720 Agony
+879420 Agony UNRATED
+649950 Ashen
+1150080 Azur Lane: Crosswave
+463150 BARRIER X
+420290 Blackwake
+1092660 Blair Witch
+1052070 Burning Daylight
+399810 Call of Cthulhu
+967390 Chronos: Before the Ashes
+968870 Close to the Sun
+544920 Darwin Project
+1055610 Deep Space Battle Simulator
+682990 Drug Dealer Simulator
+551770 ECHO
+392110 ENDLESS Space 2
+447020 Farming Simulator 17
+834280 Fishing Sim World: Pro Tour
+890880 FROSTBITE: Deadly Climate
+433530 Heliborne - Enhanced Edition
+521890 Hello Neighbor
+783170 INSOMNIA: The Ark
+1195460 Last Year
+1029890 Layers of Fear 2 (2019)
+535850 Micro Machines World Series
+711750 Monster Energy Supercross - The Official Videogame
+882020 Monster Energy Supercross - The Official Videogame 2
+824280 Monster Jam Steel Titans
+775900 MotoGP18
+415200 Motorsport Manager
+748360 MY HERO ONE'S JUSTICE
+1058450 MY HERO ONE'S JUSTICE 2
+556180 Mysterium: A Psychic Clue Game
+561600 MXGP3 - The Official Motocross Videogame
+798290 MXGP PRO
+366870 Narcosis
+485030 PLANET ALPHA
+469610 Rick and Morty: Virtual Rick-ality
+759740 RIDE 3
+1342260 SAMURAI SHODOWN
+425670 Seraph
+1096570 SONG OF HORROR COMPLETE EDITION
+492230 Space Hulk: Tactics
+996580 Spyro Reignited Trilogy
+437630 State of Mind
+442780 STRAFE: Gold Edition
+433100 The Town of Light
+406970 The Uncertain: Last Quiet Day
+451520 theBlu: Season 1
+1237970 Titanfall 2
+1051200 Trover Saves the Universe
+285190 Warhammer 40,000: Dawn of War III
+1133320 Westworld Awakening
+522020 Blue Effect VR
+= PROTON_LIMIT_RESOLUTIONS=16
+39540 SpellForce: Platinum Edition
+= PROTON_LIMIT_RESOLUTIONS=32
+524220 NieR: Automata
+814380 Sekiro: Shadows Die Twice
+374320 DARK SOULS III
+357190 Ultimate Marvel vs Capcom 3
+730830 Escape from Monkey Island
+229480 Dungeons & Dragons: Chronicles of Mystara
+= WINEDLLOVERRIDES=ddraw=n,b
+500810 Arcanum
+4249100 Resident Evil (1996)
+4249110 Resident Evil 2 (1998)
+4249130 Dino Crisis
+4249150 Breath of Fire IV
+= WINEDLLOVERRIDES=dinput=n,b
+3780660
+= WINEDLLOVERRIDES=winmm=n,b
+2471120
+= cores 1
+2229830 Command & Conquer and The Covert Operations
+= cores 4
+618970 Outcast - Second Contact
+11440 DiRT
+= cores 8
+15620 Warhammer 40,000: Dawn of War II
+20570 Warhammer 40,000: Dawn of War II - Chaos Rising
+56400 Warhammer 40,000: Dawn of War II - Retribution
+10150 Prototype
+259170 Alone in the Dark (2008)
+115320 Prototype 2
+= cores 16
+19900 Far Cry 2
+298110 Far Cry 4
+20920 The Witcher 2: Assassins of Kings Enhanced Edition
+35130 Lara Croft and the Guardian of Light
+55150 Warhammer 40,000: Space Marine
+204450 Call of Juarez: Gunslinger
+316260 Disney Universe
+65540 Gothic 1 Classic
+= cores 28
+70000 Dino D-Day
+= cores 30
+286810 Hard Truck Apocalypse: Rise of Clans / Ex Machina: Meridian 113
+= cores P
+1038250 DIRT 5

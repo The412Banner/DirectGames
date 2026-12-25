@@ -52,7 +52,7 @@ object DeviceInfo {
     )
     private val npus = mapOf("SM8550" to 73, "QCS8550" to 73, "SM8635" to 73, "SM8650" to 75, "SM8735" to 75, "SG8350P" to 75, "SM8750" to 79, "SM8750P" to 79, "CQ8725S" to 79, "SM8850" to 81, "SM8975" to 85)
 
-    private fun model(): String = listOf(prop("ro.soc.model"), prop("ro.vendor.qti.soc_model"), if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "").map { it.trim() }.firstOrNull { it.isNotEmpty() && it != Build.UNKNOWN } ?: ""
+    internal fun model(): String = listOf(prop("ro.soc.model"), prop("ro.vendor.qti.soc_model"), if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else "").map { it.trim() }.firstOrNull { it.isNotEmpty() && it != Build.UNKNOWN } ?: ""
     internal fun chipName(model: String) = model.uppercase().removePrefix("QTI ").trim().let { chips[it] ?: chips[it.substringBefore('-')] }
 
     // ---- sections

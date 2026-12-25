@@ -27,6 +27,14 @@ object Settings {
         get() = data.optString("variables")
         set(v) = set("variables", v)
 
+    /** Which cores games use (core/Cores.kt), null = left to the app; and whether Windows sees no others. */
+    var cores: String?
+        get() = data.optString("cores").ifEmpty { null }
+        set(v) = set("cores", v)
+    var coresSeen: Boolean
+        get() = data.optBoolean("coresSeen", true)
+        set(v) = set("coresSeen", v)
+
     var sync: String?
         get() = data.optString("sync").ifEmpty { null }
         set(v) = set("sync", v)

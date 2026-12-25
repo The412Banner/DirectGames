@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,21 +39,21 @@ fun TaskTabs(names: List<String>, now: Int, onPick: (Int) -> Unit) = Row(Modifie
 
 /** How busy the phone is, kept up to date while it is looked at. */
 @Composable
-fun LoadPage(read: () -> Load) {
+fun LoadPage(cores: String, used: List<Int>?, onCores: () -> Unit, read: () -> Load) {
     var load by remember { mutableStateOf<Load?>(null) }
     LaunchedEffect(Unit) {
         // How busy a core is shows from the second look on.
         var pause = 400L
         while (true) { load = withContext(Dispatchers.IO) { read() }; delay(pause); pause = 1200 }
     }
-    load?.let { LoadCards(it) }
+    load?.let { LoadCards(it, used, cores, onCores) }
 }
 
 @Composable
-internal fun LoadCards(l: Load) {
-    Card("Processor", listOfNotNull(Words.of("${l.cores.size} cores"), l.heat?.let { "$it °C" }).joinToString(" · "), l.busy) {
+internal fun LoadCards(l: Load, used: List<Int>? = null, cores: String = "All", onCores: () -> Unit = {}) {
+    Card("Processor", listOfNotNull(if (used != null) Words.of("${used.size} of ${l.cores.size}") else Words.of("${l.cores.size} cores"), l.heat?.let { "$it °C" }).joinToString(" · "), l.busy) {
         for (row in l.cores.withIndex().chunked(4)) Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            for ((n, c) in row) Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(soft).padding(horizontal = 8.dp, vertical = 5.dp)) {
+            for ((n, c) in row) Column(Modifier.weight(1f).alpha(if (used == null || n in used) 1f else 0.35f).clip(RoundedCornerShape(10.dp)).background(soft).padding(horizontal = 8.dp, vertical = 5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val small = MaterialTheme.typography.labelSmall
                     Name("$n", Modifier.weight(1f), color = Color.White.copy(alpha = 0.55f), style = small, maxLines = 1)
@@ -64,6 +65,7 @@ internal fun LoadCards(l: Load) {
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
+    Line("Processor cores", cores) { onCores() }
     Card(l.chip, listOfNotNull(l.chipMhz?.let { "$it MHz" }, l.chipHeat?.let { "$it °C" }).joinToString(" · "), l.chipBusy, bar = true)
     Card("Memory", "${Words.of("Game")} ${gb(l.game)} · ${gb(l.used)} / ${gb(l.total)} GB", if (l.total > 0) l.used.toFloat() / l.total else null, bar = true)
 }

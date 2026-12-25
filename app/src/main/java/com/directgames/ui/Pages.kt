@@ -291,6 +291,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                     }
                     1 -> {
                         Pick("Sync", listOf(recommended(Sync.ESYNC.title)) + syncs, Settings.sync) { Settings.sync = it; version++ }
+                        Line("Processor cores", coresSay(Settings.cores)) { open = "cores" }
                         Line("Environment variables", Runner.variables(Settings.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                         Line("Back up saves after playing", onOff(Settings.autoBackup)) { Settings.autoBackup = !Settings.autoBackup; version++ }
                     }
@@ -334,7 +335,8 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
     }
     when (open) {
         "update" -> UpdateSheet(activity, { open = "" }) { open = "" }
-        "variables" -> TextSheet("Environment variables", Settings.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> Settings.variables = n.trim(); open = ""; version++ }
+        "variables" -> VariablesSheet(Settings.variables, { open = "" }) { Settings.variables = it; version++ }
+        "cores" -> version.let { CoresSheet(Settings.cores, Settings.coresSeen, remember { com.directgames.core.CpuCores.read().map { it.index } }, { open = "" }, { Settings.coresSeen = it; version++ }) { Settings.cores = it; version++ } }
         "language" -> LanguageSheet { open = ""; version++ }
         "device" -> DeviceSheet { open = "" }
         "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }
@@ -390,7 +392,8 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "directx" -> DirectXSheet(game, { open = "" }, keep = { how -> keep(how) })
         open == "mali" -> MaliSheet(game, { open = "" }, keep = { how -> keep(how) })
         open == "translator" -> TranslatorSheet(Translation(game) { how -> keep(how) }, { open = "" })
-        open == "variables" -> TextSheet("Environment variables", game.variables, { open = "" }, lines = 6, example = "NAME=value") { n -> save { it.copy(variables = n.trim()) } }
+        open == "variables" -> VariablesSheet(game.variables, { open = "" }) { n -> keep { it.copy(variables = n) } }
+        open == "cores" -> CoresSheet(game.cores, game.coresSeen ?: Settings.coresSeen, remember(game.id) { game.copy(cores = null).let { g -> Cores.plan(g)?.cores ?: com.directgames.core.CpuCores.read().map { it.index } } }, { open = "" }, { v -> keep { it.copy(coresSeen = v) } }) { v -> keep { it.copy(cores = v) } }
         open == "remove" -> {
             var saves by remember { mutableStateOf(false) }
             // Only a folder our own download list made is taken away with the game.
@@ -456,6 +459,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     Line(TRANSLATOR, Translation(game).says) { open = "translator" }
                     PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
                     Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
+                    Line("Processor cores", coresSay(game.cores)) { open = "cores" }
                     Line("Open desktop") { onClose(); GameActivity.open(activity, game, desktop = true) }
                     Line("Environment variables", Runner.variables(game.variables).size.let { if (it == 0) "None" else "$it" }) { open = "variables" }
                     Line("Windows components", game.windowsParts?.let { if (it.isEmpty()) "Wine's own" else "${it.size} on" } ?: RECOMMENDED) { open = "windows" }
