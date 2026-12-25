@@ -4,7 +4,9 @@ DirectGames is an Android app that plays Windows games. It brings everything the
 
 It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early version: most testing has been on Snapdragon devices, and one game is known to have run on a Mali phone.
 
-**Download:** the newest version is under [Releases](../../releases/latest), one file of 105 MB. It goes over an earlier version; games and settings stay.
+**Download:** the newest version is under [Releases](../../releases/latest), 105 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
+
+Some phones give full speed only to games and test programs they know by name. The files with PuBG, AnTuTu, CrossFire, Ludashi or Genshin at the end are the same app under such a name; take one of them if games are held back. A phone can hold each name only once.
 
 ## Highlights
 
@@ -13,6 +15,8 @@ It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early v
 - **No containers to manage.** Pick a game and play. Every game gets its own small Windows folder by itself, about 5 MB, because Wine and the other large files are stored once and shared.
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
 - **33 languages**, chosen at the first start.
+- **Updates inside the app**, with a few lines about what is new, read from this page's releases.
+- **Checked by VirusTotal** before every release; the result is linked there.
 - **Mostly Rust.** The screen engine, the Vulkan layer and the store connections are written in Rust. The interface is Kotlin.
 
 ## What it can do
