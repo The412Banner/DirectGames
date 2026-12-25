@@ -77,6 +77,7 @@ tree(wine, w, wine_files)
 for sub in ("aarch64-unix", "aarch64-windows", "i386-windows"):
     tree(direct / sub, w / "lib/wine" / sub)
 subprocess.run(["llvm-strip", w / "bin/wineserver"], check=True)
+subprocess.run([sys.executable, "-I", here / "label.py", w / "lib/wine/i386-windows"], check=True)
 add(w, "wine", type="WINE", name="DroidDeck-Proton 11-19.1")
 
 # our display part on its own, for Wine packages the user imports
