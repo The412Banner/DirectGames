@@ -144,6 +144,7 @@ object WindowsFolder {
         // Windows takes two taps within half a second for a double click; with a finger that opens things by accident.
         if ("\"DoubleClickSpeed\"=\"$DOUBLE_CLICK\"" !in registry.readText()) Registry(registry).set("Control Panel\\Mouse", "DoubleClickSpeed", DOUBLE_CLICK).save()
         videos(game, dir, wine)
+        if (WindowsPart.DOTNET in windowsParts) dotNet(dir, wine)
         return dir
     }
 
@@ -191,6 +192,27 @@ object WindowsFolder {
         Runner.server(env, wine, "-k").waitFor(5, TimeUnit.SECONDS)
         Runner.server(env, wine, "-w").waitFor(10, TimeUnit.SECONDS)
         done.writeText(VIDEO)
+    }
+
+    /** Tells this Windows where .NET lies, and once has its own installer enter what programs look for. */
+    private fun dotNet(dir: File, wine: Part) {
+        val registry = File(dir, "user.reg")
+        val at = path(WindowsPart.mono)
+        if ("\"RuntimePath\"=\"${at.replace("\\", "\\\\")}\"" !in registry.readText(Charsets.ISO_8859_1)) Registry(registry).set("Software\\Wine\\Mono", "RuntimePath", at).save()
+        // Lies in this Windows itself: a new one has to be told again.
+        val done = File(dir, "dotnet.txt")
+        if (done.takeIf { it.isFile }?.readText() == WindowsPart.mono.name) return
+        val env = Runner.environment(dir, wine, driver = null).let { it - "DG_SOCKET" + mapOf("WINEDEBUG" to "err+all", "WINEDLLOVERRIDES" to Runner.withDotNet(it.getValue("WINEDLLOVERRIDES"))) }
+        val b = ProcessBuilder(wine.program("wine") + listOf("C:\\windows\\system32\\msiexec.exe", "/i", path(File(WindowsPart.mono, "support/winemono-support.msi")), "/qn")).redirectErrorStream(true).redirectOutput(File(Paths.run, "dotnet.log"))
+        b.environment().apply { clear(); putAll(env) }
+        val p = b.start()
+        val ended = p.waitFor(90, TimeUnit.SECONDS)
+        if (!ended) p.destroyForcibly()
+        android.util.Log.i("DirectGames", ".NET entered: ${if (ended) p.exitValue().toString() else "no end"}")
+        Runner.server(env, wine, "-k").waitFor(5, TimeUnit.SECONDS)
+        Runner.server(env, wine, "-w").waitFor(10, TimeUnit.SECONDS)
+        // Most games run without it, so it is not tried again and again.
+        done.writeText(WindowsPart.mono.name)
     }
 
     private fun relink(dir: File, wine: Part) {

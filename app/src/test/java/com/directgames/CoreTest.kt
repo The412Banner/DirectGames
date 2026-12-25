@@ -288,6 +288,16 @@ class CoreTest {
         return b.array()
     }
 
+    @Test fun `a dot net program is known by its header`() {
+        val plain = File(temp.root, "plain.exe").apply { writeBytes(program("KERNEL32.dll")) }
+        val net = File(temp.root, "net.exe").apply { writeBytes(program("mscoree.dll").also { java.nio.ByteBuffer.wrap(it).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(88 + 96 + 14 * 8, 0x1100) }) }
+        assertFalse(ExeInfo.isDotNet(plain)); assertTrue(ExeInfo.isDotNet(net)); assertFalse(ExeInfo.isDotNet(File(temp.root, "none.exe")))
+        assertEquals(setOf(WindowsPart.DOTNET), WindowsPart.needed(net) { true })
+        // A tool made with .NET beside a game does not make the game one.
+        assertEquals(emptySet<WindowsPart>(), WindowsPart.needed(plain) { true })
+        assertEquals("d3d9=n,b;tabtip.exe,mshtml=", Runner.withDotNet("d3d9=n,b;tabtip.exe,mscoree,mshtml="))
+    }
+
     @Test fun `a game's needs are read from its files`() {
         val exe = File(temp.root, "game.exe").apply { writeBytes(program("KERNEL32.dll", "d3dx9_43.dll", "XAudio2_7.dll", "helper.dll")) }
         File(temp.root, "helper.dll").writeBytes(program("MSVCR100.dll", "dplayx.dll"))
