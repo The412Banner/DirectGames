@@ -1,6 +1,5 @@
 //! The app's screen engine and its door to Kotlin (com.directgames.play.Screen).
 
-mod canvas;
 mod desktop;
 pub mod engine;
 pub mod ndk;
@@ -113,10 +112,6 @@ pub extern "system" fn Java_com_directgames_play_Screen_options(_: JNIEnv, _: JC
     post(Event::Options([vsync, graph as i32]));
 }
 
-/// For tests: the app draws the pictures into its own surface from the start.
-#[no_mangle]
-pub extern "system" fn Java_com_directgames_play_Screen_late(_: JNIEnv, _: JClass) { post(Event::Late); }
-
 /// The display's refresh rate and the pictures a second that will be shown (0 = any number).
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_refresh(_: JNIEnv, _: JClass, hz: jfloat, shown: jfloat) {
@@ -138,8 +133,7 @@ pub extern "system" fn Java_com_directgames_play_Screen_look(mut env: JNIEnv, _:
 /// (0/1), slowest 0.1 % and 0.01 % in ms, frames per second
 /// that reached the display, shaders being built, shaders built, what the game draws with,
 /// pictures are made in between (0/1), HDR (0/1), text boxes taken (negative: typing is over),
-/// how often Windows wanted the phone's text, how often a text was copied, the remedy against
-/// pictures taken up late and whether it helps (0/1).
+/// how often Windows wanted the phone's text, how often a text was copied.
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
     let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };

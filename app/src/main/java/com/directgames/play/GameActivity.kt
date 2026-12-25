@@ -144,7 +144,6 @@ class GameActivity : ComponentActivity() {
         pace()
         Screen.shape(entry.shape)
         Screen.options(entry.vsync, entry.graph)
-        if (Settings.late) Screen.late()
         applyLook(entry)
         if (entry.origin?.store == StoreId.STEAM || entry.origin?.store == StoreId.GOG) Engine.listeners += news
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))

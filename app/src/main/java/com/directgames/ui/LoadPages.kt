@@ -49,7 +49,7 @@ fun LoadPage(read: () -> Load) {
 }
 
 @Composable
-internal fun LoadCards(l: Load) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun LoadCards(l: Load) {
     Card("Processor", listOfNotNull(Words.of("${l.cores.size} cores"), l.heat?.let { "$it °C" }).joinToString(" · "), l.busy) {
         for (row in l.cores.withIndex().chunked(4)) Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             for ((n, c) in row) Column(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(soft).padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -88,9 +88,9 @@ private fun Bar(part: Float, height: Dp, modifier: Modifier) = Box(modifier.fill
 private fun percent(part: Float) = "${(part * 100).toInt()} %"
 private fun gb(mb: Long) = String.format(Locale.getDefault(), "%.1f", mb / 1024f)
 
-/** What the game runs with. */
+/** What the game runs with. Each is a line of its own to the list, which stops at whole lines. */
 @Composable
-fun FactLines(facts: List<Pair<String, String>>) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun FactLines(facts: List<Pair<String, String>>) {
     for ((title, value) in facts) Row(
         Modifier.fillMaxWidth().choice(CARD, 1.01f) {}.background(soft).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),

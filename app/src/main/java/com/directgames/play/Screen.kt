@@ -30,8 +30,6 @@ object Screen {
     /** The display's refresh rate, and how many pictures a second will be shown (0 = any number). */
     @JvmStatic external fun refresh(hz: Float, shown: Float)
     @JvmStatic external fun stats(out: FloatArray)
-    /** For tests: the app draws the game's pictures into its own surface from the start (native/dgscreen, canvas.rs). */
-    @JvmStatic external fun late()
 
     /** Windows' own numbers for mouse and keyboard events. */
     const val MOVE = 0x1

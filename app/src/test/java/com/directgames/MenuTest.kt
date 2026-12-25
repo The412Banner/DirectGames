@@ -261,6 +261,12 @@ class MenuTest {
         rule.runOnIdle { page = 0 }; rule.waitForIdle(); shot("load-bare")
         rule.runOnIdle { page = 2 }; rule.waitForIdle(); shot("facts")
         rule.onNodeWithText("GoW.exe · x86-64").assertExists()
+        // Scrolled by a finger it stays there.
+        rule.onNodeWithTag("list").performTouchInput { swipeUp() }; rule.waitForIdle()
+        val at = place.scroll.value
+        assertTrue("$at", at > 0)
+        rule.mainClock.advanceTimeBy(1500); rule.waitForIdle()
+        assertTrue("$at, then ${place.scroll.value}", place.scroll.value > 0)
     }
 
     @Test fun `cards come in over the game and leave by themselves`() {

@@ -19,7 +19,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Tasks tab: three pages as in layout A of the mock-up (owner's pick): Programs, Performance, Details (ui/LoadPages.kt, Runner.cores/facts). A core's share is what the game and this app use of it; Android tells no more.
 - CI: Google's copy of Maven Central comes first, and the tests try again when a download is refused (429).
 - App run 51723138903 (317e7649) all green, installed on the Odin (sha cd2478a1). Tested there with AIO: the three Tasks pages with real numbers, New task > Notepad over the running program, End task on it, End task on services.exe (its services went too, AIO went on at 120 fps); the new wake-up works, "noticed after 0.0 ms". Typed commands and Choose a file: not tried on the device.
-- Resume: the tester has 317e7649; wait for his log. The Messenger may have stopped for the same reason (Wine's esync waits on eventfds): he should try Sync > Wine server.
+- Merged to main 97b3c643 (11:27 PM EST, owner's word, backup ref main-before-updates).
+- **Mistake, corrected:** the wake-up was not the cause. The tester's fourth log (317e7649) has the engine looking every 2 ms and still 170-230 ms late, with one core at 97 %. draw_windows() painted into a buffer of the display and then read all of it to see whether anything was there (Desktop::draw, `any(p != 0)`); on the Mali-G720 that memory is not cached, so 1280x720 points took about 200 ms, for each picture. On the Odin it is cached. The late notices were the engine being busy, not asleep. Lesson: look at how busy a thread is before guessing about sleep.
+- Now: windows are painted in ordinary memory and copied only when something has changed; what a program paints under its own full 3D picture is ignored. The guesses are gone again (remedies, own drawing canvas.rs, socket wake-up). The log says how long the engine was busy at most.
+- Details page sprang back up after scrolling (tester): its lines were one block to the list; fixed.
+- Resume: build, test on the Odin (windows, desktop, menus, AIO), APK to the tester. The Messenger may have stopped for the same reason (Wine's esync waits on eventfds): he should try Sync > Wine server.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 

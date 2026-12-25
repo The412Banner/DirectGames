@@ -89,9 +89,6 @@ object Settings {
         get() = data.optString("filter").ifEmpty { "All" }
         set(v) = set("filter", v)
 
-    /** For tests, set by hand in the file: see Screen.late. */
-    val late get() = data.optString("late") == "1"
-
     /** The version of the app the user does not want to be told of. */
     var ignored: String
         get() = data.optString("ignored")

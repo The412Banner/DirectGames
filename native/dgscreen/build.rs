@@ -4,6 +4,4 @@ fn main() {
     println!("cargo:rustc-link-lib=android");
     println!("cargo:rustc-link-lib=nativewindow");
     println!("cargo:rustc-link-lib=log");
-    println!("cargo:rustc-link-lib=EGL");
-    println!("cargo:rustc-link-lib=GLESv3");
 }

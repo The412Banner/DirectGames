@@ -2,13 +2,11 @@
 //! hands them to the display and passes the input on.
 
 use crate::desktop::{fit, inside, Area, Desktop, Game, Pixels, Shape};
-use crate::canvas::{Canvas, Show};
 use crate::post::{self, Job, Look, Made, Picture, Post, Work};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,8 +22,6 @@ pub enum Event {
     /// Frames per second, 0 = no limit.
     Limit(f32),
     Shape(Shape),
-    /// For tests: as if Android took the pictures up late, see Taking.
-    Late,
     /// The display's refresh rate, and the pictures a second that will be shown (0 = any number).
     Refresh { hz: f32, shown: f32 },
     /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
@@ -42,8 +38,6 @@ pub enum Event {
     Paste(String),
     /// `at`: when Android said so.
     Taken { chain: u64, epoch: u32, at: u64 },
-    /// The app has drawn a picture into its own surface.
-    Drawn { chain: u64, epoch: u32, before: Option<Pic>, number: i32, done: bool, fence: Option<OwnedFd> },
     /// `number`: the game wants to know when this frame appeared (0 = no).
     Shown { chain: u64, epoch: u32, before: Option<Pic>, number: i32, latched: u64, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
     WindowsTaken { epoch: u32 },
@@ -88,20 +82,16 @@ pub struct Stats {
 #[derive(Clone)]
 pub struct Handle {
     send: mpsc::Sender<Event>,
-    /// Two ends of a socket: where the engine waits, and where others wake it. An eventfd did not
-    /// wake it on a Mali-G720 phone (Android 17), while the games' sockets did.
-    wake: Arc<(OwnedFd, OwnedFd)>,
-    /// What went wrong the last time somebody wanted to wake the engine.
-    deaf: Arc<AtomicI32>,
+    wake: Arc<OwnedFd>,
     pub stats: Arc<Mutex<Stats>>,
 }
 
 impl Handle {
     pub fn post(&self, e: Event) {
         if self.send.send(e).is_ok() {
-            // SAFETY: a valid socket and one byte. A full one wakes the engine all the same.
-            let sent = unsafe { libc::send(self.wake.1.as_raw_fd(), [1u8].as_ptr() as *const _, 1, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL) };
-            if sent < 0 { self.deaf.store(std::io::Error::last_os_error().raw_os_error().unwrap_or(-1), Relaxed); }
+            let one = 1u64;
+            // SAFETY: eventfd takes 8 bytes.
+            unsafe { libc::write(self.wake.as_raw_fd(), &one as *const u64 as *const _, 8) };
         }
     }
 }
@@ -111,32 +101,6 @@ impl Handle {
 pub enum Pic { Game(usize), Ours(usize) }
 
 struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool, number: i32, at: u64 }
-
-/// Android normally takes a picture over within one or two beats of the display. On a Mali-G720 phone
-/// with Android 17 it looked as if word of it came after a fifth of a second (it was the engine that
-/// slept, see Handle::wake). Where it really comes late, the app draws the pictures into its own surface (canvas.rs).
-#[derive(Default)]
-struct Taking { drawn: bool, times: Vec<u64>, since: u64 }
-
-const LATE_MS: f64 = 90.0;
-const OVERSLEPT: u32 = 5;
-
-impl Taking {
-    /// `took`: nanoseconds from the finished picture until Android had it. True: it is too late.
-    fn took(&mut self, took: u64, now: u64) -> bool {
-        if self.drawn { return false; }
-        if self.times.is_empty() { self.since = now; }
-        self.times.push(took);
-        if self.times.len() < 6 || self.times.len() < 60 && now - self.since < 2_000_000_000 { return false; }
-        // The one in the middle: a pause or a hitch says nothing.
-        self.times.sort_unstable();
-        let ms = self.times[self.times.len() / 2] as f64 / 1e6;
-        self.times.clear();
-        self.drawn = ms > LATE_MS;
-        if self.drawn { log(&format!("Android takes the pictures up late here, after {ms:.0} ms")); }
-        self.drawn
-    }
-}
 
 /// Where the time of a picture goes, for the log: on some phones one of these steps takes a quarter
 /// of a second. All times are the monotonic clock's, in nanoseconds.
@@ -227,6 +191,10 @@ struct Overlay {
     painted: bool,
     made: VecDeque<u64>,
     count: i64,
+    /// The picture as it is made, and the one that is shown.
+    next: Vec<u32>,
+    now: Vec<u32>,
+    place: Option<Area>,
 }
 
 /// `resting`: out of sight in a game, because nobody has moved it for a while.
@@ -282,11 +250,8 @@ struct Engine {
     clip: bool,
     /// The part of the desktop the pointer is kept in.
     fence: Area,
-    late_taking: Taking,
-    /// How often Android's word lay here for long: then the engine is not woken as it should be, and looks by itself.
-    overslept: u32,
-    canvas: Option<Canvas>,
-    canvas_fails: bool,
+    /// The longest the engine was busy at a stretch since the last line in the log.
+    longest: Duration,
     /// The user's limit in frames per second (0 = none), and the one in force.
     asked: f32,
     limit: Option<Duration>,
@@ -311,14 +276,10 @@ struct Engine {
 /// Starts the engine. `name` is the socket the Wine processes connect to.
 pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> std::io::Result<Handle> {
     let listener = dglink::listen(name)?;
-    let mut ends = [0; 2];
-    // SAFETY: two new descriptors that nobody else owns.
-    let wake = unsafe {
-        if libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK, 0, ends.as_mut_ptr()) != 0 { return Err(std::io::Error::last_os_error()); }
-        (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
-    };
+    // SAFETY: a new descriptor.
+    let wake = unsafe { OwnedFd::from_raw_fd(libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)) };
     let (send, events) = mpsc::channel();
-    let me = Handle { send, wake: Arc::new(wake), deaf: Default::default(), stats: Default::default() };
+    let me = Handle { send, wake: Arc::new(wake), stats: Default::default() };
     let handle = me.clone();
     let now = Instant::now();
     std::thread::Builder::new().name("dgscreen".into()).spawn(move || {
@@ -327,9 +288,9 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
         Engine {
             listener, events, me, hz, shown: 0.0, started: now, surface: None, epoch: 0, connections: Vec::new(), next_id: 1, input: None, clipboard: None, offered: false, nits, taken: (0, 0), left: false, sizing: false, stepped: now, owed: false, unfinished: None,
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
-            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
+            windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0, next: Vec::new(), now: Vec::new(), place: None },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
-            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, late_taking: Taking::default(), overslept: 0, canvas: None, canvas_fails: false, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, longest: Duration::ZERO, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -339,16 +300,17 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
 impl Engine {
     fn run(mut self) {
         loop {
-            let mut fds: Vec<libc::pollfd> = [self.me.wake.0.as_raw_fd(), self.listener.as_raw_fd()].into_iter()
+            let mut fds: Vec<libc::pollfd> = [self.me.wake.as_raw_fd(), self.listener.as_raw_fd()].into_iter()
                 .chain(self.connections.iter().map(|c| c.fd.as_raw_fd()))
                 .map(|fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
             let wait = self.wait_time();
             // SAFETY: a valid list of descriptors.
             unsafe { libc::ppoll(fds.as_mut_ptr(), fds.len() as _, &wait, std::ptr::null()) };
+            let woken = Instant::now();
             if fds[0].revents != 0 {
-                let mut all = [0u8; 256];
-                // SAFETY: room for as many bytes; however many calls there were, all events are read below.
-                while unsafe { libc::read(fds[0].fd, all.as_mut_ptr() as *mut _, all.len()) } == all.len() as isize {}
+                let mut n = 0u64;
+                // SAFETY: eventfd gives 8 bytes.
+                unsafe { libc::read(fds[0].fd, &mut n as *mut u64 as *mut _, 8) };
             }
             while let Ok(e) = self.events.try_recv() {
                 if !self.event(e) { return; }
@@ -365,13 +327,14 @@ impl Engine {
             if self.owed && now - self.stepped >= STEP { self.step(); }
             if self.windows.dirty && !self.unfinished.as_ref().is_some_and(|u| u.wait(now)) { self.unfinished = None; self.draw_windows(); }
             self.write_stats();
+            self.longest = self.longest.max(woken.elapsed());
         }
     }
 
     fn wait_time(&self) -> libc::timespec {
         let now = Instant::now();
         let next = self.chains.values().filter_map(|c| c.back.front().map(|b| b.0)).min();
-        let most = Duration::from_millis(if self.overslept >= OVERSLEPT { 2 } else if self.owed || self.unfinished.is_some() { 4 } else { 250 });
+        let most = Duration::from_millis(if self.owed || self.unfinished.is_some() { 4 } else { 250 });
         let d = next.map_or(most, |t| t.saturating_duration_since(now)).min(most);
         libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
     }
@@ -390,7 +353,6 @@ impl Engine {
                 self.replace_all();
                 self.move_cursor();
             }
-            Event::Late => self.late_taking.drawn = true,
             Event::Options(o) => {
                 self.options = o;
                 for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
@@ -442,43 +404,6 @@ impl Engine {
                     c.way.add(2, handed, at);
                     c.way.add(7, at, now);
                     c.way.taken = now;
-                    // Time the chip was still drawing is not Android's.
-                    let ready = c.way.drawn.as_ref().map_or(Some(0), ndk::fence_time);
-                    if let Some(ready) = ready.filter(|_| handed > 0) { self.late_taking.took(at.saturating_sub(handed.max(ready)), now); }
-                }
-                if self.overslept < OVERSLEPT && post::now().saturating_sub(at) > 50_000_000 {
-                    self.overslept += 1;
-                    if self.overslept == OVERSLEPT {
-                        let end = |f: &OwnedFd| std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd())).map_or_else(|e| e.to_string(), |p| p.display().to_string());
-                        log(&format!("nobody wakes the engine here (error {}, {} and {}); it looks for news by itself now", self.me.deaf.load(Relaxed), end(&self.me.wake.0), end(&self.me.wake.1)));
-                    }
-                }
-                self.pump(chain);
-            }
-            Event::Drawn { chain, epoch, before, number, done, fence } => {
-                if !done { self.canvas_fails = true; }
-                if number != 0 { self.tell_shown(chain, number, None); }
-                let limit = self.limit;
-                if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) {
-                    // The picture before the first of these was still on its layer.
-                    c.layer = None;
-                    c.waiting = false;
-                    let now = post::now();
-                    c.way.add(2, c.way.handed, now);
-                    if let Some(t) = c.way.drawn.take().as_ref().and_then(ndk::fence_time) { c.way.add(0, c.way.came, t.max(c.way.came)); }
-                    c.times.push_back(now);
-                    while c.times.len() > 10_000 { c.times.pop_front(); }
-                    c.last_vsync = now;
-                    // As with a layer the buffer goes back one picture later: with all of them free
-                    // the game would draw pictures that nobody sees.
-                    match before {
-                        Some(Pic::Game(b)) => c.release(b, fence, limit),
-                        Some(Pic::Ours(n)) => {
-                            c.ours.retain(|&o| o != n);
-                            if let Some(p) = &self.post { p.work(Work::Back { buffer: n, fence }); }
-                        }
-                        None => {}
-                    }
                 }
                 self.pump(chain);
             }
@@ -515,7 +440,6 @@ impl Engine {
 
     fn set_surface(&mut self, s: Option<(Window, i32, i32)>) {
         self.epoch += 1;
-        self.canvas = None;
         let w = &mut self.windows;
         (w.layer, w.last, w.waiting, w.shown, w.dirty) = (None, None, false, false, true);
         w.buffers.clear();
@@ -625,7 +549,6 @@ impl Engine {
                 chain.drop_pictures(p);
                 p.work(Work::Forget(chain.buffers.iter().map(|b| b.raw() as usize).collect()));
             }
-            if let Some(c) = self.canvas.as_ref().filter(|_| self.chains.is_empty()) { c.show(None); }
             log(&format!("game window {:#x} closed after {} frames", chain.window, chain.frames));
         }
         let gone: Vec<i32> = self.owner.iter().filter(|(_, &o)| o == c.id).map(|(&w, _)| w).collect();
@@ -733,6 +656,7 @@ impl Engine {
                 self.windows.dirty = true;
             }
             (dglink::ROLE_WINDOWS, kind::DAMAGE) => {
+                if self.covered(v[0]) { return true; }
                 (self.windows.dirty, self.windows.painted) = (true, true);
                 if let Some(u) = &mut self.unfinished { u.painted = Some(Instant::now()); }
             }
@@ -832,6 +756,12 @@ impl Engine {
         for c in self.chains.values_mut() { c.placed = None; }
         let ids: Vec<u64> = self.chains.keys().copied().collect();
         for id in ids { self.place_now(id); }
+    }
+
+    /// The game's 3D picture hides all of its window; what is painted into that is never seen.
+    fn covered(&self, window: i32) -> bool {
+        let d = &self.desktop;
+        d.windows.get(&window).is_some_and(|w| d.games.iter().any(|(h, g)| g.top == window && g.visible && g.area == w.area && self.chains.values().any(|c| c.live && c.window == *h)))
     }
 
     /// Where a game goes on the display, or None while its window is hidden.
@@ -940,27 +870,6 @@ impl Engine {
         // Getting ready the first time can take a second or two; until then the game is shown as it is.
         let slow = c.working > 0 && c.sent.elapsed() > Duration::from_millis(80);
         if c.out.is_empty() && (c.pending.is_empty() || (looking || c.working > 0) && !slow) { return; }
-        if self.late_taking.drawn && !c.hdr && !self.canvas_fails {
-            let Some((w, dw, dh)) = &self.surface else { return };
-            let canvas = self.canvas.get_or_insert_with(|| Canvas::start(w, (*dw, *dh)));
-            let (pic, buffer, ready, number) = match c.out.pop_front() {
-                Some(x) => { c.ours.push(x.number); c.way.handed = post::now(); (Pic::Ours(x.number), x.buffer, x.ready, 0) }
-                None => {
-                    let Some(f) = c.pending.pop_front() else { return };
-                    let now = post::now();
-                    (c.way.came, c.way.handed, c.way.drawn) = (f.at, now, f.ready.as_ref().and_then(|r| r.try_clone().ok()));
-                    c.way.add(1, f.at, now);
-                    c.held.push(f.buffer);
-                    c.passed = c.working > 0;
-                    (Pic::Game(f.buffer), c.buffers[f.buffer].clone(), f.ready, f.number)
-                }
-            };
-            let (me, before) = (self.me.clone(), c.last.replace(pic));
-            canvas.show(Some(Show { buffer, ready, to: place.0, tell: Box::new(move |done, fence| me.post(Event::Drawn { chain: id, epoch, before, number, done, fence })) }));
-            c.waiting = true;
-            self.goes_live(id);
-            return;
-        }
         if c.layer.is_none() {
             c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
             c.epoch = epoch;
@@ -1051,6 +960,19 @@ impl Engine {
         let d = &self.desktop;
         let o = &mut self.windows;
         if o.waiting { return; }
+        // Made in ordinary memory: a buffer of the display may be very slow to read. On a Mali-G720
+        // looking through an empty one took a fifth of a second, for every picture of the game.
+        let (chains, width) = (&self.chains, d.w.max(1) as usize);
+        o.next.resize(width * d.h.max(0) as usize, 0);
+        let anything = d.draw(&mut o.next, width, |hwnd| chains.values().any(|c| c.live && c.window == hwnd));
+        if !anything {
+            o.dirty = false;
+            if let Some(l) = o.layer.as_ref().filter(|_| o.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
+            o.shown = false;
+            return;
+        }
+        let place = fit((d.w, d.h), (*w, *h), self.shape);
+        if o.shown && o.now == o.next && o.place == Some(place) && !o.painted { o.dirty = false; return; }
         if o.buffers.is_empty() {
             o.buffers = (0..3).filter_map(|_| Buffer::drawable(d.w as u32, d.h as u32)).collect();
             o.free = o.buffers.iter().map(|_| (true, None)).collect();
@@ -1058,22 +980,17 @@ impl Engine {
         let Some(n) = o.free.iter().position(|f| f.0) else { return };
         if let Some(f) = o.free[n].1.take() { dglink::wait_readable(f.as_raw_fd(), 100); }
         o.dirty = false;
-        let chains = &self.chains;
-        let live = |hwnd: i32| chains.values().any(|c| c.live && c.window == hwnd);
-        let mut anything = false;
-        if !o.buffers[n].paint(|out, stride| anything = d.draw(out, stride, live)) { return; }
-        if !anything {
-            if let Some(l) = o.layer.as_ref().filter(|_| o.shown) { let mut t = Change::new(); t.visible(l, false); t.apply(); }
-            o.shown = false;
-            return;
-        }
+        let next = &o.next;
+        if !o.buffers[n].paint(|out, stride| for (to, from) in out.chunks_mut(stride).zip(next.chunks(width)) { to[..width].copy_from_slice(from); }) { return; }
+        std::mem::swap(&mut o.now, &mut o.next);
+        o.place = Some(place);
         if o.layer.is_none() { o.layer = Layer::new(window, c"DirectGames windows"); }
         let Some(l) = &o.layer else { return };
         let mut t = Change::new();
         t.buffer(l, &o.buffers[n], None);
         t.opaque(l, false);
         t.visible(l, true);
-        put(&mut t, l, (d.w, d.h), fit((d.w, d.h), (*w, *h), self.shape), Z_WINDOWS);
+        put(&mut t, l, (d.w, d.h), place, Z_WINDOWS);
         let (me, epoch, before) = (self.me.clone(), self.epoch, o.last);
         t.report(l, move |r| me.post(match r {
             Report::Taken => Event::WindowsTaken { epoch },
@@ -1130,7 +1047,7 @@ impl Engine {
         for w in recent.windows(2) { stood[(((w[0] - w[1]) as f64 / c.beat).round() as usize).clamp(1, 6) - 1] += 1; }
         log(&format!("last 10 s: game {:.1} a second, display {:.1} at {:.2} Hz; pictures that stood for 1, 2, 3, 4, 5, more refreshes: {stood:?}; {late} left out late; limit {:?}",
             pace(&c.made).0, pace(&c.times).0, 1e9 / c.beat, limit));
-        log(&c.way.line());
+        log(&format!("{}; busy here for {:.1} at most", c.way.line(), std::mem::take(&mut self.longest).as_secs_f64() * 1e3));
         if post::now().saturating_sub(end) > 5_000_000_000 {
             log(&format!("no new picture for {} s; {} wait here, {} are with Android, waiting for its word: {}", (post::now() - end) / 1_000_000_000, c.pending.len(), c.held.len(), c.waiting));
         }
@@ -1361,23 +1278,5 @@ mod tests {
         assert!(pace(&hitch).1[0] > 100.0);
         assert_eq!(pace(&VecDeque::new()), (0.0, [0.0; 3]));
         assert_eq!(pace(&VecDeque::from([5])).0, 0.0);
-    }
-}
-
-#[cfg(test)]
-mod taking {
-    use super::Taking;
-
-    /// Plays pictures; gives how many it took until they were found late.
-    fn play(took: impl Fn(u64) -> u64) -> Option<u64> {
-        let (mut t, mut now) = (Taking::default(), 1);
-        (0..500).find(|&n| { let ms = took(n) * 1_000_000; now += ms.max(8_000_000); t.took(ms, now) })
-    }
-
-    #[test]
-    fn late_pictures() {
-        assert_eq!(play(|_| 9), None);
-        assert_eq!(play(|n| if n % 50 == 0 { 900 } else { 9 }), None);
-        assert!(play(|_| 220).is_some_and(|n| n < 12));
     }
 }

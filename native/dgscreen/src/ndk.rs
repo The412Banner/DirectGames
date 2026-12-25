@@ -118,7 +118,6 @@ impl Window {
     /// # Safety
     /// `w` must be a valid window.
     pub unsafe fn from_raw(w: *mut c_void) -> Self { Window(w) }
-    pub fn raw(&self) -> *mut c_void { self.0 }
 }
 
 impl Clone for Window {
@@ -272,7 +271,7 @@ pub enum Report {
 
 struct Context { layer: *mut c_void, tell: Box<dyn Fn(Report) + Send> }
 
-pub fn fence(fd: i32) -> Option<OwnedFd> {
+fn fence(fd: i32) -> Option<OwnedFd> {
     // SAFETY: Android gives us this descriptor.
     (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
 }
