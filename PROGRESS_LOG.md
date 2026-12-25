@@ -9,7 +9,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - In release.yml: VirusTotal scan of the plain APK before publishing. The last few 32-bit Wine files that scanners complain about are still being looked for.
 - Mali-G720, Android 17 (POCO 2412DPC0AG), log of build 99c770d8 with The Messenger: word that Android took a picture comes after 173-206 ms. "Draws along" and "with a time" did not help. The game itself stops after steam_api64.dll is loaded, as it did in the build before (23 and 34 pictures); cause unknown.
 - b32e9e65: the trial remedies are gone. When pictures are taken up late, the app draws them into its own surface with OpenGL ES (native/dgscreen/src/canvas.rs), the way Bannerlator shows its picture. The log now tells apart when Android took a picture and when word of it came. For tests: "late": "1" in settings.json.
-- Resume: app run 51718972635; `early.sh` with BASE=base4 stages the APK; set `late` to 1, start AIO on the Odin, compare pictures and fps, remove `late`; then the tester gets the APK and tries Bleak Sword DX.
+- Test on the Odin with "late": "1" (b32e9e65, fa288f10): right picture, 120 shown a second. A program without vsync draws more than is shown, as it should.
+- Fixed: a rare crash at the start of a game (IllegalStateException, "Reading a state that was created after the snapshot"): Shelf was made by another thread while the first page was drawn. App.kt now makes the four lists first.
+- New tab Tasks in the in-game menu (owner's wish, asked for by the tester): programs, processor share, memory, End task; Windows' own ones are only shown. Tested on the Odin: AIO ended with it, the app closed as after a normal end.
+- App run 51720314436 (fa288f10): all jobs green. Installed on the Odin, sha f6702aae.
+- Second log of the tester (Bleak Sword DX, 99c770d8): word from Android comes 200-208 ms after every picture, whatever was tried; 5 fps.
+- Resume: wait for the tester's log of fa288f10 ("really" = when Android took the picture, by its own account). VirusTotal: the hunt for the last 32-bit Wine files goes on.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 
