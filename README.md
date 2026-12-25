@@ -2,11 +2,21 @@
 
 DirectGames is an Android app that plays Windows games. It brings everything they need, connects to your game stores, and shows each game's picture directly on the display, without the Linux desktop system that apps of this kind usually put in between.
 
-It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early version: most testing has been on Snapdragon devices, and one game is known to have run on a Mali phone.
+It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early version. Most testing has been on Snapdragon devices; on Mali phones a handful of games is known to run.
 
 **Download:** the newest version is under [Releases](../../releases/latest), 105 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
 
 Some phones give full speed only to games and test programs they know by name. The files with PuBG, AnTuTu, CrossFire, Ludashi or Genshin at the end are the same app under such a name; take one of them if games are held back. A phone can hold each name only once.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![The library](docs/screenshots/library.jpg)<br>Library with games of all stores | ![A program running, with the HUD](docs/screenshots/in-game.jpg)<br>A test program with the HUD on top |
+| ![System options](docs/screenshots/options.jpg)<br>Every game's own options | ![Picture options](docs/screenshots/picture.jpg)<br>Upscaling, effects and colours |
+| ![Processor cores](docs/screenshots/cores.jpg)<br>Processor cores, also while playing | ![Task manager](docs/screenshots/tasks.jpg)<br>Task manager in the in-game menu |
+| ![Environment variables](docs/screenshots/variables.jpg)<br>Variables to choose from | ![An explanation](docs/screenshots/explained.jpg)<br>The ? says what each one does |
+| ![Stores](docs/screenshots/stores.jpg)<br>Five stores (account names covered) | ![Components](docs/screenshots/components.jpg)<br>Drivers, DirectX parts and translators |
 
 ## Highlights
 
@@ -16,6 +26,8 @@ Some phones give full speed only to games and test programs they know by name. T
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
 - **33 languages**, chosen at the first start.
 - **Updates inside the app**, with a few lines about what is new, read from this page's releases.
+- **Set up by itself.** The app picks driver, DirectX parts and cores to suit the phone, and applies what single games are known to need. Everything can be changed, nothing has to be.
+- **Logs without private data.** Before a log leaves the phone, sign-ins, account names and addresses are taken out; see [Logs](#logs).
 - **Mostly Rust.** The screen engine, the Vulkan layer and the store connections are written in Rust. The interface is Kotlin.
 
 ## What it can do
@@ -40,13 +52,20 @@ Some phones give full speed only to games and test programs they know by name. T
 - The app itself works with touch and with a controller, upright and sideways
 - Settings for all games, and for each game where it needs something else
 - A menu inside the game; most of what it changes counts at once
+- Processor cores for each game: automatic, all, or your own choice, also while it runs, with name and speed of every core
 - A task manager in that menu: end and start Windows programs, use of each processor core, the graphics chip and the memory, and what the game runs with
 - Leaving the app pauses the game completely, so it uses no power in the background. Coming back shows a Resume button
 - Closing a game gives it time to finish writing its settings and saves
 
+**Your files**
+- DirectGames shows up in file managers that support Android's document access, like a storage of its own: each game's Windows files and saves by name, art, button layouts and components
+- Sign-ins, settings and the links from a game to the phone's storage are not shown there, and deleting never follows a link out of the app
+
 **Under the hood, for those who want it**
 - ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets
 - Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file
+- Fixes for 125 known games apply by themselves, by Steam number or name; the list comes from Valve's Proton
+- Environment variables for each game or for all: 19 to choose from with a ? that explains each in plain words, or write your own
 - Settings > Device shows chip, graphics, processor, memory, screen, battery, driver and installed parts on one page, ready to copy
 
 ## Snapdragon and Mali
@@ -56,7 +75,7 @@ The app looks at the graphics chip and picks the parts that suit it.
 | | Snapdragon (Adreno) | Mali |
 |---|---|---|
 | Driver | Turnip, built in | the phone's own; PanVK drivers by six makers to download |
-| DirectX 8 to 11 | DXVK | DXVK-Sarek; DXVK MaliBridge and DXML to download |
+| DirectX 8 to 11 | DXVK | DXVK-Sarek with the phone's own driver, DXVK with a PanVK driver; DXVK MaliBridge and DXML to download |
 | PC textures | read by the chip | converted by the chip into formats it knows, most at the size they have on a PC or twice that |
 | Extra settings | none needed | a Mali page: textures, graphics memory, the card games see, driver features to hide |
 
@@ -67,7 +86,7 @@ What is only for Mali is not shown on other phones.
 | | State |
 |---|---|
 | Played on an AYN Odin 3 Portal (Snapdragon) | Cyberpunk 2077, Horizon Zero Dawn, Grand Theft Auto IV, DiRT Showdown, The Crew 2, Titanfall 2, DOOM + DOOM II, Saints Row: The Third Remastered, Noita, Brawlhalla, Balatro, Ninja Gaiden Sigma, Streets of Rage Remake |
-| Mali | Assassin's Creed Brotherhood ran on a Mali-G68 phone, before the newest Mali help was added |
+| Mali, from testers' logs | Mali-G720: Bleak Sword DX at 71 to 96 pictures a second, FlatOut: Ultimate Carnage at 54 to 57. Mali-G57: Black (PC recompilation) at 30 to 45. Mali-G68: Assassin's Creed Brotherhood ran |
 | Stores | signing in and the game lists work for all five. Installing and playing is confirmed for Steam and GOG; for Epic, Amazon and Xbox it is still to be confirmed |
 | GOG online | DOOM + DOOM II: co-op and deathmatch played. Saints Row: The Third Remastered: reaches GOG's matchmaking |
 | x86-64 Wine | works with test programs; few games tried |
@@ -75,9 +94,19 @@ What is only for Mali is not shown on other phones.
 
 ## Logs
 
-Logs are on by default and stay on the device, under Documents > DirectGames, until you share them. Settings > Logs switches them off or moves them. The last five starts of each game are kept.
+Logs are on by default and stay on the device, under Documents > DirectGames, until you share them yourself. The app sends nothing on its own. Settings > Logs switches them off or moves them. The last five starts of each game are kept.
 
-One tap packs them for a bug report: the device's details, the game's choices, and what Wine, the graphics parts and the game were doing. Sign-ins, account names, Steam numbers, mail addresses and network addresses are taken out first.
+One tap packs them for a bug report: the device's details, the game's choices, and what Wine, the graphics parts and the game were doing.
+
+**They are cleaned before you can share them.** Every file goes through a scrubber first, with the same rules as in Bannerlator. It puts a mark such as `<redacted:token>` in place of:
+
+- sign-in tokens, tickets, session and API keys, passwords and Steam Guard codes
+- account and display names of your stores
+- Steam numbers and account numbers (the middle is hidden)
+- mail addresses
+- the phone's own network addresses, at home and on the internet
+
+File paths, times, game numbers and error codes stay, because they are what a log is read for. A path can contain a name you gave a folder, so have a look if that matters to you.
 
 ## Storage
 

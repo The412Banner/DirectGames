@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 10:50 AM EST — 0.6, the first public release (in work)
+- Owner, 10:41-10:47 AM: release 0.6, public repository, the only release shown (0.4 and 0.5 are deleted), short but full text, accurate README with the scrubbed logs and screenshots, the Mali-G57 fixes go in.
+- History checked before going public: no keys, tokens, private mail or home addresses; authors are noreply addresses.
+- Parts: run 51809042474 made parts-8f72b701 from parts-7bbb1ef3 with the display part of 94911a50 (pack/swap.py). Parts are kept as draft releases from now on: release.yml finds them, visitors are not shown them.
+- main merged from fix/mali-g57 (backup refs/backup/20261225/main-before-mali-g57). versionCode 29.
+- Screenshots (docs/screenshots) taken on the Odin; account names on the stores page covered.
+- Resume: app run of this commit on main, release.yml with it (scan off, as for 0.5), delete v0.4 and v0.5, parts-7bbb1ef3 to draft, make the repository public, check the download and the updater.
+
 ## 2026-12-25 10:12 AM EST — Mali-G57 with PanVK: scrambled picture, DirectX 11 refused, 1024x768 (branch fix/mali-g57, in work)
 - Logs of a second Mali tester (realme RMX3636, MT6789, Mali-G57 MC2, Android 15, driver FristOneRR v4.0.1-test493) from Discord, 7 zips, six of them of 0.2, the last of 63dfe7bd.
 - Picture of dots and stripes (Tomb Raider, 31 fps, DirectX 9): PanVK draws plain rows into a display buffer the phone laid out compressed. The same phone and driver had it in Bannerlator with zero-copy, where asking for a buffer the processor may read cured it (tester-proven 12-22). Now here too, for Mesa drivers other than Turnip (swapchain.rs, plain()). DG_PLAIN = 0 or 1 for tests.
