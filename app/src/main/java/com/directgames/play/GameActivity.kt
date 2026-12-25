@@ -569,6 +569,8 @@ class GameActivity : ComponentActivity() {
             ui.post { hud?.holder?.visibility = View.GONE }
             val t = System.currentTimeMillis()
             while (r != null && System.currentTimeMillis() - t < 2500 && Screen.stats().games > 0) Thread.sleep(100)
+            // Without its window a game is often still writing its settings and saves (Cyberpunk 2077 found them broken).
+            while (r != null && System.currentTimeMillis() - t < 8000 && Screen.stats().games == 0 && r.gameRuns()) Thread.sleep(100)
             r?.stop()
             // The game's own thread now makes the automatic backup and closes this screen.
             if (r == null) ui.post { finish() }
