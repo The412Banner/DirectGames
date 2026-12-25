@@ -978,7 +978,7 @@ class CoreTest {
         assertTrue(Net.answers(listOf(shut, open), 1500)); assertFalse(Net.answers(listOf(shut), 500)); here.close()
         assertTrue(Net.outside(java.net.InetAddress.getByName("2606:4700::1"))); assertFalse(Net.outside(java.net.InetAddress.getByName("fe80::1"))); assertFalse(Net.outside(java.net.InetAddress.getByName("fd00::1"))); assertFalse(Net.outside(java.net.InetAddress.getByName("8.8.8.8")))
         assertEquals(emptyMap<String, String>(), Net.preload(mapOf("LD_PRELOAD" to "/a.so")))
-        assertTrue(Net.preload(mapOf("DG_IPV4" to "1", "LD_PRELOAD" to "/a.so")).getValue("LD_PRELOAD").let { it.startsWith("/a.so:") && it.endsWith("/libdgnet4.so") })
+        assertTrue(Net.preload(mapOf("DG_IPV4" to "1", "LD_PRELOAD" to "/a.so")) { File("/lib") }.getValue("LD_PRELOAD") == "/a.so:/lib/libdgnet4.so")
     }
 
     @Test fun `the network card keeps its made-up address`() {

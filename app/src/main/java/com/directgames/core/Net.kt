@@ -46,6 +46,6 @@ object Net {
     }.getOrDefault(emptyMap())
 
     /** Names are looked up as IPv4 only (native/extra/net4.c). */
-    fun preload(env: Map<String, String>): Map<String, String> =
-        if (env["DG_IPV4"] == "1") mapOf("LD_PRELOAD" to listOfNotNull(env["LD_PRELOAD"], File(Paths.libraries, "libdgnet4.so").path).joinToString(":")) else emptyMap()
+    fun preload(env: Map<String, String>, libraries: () -> File = { Paths.libraries }): Map<String, String> =
+        if (env["DG_IPV4"] == "1") mapOf("LD_PRELOAD" to listOfNotNull(env["LD_PRELOAD"], File(libraries(), "libdgnet4.so").path).joinToString(":")) else emptyMap()
 }
