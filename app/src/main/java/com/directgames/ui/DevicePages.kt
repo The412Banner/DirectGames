@@ -57,7 +57,7 @@ internal fun DeviceSheet(onClose: () -> Unit) {
     val context = LocalContext.current
     val wide = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
     val all by produceState<List<DeviceInfo.Section>?>(null) { value = withContext(Dispatchers.IO) { DeviceInfo.collect(context) } }
-    Sheet(Build.MODEL, onClose, scroll = false, width = if (wide) 920.dp else 520.dp, part = all == null, bottom = {
+    Sheet(Build.MODEL, onClose, scroll = false, width = if (wide) 920.dp else 520.dp, part = all == null, action = {
         PillButton("Copy", main = true, enabled = all != null) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("DirectGames", DeviceInfo.text(all.orEmpty())))
             // Newer Androids say it themselves.

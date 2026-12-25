@@ -319,7 +319,7 @@ fun SheetList(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) 
 
 /** A panel over the page. Always closes by touch (✕, outside) and with B; long content scrolls. */
 @Composable
-fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, width: Dp = 520.dp, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List<String> = emptyList(), tab: Int = 0, onTab: (Int) -> Unit = {}, /** Changes when the content does: the controller is put on it anew. */ part: Any? = null, width: Dp = 520.dp, /** Stands beside the ✕. */ action: (@Composable () -> Unit)? = null, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     // The place in the code tells sheets with the same title apart.
     val stays = LocalStays.current
     val key = listOf(currentCompositeKeyHashCode, title, tab, part)
@@ -346,6 +346,7 @@ fun Sheet(title: String, onClose: () -> Unit, scroll: Boolean = true, tabs: List
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f).padding(start = 6.dp), style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (action != null) { action(); Spacer(Modifier.width(6.dp)) }
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50), onClick = onClose), contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
                 if (tabs.isNotEmpty()) TabRow(tabs, tab, keys = 1, onPick = onTab)

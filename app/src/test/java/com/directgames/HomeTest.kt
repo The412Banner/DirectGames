@@ -112,7 +112,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         try {
             for (l in listOf("de", "ar", "ja", "ru")) {
                 speaks(l)
-                rule.onAllNodesWithText(w("Games")).onFirst().performClick(); rule.waitForIdle(); shot("$l-games")
+                // The settings have a tab with the same name; the pages stand above it sideways and below it upright.
+                rule.onAllNodesWithText(w("Games")).run { if (name == "tall") onLast() else onFirst() }.performClick(); rule.waitForIdle(); shot("$l-games")
                 rule.onNodeWithText(w("Options")).performClick(); rule.waitForIdle(); shot("$l-options")
                 rule.onAllNodesWithText(w("Store")).onFirst().performClick(); rule.waitForIdle(); shot("$l-options-store")
                 rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
