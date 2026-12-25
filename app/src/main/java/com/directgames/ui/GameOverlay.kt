@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,11 +125,13 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                     .background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // The keyboard leaves little room; what one types into and what comes back need it.
+                val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                if (!typing) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(game?.name ?: "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50)) { a.menu = false }, contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                TabRow(names, tab, keys = 1) { go(it) }
+                if (!typing) TabRow(names, tab, keys = 1) { go(it) }
                 key(tab) {
                     CompositionLocalProvider(LocalPicks provides a.picks, LocalLines provides a.lines[tab]) {
                         Lines(a.places[tab], Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup()) {

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,7 +105,7 @@ fun SteamLines(app: String?, place: SteamPlace) = CompositionLocalProvider(Local
             var popups by remember { mutableStateOf(Settings.popups) }
             Line("Pop-ups", onOff(popups)) { popups = !popups; Settings.popups = popups }
         }
-        at == "friends" -> { if (store == StoreId.GOG) Requests(news) { news++ }; Friends(news) { id, name -> place.name = name; place.at = "chat$id" } }
+        at == "friends" -> Friends(news, { if (store == StoreId.GOG) Requests(news) { news++ } }) { id, name -> place.name = name; place.at = "chat$id" }
         at.startsWith("chat") -> Chat(at.removePrefix("chat"), news)
         app == null -> {}
         at == "achievements" -> Achievements(app)
@@ -140,10 +141,14 @@ private fun Requests(news: Int, onChange: () -> Unit) {
             r.onSuccess { says = done; name = ""; onChange() }.onFailure { says = it.message ?: "No connection" }
         }
     }
-    fun add() { val n = name.trim(); if (n.isNotEmpty()) go("Asked $n", "invite", JSONObject().put("name", n)) }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun add() { val n = name.trim(); if (n.isNotEmpty()) { keyboard?.hide(); go("Asked $n", "invite", JSONObject().put("name", n)) } }
+    // The field only when it is wanted: with it in front the keyboard would come up by itself.
+    var adding by remember { mutableStateOf(false) }
+    Line("Add friend") { adding = !adding; says = null }
+    if (adding) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(name, { name = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("GOG name") }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
-        PillButton("Add friend") { add() }
+        PillButton("Ask", main = true) { add() }
     }
     says?.let { Text(it, Modifier.padding(horizontal = 12.dp), color = Color.White) }
     val (list, _) = answer("requests", JSONObject(), news)
@@ -154,11 +159,12 @@ private fun Requests(news: Int, onChange: () -> Unit) {
 }
 
 @Composable
-private fun Friends(news: Int, onOpen: (String, String) -> Unit) {
+private fun Friends(news: Int, more: @Composable () -> Unit, onOpen: (String, String) -> Unit) {
     val scope = rememberCoroutineScope()
     val store = LocalStore.current
     var online by remember { mutableStateOf(Settings.online(store)) }
     Line("Show me online", onOff(online)) { online = !online; Settings.online(store, online); scope.launch(Dispatchers.IO) { runCatching { ask(store, "social", JSONObject().put("on", online)) } } }
+    more()
     val (list, wrong) = answer("friends", JSONObject(), news)
     if (!Waiting(list, wrong, "No friends yet")) return
     for (f in list.objects().take(150)) Entry(f.text("avatar"), f.text("name"), when (f.text("state")) { "game" -> f.text("game").ifEmpty { "In a game" }; "online" -> "Online"; "away" -> "Away"; else -> "Offline" },
@@ -263,7 +269,7 @@ private val Gold = Color(0xFFE8B652)
 @Composable
 fun BoxScope.Notes(notes: MutableList<Note>) {
     if (notes.isEmpty()) return
-    Column(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 58.dp, end = 14.dp).widthIn(max = 320.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(top = 64.dp, end = 14.dp).widthIn(max = 320.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // The rest waits until there is room.
         for (n in notes.take(3)) key(n) { Card(n) { notes.remove(n) } }
     }
