@@ -196,6 +196,8 @@ pub unsafe extern "system" fn create(device: vk::Device, info: *const vk::Swapch
     let info = &*info;
     let Some(device) = instance::device(device) else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let window = surface::get(info.surface).window;
+    // Before the app hears of it: this would fail only after a connection was made and dropped.
+    if info.image_extent.width.max(info.image_extent.height) > surface::LARGEST { return vk::Result::ERROR_INITIALIZATION_FAILED; }
     let name = std::env::var("DG_SOCKET").unwrap_or_default();
     let link = match dglink::connect(&name) {
         Ok(l) => l,

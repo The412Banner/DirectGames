@@ -138,6 +138,16 @@ index 6920ed7..d3dee22 100644
     default:
        UNREACHABLE("unsupported!");
     }
+@@ -988,7 +1002,8 @@ zink_kopper_present_queue(struct zink_screen *screen, struct zink_resource *res,
+    res->obj->dt_idx = UINT32_MAX;
+    /* pick up pending present mode updates here */
+    if (cdt->present_mode != cdt->swapchain->scci.presentMode) {
+-      VkResult ret = update_swapchain(screen, cdt, cdt->caps.currentExtent.width, cdt->caps.currentExtent.height);
++      /* DirectGames: currentExtent is "unknown" here; asking for that failed again with every frame. */
++      VkResult ret = update_swapchain(screen, cdt, cdt->swapchain->scci.imageExtent.width, cdt->swapchain->scci.imageExtent.height);
+       if (ret != VK_SUCCESS)
+          mesa_loge("zink: failed to set swap interval!");
+    }
 diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
 index 54a9053..2df0fd4 100644
 --- a/src/gallium/drivers/zink/zink_kopper.h

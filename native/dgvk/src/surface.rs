@@ -3,6 +3,9 @@
 use crate::{fill, instance, swapchain};
 use ash::vk::{self, Handle};
 
+/// The largest picture a side of the display part takes.
+pub const LARGEST: u32 = 8192;
+
 pub struct Surface {
     pub window: u32,
 }
@@ -35,7 +38,7 @@ pub unsafe extern "system" fn capabilities(_: vk::PhysicalDevice, _: vk::Surface
         max_image_count: 8,
         current_extent: vk::Extent2D { width: u32::MAX, height: u32::MAX },
         min_image_extent: vk::Extent2D { width: 1, height: 1 },
-        max_image_extent: vk::Extent2D { width: 8192, height: 8192 },
+        max_image_extent: vk::Extent2D { width: LARGEST, height: LARGEST },
         max_image_array_layers: 1,
         supported_transforms: vk::SurfaceTransformFlagsKHR::IDENTITY,
         current_transform: vk::SurfaceTransformFlagsKHR::IDENTITY,
@@ -78,7 +81,7 @@ pub unsafe extern "system" fn present_modes(_: vk::PhysicalDevice, _: vk::Surfac
 }
 
 pub unsafe extern "system" fn rectangles(_: vk::PhysicalDevice, _: vk::SurfaceKHR, count: *mut u32, out: *mut vk::Rect2D) -> vk::Result {
-    fill(&[vk::Rect2D { offset: vk::Offset2D::default(), extent: vk::Extent2D { width: 8192, height: 8192 } }], count, out)
+    fill(&[vk::Rect2D { offset: vk::Offset2D::default(), extent: vk::Extent2D { width: LARGEST, height: LARGEST } }], count, out)
 }
 
 pub unsafe extern "system" fn group_capabilities(_: vk::Device, out: *mut vk::DeviceGroupPresentCapabilitiesKHR) -> vk::Result {
