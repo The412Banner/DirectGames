@@ -95,7 +95,32 @@ impl Handle {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pic { Game(usize), Ours(usize) }
 
-struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool, number: i32 }
+struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool, number: i32, at: u64 }
+
+/// Where the time of a picture goes, for the log: on some phones one of these steps takes a quarter
+/// of a second. All times are the monotonic clock's, in nanoseconds.
+#[derive(Default)]
+struct Way {
+    came: u64,
+    drawn: Option<OwnedFd>,
+    handed: u64,
+    taken: u64,
+    /// When the game last got a buffer back, and the fence of that buffer.
+    back: u64,
+    free: Option<(u64, OwnedFd)>,
+    /// Sums since the last line in the log: drawing, waiting here, taken up, shown, buffer free, the game itself.
+    sums: [u64; 6],
+    count: [u64; 6],
+}
+
+impl Way {
+    fn add(&mut self, step: usize, from: u64, to: u64) { if from > 0 { self.sums[step] += to.saturating_sub(from); self.count[step] += 1; } }
+    fn line(&mut self) -> String {
+        let v: Vec<f64> = (0..6).map(|i| self.sums[i] as f64 / 1e6 / self.count[i].max(1) as f64).collect();
+        (self.sums, self.count) = ([0; 6], [0; 6]);
+        format!("a picture's way in ms: the chip draws {:.1}, waits here {:.1}, taken by Android {:.1}, shown {:.1}, old buffer free {:.1}, back to the next picture {:.1}", v[0], v[1], v[2], v[3], v[4], v[5])
+    }
+}
 
 /// The screen buffers of one game window.
 struct Chain {
@@ -141,6 +166,7 @@ struct Chain {
     /// Frames handed over whose time on screen is not known yet, oldest first.
     unread: VecDeque<OwnedFd>,
     frames: i64,
+    way: Way,
 }
 
 struct Connection { fd: OwnedFd, role: i32, id: u64 }
@@ -358,7 +384,12 @@ impl Engine {
                 if let Some(f) = memory_file(&units) { self.to_clipboard(&Message::new(kind::PASTE, &[units.len() as i32]), Some(f.as_raw_fd())); }
             }
             Event::Taken { chain, epoch } => {
-                if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) { c.waiting = false; }
+                if let Some(c) = self.chains.get_mut(&chain).filter(|c| c.epoch == epoch) {
+                    c.waiting = false;
+                    let (now, handed) = (post::now(), c.way.handed);
+                    c.way.add(2, handed, now);
+                    c.way.taken = now;
+                }
                 self.pump(chain);
             }
             Event::Shown { chain, epoch, before, number, appeared, previous } => {
@@ -366,6 +397,11 @@ impl Engine {
                 if number != 0 { self.tell_shown(chain, number, appeared.as_ref()); }
                 if let Some(c) = self.chains.get_mut(&chain) {
                     c.count(appeared);
+                    let (now, taken, came) = (post::now(), std::mem::take(&mut c.way.taken), c.way.came);
+                    c.way.add(3, taken, now);
+                    if let Some(t) = c.way.drawn.take().as_ref().and_then(ndk::fence_time) { c.way.add(0, came, t.max(came)); }
+                    if let Some((at, t)) = c.way.free.take().and_then(|(at, f)| Some((at, ndk::fence_time(&f)?))) { c.way.add(4, at, t.max(at)); }
+                    c.way.free = previous.as_ref().and_then(|f| f.try_clone().ok()).map(|f| (now, f));
                     if c.epoch == epoch {
                         match before {
                             Some(Pic::Game(b)) => c.release(b, previous, limit),
@@ -526,7 +562,7 @@ impl Engine {
                         self.chains.insert(id, Chain {
                             window: v[3], api: v[4], size: (0, 0), hdr: false, about: None, expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
                             pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), number: 0, working: 0, sent: now, passed: false, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0,
+                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0, way: Way::default(),
                         });
                         if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
                     }
@@ -564,6 +600,9 @@ impl Engine {
                 if b >= c.buffers.len() || c.held.contains(&b) || c.pending.iter().any(|f| f.buffer == b) { return false; }
                 c.frames += 1;
                 c.drawn(Instant::now());
+                let now = post::now();
+                let back = std::mem::take(&mut c.way.back);
+                c.way.add(5, back, now);
                 if let Some((folder, due)) = self.shots.as_mut().filter(|s| s.1 <= Instant::now()) {
                     *due = Instant::now() + Duration::from_secs(2);
                     if let Some(f) = &extra { dglink::wait_readable(f.as_raw_fd(), 500); }
@@ -572,7 +611,7 @@ impl Engine {
                 // Without vsync the frames it replaces go back at once, so the game never waits for
                 // the display and runs as fast as it can.
                 if v[1] == 0 { c.give_way(true, self.limit); }
-                c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0, number: v[2] });
+                c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0, number: v[2], at: now });
                 self.pump(id);
             }
             (dglink::ROLE_WINDOWS, kind::WINDOW) => {
@@ -823,6 +862,9 @@ impl Engine {
             }
             None => {
                 let Some(f) = c.pending.pop_front() else { return };
+                let now = post::now();
+                (c.way.came, c.way.handed, c.way.drawn) = (f.at, now, f.ready.as_ref().and_then(|r| r.try_clone().ok()));
+                c.way.add(1, f.at, now);
                 t.buffer(layer, &c.buffers[f.buffer], f.ready);
                 c.held.push(f.buffer);
                 c.passed = c.working > 0;
@@ -866,6 +908,7 @@ impl Engine {
             let Some(fd) = self.connections.iter().find(|x| x.id == *id).map(|x| x.fd.as_raw_fd()) else { continue };
             while c.back.front().is_some_and(|b| b.0 <= now) {
                 let Some((_, b, fence)) = c.back.pop_front() else { break };
+                if c.way.back == 0 { c.way.back = post::now(); }
                 let _ = dglink::send(fd, &Message::new(kind::RELEASED, &[b as i32]), fence.as_ref().map(AsRawFd::as_raw_fd));
             }
         }
@@ -961,13 +1004,15 @@ impl Engine {
         if now - self.told < Duration::from_secs(10) { return; }
         self.told = now;
         let late = std::mem::take(&mut self.late);
-        let Some(c) = self.chains.values().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) else { return };
+        let limit = self.limit;
+        let Some(c) = self.chains.values_mut().filter(|c| c.live).max_by_key(|c| c.times.back().copied()) else { return };
         let Some(&end) = c.times.back() else { return };
         let recent: Vec<u64> = c.times.iter().rev().take_while(|&&t| end - t < 10_000_000_000).copied().collect();
         let mut stood = [0u32; 6];
         for w in recent.windows(2) { stood[(((w[0] - w[1]) as f64 / c.beat).round() as usize).clamp(1, 6) - 1] += 1; }
         log(&format!("last 10 s: game {:.1} a second, display {:.1} at {:.2} Hz; pictures that stood for 1, 2, 3, 4, 5, more refreshes: {stood:?}; {late} left out late; limit {:?}",
-            pace(&c.made).0, pace(&c.times).0, 1e9 / c.beat, self.limit));
+            pace(&c.made).0, pace(&c.times).0, 1e9 / c.beat, limit));
+        log(&c.way.line());
     }
 
     fn write_stats(&mut self) {
@@ -1148,7 +1193,7 @@ mod tests {
 
     #[test]
     fn a_slow_graphics_chip_shows_what_is_done() {
-        let list = |n: &[usize]| -> VecDeque<Frame> { n.iter().map(|&buffer| Frame { buffer, ready: None, every: false, number: 0 }).collect() };
+        let list = |n: &[usize]| -> VecDeque<Frame> { n.iter().map(|&buffer| Frame { buffer, ready: None, every: false, number: 0, at: 0 }).collect() };
         let left = |mut f: VecDeque<Frame>, more, done: &[usize]| { replaced(&mut f, more, |x| done.contains(&x.buffer)); f.iter().map(|x| x.buffer).collect::<Vec<_>>() };
         // It keeps up: only the next one counts.
         assert_eq!(left(list(&[1]), true, &[1]), []);

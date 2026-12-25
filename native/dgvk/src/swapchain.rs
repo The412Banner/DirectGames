@@ -332,9 +332,24 @@ fn hdr_values(m: &vk::HdrMetadataEXT) -> [i32; 12] {
     [a, b, d, e, f, g, h, i, m.max_luminance.round() as i32, (m.min_luminance * 10_000.0).round() as i32, m.max_content_light_level.round() as i32, m.max_frame_average_light_level.round() as i32]
 }
 
+/// DG_WAIT=1: the processor waits for the chip and for the display, and neither gets a fence of the
+/// other. Slower where all is well; a way around drivers that take long over such fences.
+fn by_hand() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("DG_WAIT").is_ok_and(|v| v == "1"))
+}
+
+/// The end of [f] is waited for here instead of handing it on.
+fn ended(f: Option<OwnedFd>) -> Option<OwnedFd> {
+    if !by_hand() { return f; }
+    if let Some(f) = f { dglink::wait_readable(f.as_raw_fd(), 1000); }
+    None
+}
+
 unsafe fn acquire_into(s: vk::SwapchainKHR, timeout: u64, semaphore: vk::Semaphore, fence: vk::Fence, index: *mut u32) -> vk::Result {
     let chain = get(s);
     let (n, ready) = match chain.take(timeout) { Ok(x) => x, Err(e) => return e };
+    let ready = ended(ready);
     let d = &chain.device;
     // -1 stands for a fence that has already ended.
     let mut copy = -1;
@@ -391,7 +406,7 @@ pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::Present
         let get_fd = vk::SemaphoreGetFdInfoKHR::default().semaphore(drawn[k]).handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
         let result = match d.semaphore_fd.get_semaphore_fd(&get_fd) {
             Ok(fd) => {
-                let fence = (fd >= 0).then(|| OwnedFd::from_raw_fd(fd));
+                let fence = ended((fd >= 0).then(|| OwnedFd::from_raw_fd(fd)));
                 let number = ids.get(k).filter(|&&id| id != 0).map_or(0, |&id| chain.state.lock().unwrap().times.presented(id));
                 let m = Message::new(kind::PRESENT, &[i as i32, chain.every() as i32, number]);
                 let sent = dglink::send(chain.link.as_raw_fd(), &m, fence.as_ref().map(AsRawFd::as_raw_fd));
