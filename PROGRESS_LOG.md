@@ -4,6 +4,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 01:29 PM EST: The last of the speed work is on main (e83176fe)
+Owner: "merge to main". main (37a9e177, joined at 1:04 PM) lacked 1403922, where the trial of speed hints waits for a steady frame rate; merged, and the speed table of the 0.7 draft now has the real counts. App run 51828722780 all green before main moved; backup refs/backup/20261225/main-before-faster-frames. That build is installed on the Odin: DirectX 11 cube runs, no crash. The Add button, .NET games and triggers were not tried there.
+
 ## 2026-12-25 1:05 PM EST: Add button, .NET, triggers, joined with the speed work (feat/all-0.7 c68a6c7f, merged to main)
 Owner, 12:58 PM: "merge all together on main and make new build", and keep it for the next release's description (docs/releases/0.7.md, a draft that grows until the release).
 - Add button below the lists of drivers and other components in a game's options (d7663c8e, owner's wish 12:23 PM). What is added is there for every game; only the game it was added from changes to it. Removing stays in the settings. MenuTest walks to it with the controller.
