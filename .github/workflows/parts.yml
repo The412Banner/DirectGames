@@ -1,0 +1,37 @@
+# New parts from the ones pack/PARTS names, with another build of our display part (wine/winedirect.drv).
+# They are kept as a draft release: release.yml finds it, visitors are not shown it.
+name: parts
+on:
+  workflow_dispatch:
+    inputs:
+      arm: { description: 'Number of the winedirect run for arm64ec', required: true }
+      x86: { description: 'Number of the winedirect run for x86_64', required: true }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get everything
+        run: |
+          read -r name sum < pack/PARTS
+          gh release download "$name" -D "$RUNNER_TEMP/base"
+          echo "$sum  $RUNNER_TEMP/base/base.json" | sha256sum -c
+          gh run download ${{ inputs.arm }} -n winedirect-11.0-19.1 -D "$RUNNER_TEMP/arm"
+          gh run download ${{ inputs.x86 }} -n winedirect-11.0-19.1-x86_64 -D "$RUNNER_TEMP/x86"
+          # Both made of the display part as it is here.
+          for r in ${{ inputs.arm }} ${{ inputs.x86 }}; do
+            read -r end sha < <(gh run view $r --json conclusion,headSha -q '.conclusion+" "+.headSha'); test "$end" = success
+            git fetch -q --depth 1 origin "$sha"; git diff --exit-code --stat "$sha" HEAD -- wine/winedirect.drv
+          done
+      - name: Put the display part in
+        run: python3 -I pack/swap.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/arm" "$RUNNER_TEMP/x86" "$RUNNER_TEMP/work"
+      - name: Keep them
+        run: |
+          sum=$(sha256sum "$RUNNER_TEMP/base/base.json" | cut -d' ' -f1); name=parts-$(echo $sum | cut -c1-8)
+          gh release create "$name" "$RUNNER_TEMP"/base/* --draft --target "$GITHUB_SHA" --title 'Packed parts' \
+            --notes 'Wine, drivers and the other parts the app is put together with, made by pack/pack.py and pack/swap.py. Not an app; release.yml reads them.'
+          echo "$name $sum" | tee -a "$GITHUB_STEP_SUMMARY"
