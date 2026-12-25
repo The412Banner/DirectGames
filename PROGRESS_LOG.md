@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 8:17 PM EST — Cyberpunk: sound, settings; Wine's esync mended (feat/languages c66b68c5, installed)
+
+- **Sound:** nine more starts of Cyberpunk 2077 (four of them with fresh caches) with the sound ring read from memory: never silent. The user's silent run (19:19) was its very first start and the only one with "esync_set_event write: Bad file descriptor". Not reproduced, so the cause is not proven.
+- **Wine:** proton-wine b18cafe8 (run 51695565355): the test program's 112 errors in 461,000 events are 0 in 421,000. Two races closed: a waiter leaving a manual-reset event before the setter's write, and two threads using an object for the first time. ntdll.so 3c4d497b in the wine part (base2, base.json 0474257d); wine.tzst made by /root/scratch/dg/wine2/repack.py. **pack/PARTS still names the old parts: before the release a new parts release has to be made (on GitHub, not over the owner's Wi-Fi).**
+- **"User settings data appear to be corrupted":** we ended a game 2.5 s after asking it to close, in the middle of its writing. Now one that no longer draws gets up to 10 s (one that already stood still: 4 s), and info says how it ended. Device: Cyberpunk "ended by itself after 1.2 s", settings whole.
+- **Logs:** programs.txt: what every program did when the game was closed (processor time, busiest threads).
+- **Crysis 3 (0.0.4):** a game that minimised itself never came back in that version (direct_SysCommand, f65a87d, 12-24 07:42). Fits a black picture after 3 frames; not proven, the game is not here.
+
 ## 2026-12-24 7:49 PM EST — Device tab finished and installed; Crysis 3 report; Cyberpunk's sound (feat/languages)
 
 - 4d5eecb8: run 51695933057 green (all tests, wide and tall, de/ar/ja/ru looked at). Since the last entry: Copy stands beside the cross; panels run from right to left in Arabic too.
