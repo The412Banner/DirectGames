@@ -75,10 +75,7 @@ val Cyan = Color(0xFF22D3EE)
 val Indigo = Color(0xFF6366F1)
 
 @Composable
-fun AppTheme(content: @Composable () -> Unit) = CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (Words.rightToLeft) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) { Theme(content) }
-
-@Composable
-private fun Theme(content: @Composable () -> Unit) = MaterialTheme(
+fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
         primary = Cyan, onPrimary = Color(0xFF00252C), secondary = Indigo, onSecondary = Color.White, background = Night, onBackground = Color.White,
         surface = Color(0xFF131A2A), onSurface = Color.White, onSurfaceVariant = Color(0xFFB6C2D9), outline = Color(0x40FFFFFF), error = Color(0xFFFF8A8A),
@@ -116,7 +113,8 @@ private const val LETTERS = 0.86f
 
 /**
  * Everything is equally large on every screen, whatever sizes are chosen in Android's settings: it
- * goes by the screen's real size, kept within what fits a small phone and a television.
+ * goes by the screen's real size, kept within what fits a small phone and a television. The app's
+ * language says from which side it is read; a window of its own would take both from the phone.
  */
 @Composable
 fun SameSize(content: @Composable () -> Unit) {
@@ -125,7 +123,10 @@ fun SameSize(content: @Composable () -> Unit) {
     val short = minOf(m.widthPixels, m.heightPixels).toFloat()
     val inch = minOf(m.xdpi, m.ydpi).takeIf { it in 90f..900f } ?: m.densityDpi.toFloat()
     val points = (short / inch * POINTS).coerceIn(430f, 560f)
-    CompositionLocalProvider(LocalDensity provides remember(short, points) { Density(short / points, LETTERS) }, content = content)
+    CompositionLocalProvider(
+        LocalDensity provides remember(short, points) { Density(short / points, LETTERS) },
+        androidx.compose.ui.platform.LocalLayoutDirection provides if (Words.rightToLeft) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr, content = content,
+    )
 }
 
 /** True unless Android's animations are switched off. */

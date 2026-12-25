@@ -115,6 +115,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
                 // The settings have a tab with the same name; the pages stand above it sideways and below it upright.
                 rule.onAllNodesWithText(w("Games")).run { if (name == "tall") onLast() else onFirst() }.performClick(); rule.waitForIdle(); shot("$l-games")
                 rule.onNodeWithText(w("Options")).performClick(); rule.waitForIdle(); shot("$l-options")
+                val title = rule.onAllNodesWithText("DiRT Showdown").onLast().fetchSemanticsNode().boundsInRoot.center.x; val cross = rule.onNodeWithText("✕").fetchSemanticsNode().boundsInRoot.center.x
+                assertEquals("$l: read from its own side", l == "ar", cross < title)
                 rule.onAllNodesWithText(w("Store")).onFirst().performClick(); rule.waitForIdle(); shot("$l-options-store")
                 rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
                 rule.onAllNodesWithText(w("Settings")).onFirst().performClick(); rule.waitForIdle(); shot("$l-settings")
