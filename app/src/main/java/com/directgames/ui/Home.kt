@@ -99,6 +99,8 @@ fun Home(activity: MainActivity) {
     val front = list.firstOrNull { it.id == shown } ?: list.firstOrNull()
     var installing by remember { mutableStateOf<Owned?>(null) }
     var loading by remember { mutableStateOf(false) }
+    var updating by remember { mutableStateOf(false) }
+    LaunchedEffect(visits) { Updates.back(activity); withContext(Dispatchers.IO) { Updates.visit(activity) } }
     var friends by remember { mutableStateOf(false) }
     // The connection to Steam stands while the app is open.
     LaunchedEffect(visits, Shelf.accounts[StoreId.STEAM]) { activity.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { withContext(Dispatchers.IO) { Shelf.connect() }; delay(if (Shelf.steam == "online") 10_000 else 30_000) } } }
@@ -128,8 +130,9 @@ fun Home(activity: MainActivity) {
                     if (wide) TabRow(pages, page, fill = false, keys = 1) { page = it }
                     else Text("DirectGames", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        UpdatePill(!wide && Downloads.items.isNotEmpty(), { updating = true }) { loading = true }
                         DownloadPill { loading = true }
-                        Shelf.steam?.let { SteamSign(it, wide || Downloads.items.isEmpty()) { friends = true } }
+                        Shelf.steam?.let { SteamSign(it, wide || Downloads.items.isEmpty() && !Updates.shown) { friends = true } }
                     }
                 }
                 if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { if (search.isEmpty()) searching = true else search = "" })
@@ -155,7 +158,8 @@ fun Home(activity: MainActivity) {
     if (adding) AddGame({ adding = false }) { reload() }
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) }
     installing?.let { o -> InstallSheet(o) { installing = null } }
-    if (loading) DownloadsSheet { loading = false }
+    if (loading) DownloadsSheet({ loading = false; updating = true }) { loading = false }
+    if (updating) UpdateSheet(activity, { updating = false }) { updating = false; loading = true }
     if (friends) FriendsSheet { friends = false }
     if (searching) TextSheet("Search", search, { searching = false }) { search = it; shown = null; searching = false }
     starting?.let { g -> StartSheet(g, { starting = null }) { how -> starting = null; reload(); GameActivity.open(activity, g, how = how) } }

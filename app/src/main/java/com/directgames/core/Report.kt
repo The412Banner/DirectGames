@@ -27,6 +27,7 @@ object Report {
         val p = c.packageManager.getPackageInfo(c.packageName, 0)
         append("== App\n")
         put("DirectGames", "${p.versionName} (${p.longVersionCode})")
+        put("Package", c.packageName)
         append("\n== Device\n")
         put("Device", listOf(Build.MANUFACTURER, Build.BRAND, Build.MODEL).flatMap { it.split(' ') }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.joinToString(" "))
         put("Chip", if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE)

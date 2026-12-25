@@ -156,6 +156,34 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         } finally { com.directgames.core.Settings.language = ""; com.directgames.core.Words.take("en", "{}"); com.directgames.core.DeviceInfo.pretend = null }
     }
 
+    @Test fun `a new version of the app shows itself where games are loading`() {
+        val u = com.directgames.core.Updates
+        fun now(s: com.directgames.core.Updates.State) { u.state = s; rule.waitForIdle() }
+        try {
+            u.found = com.directgames.core.Updates.New("0.5", "", 104_960_257, "", listOf("0.5" to listOf("Update from inside the app", "Versions with other names, for phones that hold games back", "Faster on Mali phones")))
+            now(com.directgames.core.Updates.State.FOUND); shot("update")
+            rule.onNodeWithText("Update").performClick(); rule.waitForIdle(); shot("update-open")
+            for (t in listOf("DirectGames 0.5", "What is new", "Faster on Mali phones", "Ignore")) rule.onNodeWithText(t).assertExists()
+            rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+            u.done = 45_000_000; u.speed = 12_400_000; now(com.directgames.core.Updates.State.LOADING)
+            rule.onNodeWithText("42 %").performClick(); rule.waitForIdle(); shot("update-loading")
+            rule.onNodeWithText("Downloads").assertExists()
+            rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+            // Beside a game that is loading both have to fit.
+            val o = Shelf.owned[StoreId.GOG]!!
+            Downloads.items += Downloads.Item(o[0], File("/x/a"), null, emptyList(), false).apply { state = Downloads.State.PAUSED }
+            rule.waitForIdle(); shot("update-both")
+            rule.onNodeWithText("Paused").assertIsDisplayed()
+            Downloads.items.clear(); now(com.directgames.core.Updates.State.READY)
+            rule.onNodeWithText("Install").performClick(); rule.waitForIdle(); shot("update-ready")
+            rule.onNodeWithText("Ready to install").assertExists()
+            rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+            now(com.directgames.core.Updates.State.FOUND)
+            rule.onNodeWithText("Update").performClick(); rule.waitForIdle(); rule.onNodeWithText("Ignore").performClick(); rule.waitForIdle()
+            rule.onNodeWithText("Update").assertDoesNotExist()
+        } finally { u.found = null; u.done = 0; u.speed = 0 }
+    }
+
     @Test fun `a Steam game asks how to start`() {
         rule.onNodeWithText("Play").performClick(); rule.waitForIdle()
         shot("start")

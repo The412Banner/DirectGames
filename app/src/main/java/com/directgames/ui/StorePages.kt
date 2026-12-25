@@ -39,6 +39,7 @@ import androidx.webkit.WebViewFeature
 import com.directgames.MainActivity
 import com.directgames.R
 import com.directgames.core.GameEntry
+import com.directgames.core.Updates
 import com.directgames.stores.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -367,7 +368,7 @@ fun DownloadPill(modifier: Modifier = Modifier, onOpen: () -> Unit) {
 
 /** The download list. */
 @Composable
-fun DownloadsSheet(onClose: () -> Unit) {
+fun DownloadsSheet(onUpdate: () -> Unit, onClose: () -> Unit) {
     var open by remember { mutableStateOf<Downloads.Item?>(null) }
     open?.let { i ->
         Sheet(i.game.title, { open = null }) {
@@ -381,16 +382,9 @@ fun DownloadsSheet(onClose: () -> Unit) {
         return
     }
     Sheet("Downloads", onClose) {
-        if (Downloads.items.isEmpty()) Text("Nothing is loading", Modifier.padding(12.dp), color = Color.White)
-        for (i in Downloads.items) Column(
-            Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.015f) { open = i }.background(Color.White.copy(alpha = 0.05f)).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Image(painterResource(i.game.store.picture), null, Modifier.size(18.dp))
-                Text(i.game.title, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (i.total > 0) "${(i.part * 100).toInt()} %" else "", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (i.total > 0 || i.state == Downloads.State.LOADING) LinearProgressIndicator({ i.part }, Modifier.fillMaxWidth().height(5.dp), gapSize = 0.dp, drawStopIndicator = {})
+        if (Downloads.items.isEmpty() && !Updates.shown) Text("Nothing is loading", Modifier.padding(12.dp), color = Color.White)
+        UpdateRow(onUpdate)
+        for (i in Downloads.items) {
             // Everything has arrived, but a slow card may take minutes to write down what is waiting.
             var still by remember(i.id) { mutableStateOf(false) }
             LaunchedEffect(i.done) { still = false; delay(3000); still = true }
@@ -398,9 +392,27 @@ fun DownloadsSheet(onClose: () -> Unit) {
                 Downloads.State.LOADING -> if (still && i.part > 0.95f) (if (i.folder.path.startsWith("/storage/emulated")) "Finishing" else "Writing to the SD card") else if (i.speed > 0) "${"%.1f".format(i.speed / 1e6)} MB/s" + (i.minutes?.let { if (it < 60) " · $it min" else " · ${it / 60} h ${it % 60} min" } ?: "") else "Starting"
                 Downloads.State.WAITING -> "Waiting"; Downloads.State.PAUSED -> "Paused"; else -> ""
             }
-            Text(line + if (i.total > 0 && i.says == null) " · " + Words.of("{} of {}", Words.of(size(i.done)), Words.of(size(i.total))) else "", color = if (i.state == Downloads.State.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            LoadRow({ Image(painterResource(i.game.store.picture), null, Modifier.size(18.dp)) }, i.game.title, if (i.total > 0 || i.state == Downloads.State.LOADING) i.part else null,
+                line + if (i.total > 0 && i.says == null) " · " + Words.of("{} of {}", Words.of(size(i.done)), Words.of(size(i.total))) else "", i.state == Downloads.State.FAILED, percent = i.total > 0) { open = i }
         }
     }
+}
+
+/** One thing that is loading: its name, how far it is and what it does. */
+@Composable
+internal fun LoadRow(sign: @Composable () -> Unit, title: String, part: Float?, line: String, wrong: Boolean, onClick: () -> Unit) = LoadRow(sign, title, part, line, wrong, true, onClick)
+
+@Composable
+internal fun LoadRow(sign: @Composable () -> Unit, title: String, part: Float?, line: String, wrong: Boolean, percent: Boolean, onClick: () -> Unit) = Column(
+    Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.015f, onClick = onClick).background(Color.White.copy(alpha = 0.05f)).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        sign()
+        Text(title, Modifier.weight(1f), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (percent && part != null) "${(part * 100).toInt()} %" else "", color = Color.White, style = MaterialTheme.typography.bodyMedium)
+    }
+    if (part != null) LinearProgressIndicator({ part }, Modifier.fillMaxWidth().height(5.dp), gapSize = 0.dp, drawStopIndicator = {})
+    Text(line, color = if (wrong) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
 }
 
 /** What a store offers for one of its installed games. */

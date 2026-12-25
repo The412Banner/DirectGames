@@ -309,6 +309,15 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                     6 -> {
                         Line("Language", languageName()) { open = "language" }
                         Line("Device info") { open = "device" }
+                        var asks by remember { mutableStateOf(false) }
+                        val scope = rememberCoroutineScope()
+                        Line("Check for updates", if (asks) "…" else activity.packageManager.getPackageInfo(activity.packageName, 0).versionName) {
+                            if (!asks) { asks = true; scope.launch {
+                                val r = withContext(Dispatchers.IO) { runCatching { Updates.look(activity) } }
+                                asks = false
+                                if (r.getOrNull() == true) open = "update" else Toast.makeText(activity, if (r.isSuccess) "DirectGames is up to date" else "Updates cannot be checked right now", Toast.LENGTH_LONG).show()
+                            } }
+                        }
                     }
                     else -> {
                         Line("Record logs", onOff(Settings.logs)) { if (Settings.logs) { Settings.logs = false; version++ } else files { Settings.logs = true; version++ } }
@@ -322,6 +331,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
         }
     }
     when (open) {
+        "update" -> UpdateSheet(activity, { open = "" }) { open = "" }
         "language" -> LanguageSheet { open = ""; version++ }
         "device" -> DeviceSheet { open = "" }
         "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }

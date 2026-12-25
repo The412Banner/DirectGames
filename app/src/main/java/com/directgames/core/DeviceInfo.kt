@@ -128,7 +128,7 @@ object DeviceInfo {
         put("Device", listOf(Build.MANUFACTURER, Build.MODEL).flatMap { it.split(' ') }.distinctBy { it.lowercase() }.joinToString(" "))
         put("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         put("Security patch", Build.VERSION.SECURITY_PATCH); put("Kernel", System.getProperty("os.version")); put("Build", Build.DISPLAY)
-        put("DirectGames", c.packageManager.getPackageInfo(c.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" })
+        put("DirectGames", c.packageManager.getPackageInfo(c.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" + if (c.packageName == "com.directgames") "" else " · " + c.packageName })
         put("Language", listOf(Words.languages[Words.language], Locale.getDefault().toLanguageTag()).joinToString(" · "))
     }
 

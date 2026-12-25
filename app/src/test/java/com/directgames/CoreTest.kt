@@ -995,6 +995,30 @@ class CoreTest {
         assertEquals(emptyList<String>(), (labels + CpuCores.Tier.entries.map { it.label }).filter { it !in all && it !in names && it !in setOf("NPU", "ABI") })
     }
 
+    // ---- the app's own updates
+
+    private fun release(tag: String, body: String, vararg files: String, pre: Boolean = false, digest: String = "sha256:" + "ab".repeat(32)) = org.json.JSONObject().put("tag_name", tag).put("prerelease", pre).put("draft", false).put("body", body)
+        .put("assets", org.json.JSONArray(files.map { org.json.JSONObject().put("name", it).put("size", 105).put("digest", digest).put("browser_download_url", "https://github.com/x/$it") }))
+
+    @Test fun `newer versions of the app are found with what is new in each`() {
+        val all = org.json.JSONArray(listOf(
+            release("parts-1", "x", "base.json", pre = true),
+            release("v0.10", "Some words.\n\n## Highlights\n\n- **Update** from inside [the app](https://x.y)\n- Two\n\n## What is new\n- long text", "DirectGames-0.10-PuBG.apk", "DirectGames-0.10.apk"),
+            release("v0.9", "## Highlights\r\n- Nine\r\n", "DirectGames-0.9.apk"), release("v0.8", "No list here", "DirectGames-0.8.apk"), release("v0.11", "x", "DirectGames-0.11.apk", digest = ""), release("v0.12", "x", "DirectGames-0.12.apk", pre = true), release("v0.4", "## Highlights\n- Old", "DirectGames-0.4.apk"),
+        )).toString()
+        val n = Updates.read(all, "0.4")!!
+        assertEquals("0.10" to "https://github.com/x/DirectGames-0.10.apk", n.version to n.url)
+        assertEquals(listOf("0.10" to listOf("Update from inside the app", "Two"), "0.9" to listOf("Nine")), n.news)
+        assertEquals("https://github.com/x/DirectGames-0.10-PuBG.apk", Updates.read(all, "0.4", "PuBG")!!.url)
+        assertNull(Updates.read(all, "0.4", "Genshin")); assertNull(Updates.read(all, "0.10")); assertNull(Updates.read("[]", "0.4"))
+        assertEquals(listOf(true, false, true, false, true), listOf("0.10" to "0.9", "0.9" to "0.10", "1.0" to "0.99", "0.5" to "0.5", "0.5.1" to "0.5").map { (a, b) -> Updates.newer(a, b) })
+    }
+
+    @Test fun `every release since 0_5 says what is new in a few lines`() {
+        for (f in File("../docs/releases").listFiles()!!.filter { it.extension == "md" && Updates.newer(it.nameWithoutExtension, "0.4") }) { val l = Updates.highlights(f.readText()); assertTrue(f.name, l.size in 1..6 && l.all { it.length <= 100 }) }
+        assertEquals(6, File("../pack/variants").readLines().filter { it.matches(Regex("[A-Za-z-]+ [A-Za-z.]+")) }.size)
+    }
+
     @Test fun `the phone's details are shared out in columns`() {
         val all = listOf(4, 6, 2, 9, 1).map { n -> DeviceInfo.Section("s$n", List(n) { "a" to "b" }) }
         assertEquals(listOf("s4 s6 s2 s9 s1"), com.directgames.ui.columns(all, 1).map { c -> c.joinToString(" ") { it.title } })

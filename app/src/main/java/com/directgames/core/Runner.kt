@@ -78,7 +78,7 @@ class Runner private constructor(private val process: Process, private val env: 
     companion object {
         private const val SIGCONT = 18
         private const val SIGSTOP = 19
-        const val SOCKET = "com.directgames.screen"
+        val SOCKET get() = Paths.name + ".screen"
 
         fun environment(prefix: File, wine: Part, driver: File?): Map<String, String> {
             val home = File(Paths.run, "home").apply { mkdirs() }

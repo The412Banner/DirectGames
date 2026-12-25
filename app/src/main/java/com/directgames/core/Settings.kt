@@ -89,6 +89,13 @@ object Settings {
         get() = data.optString("filter").ifEmpty { "All" }
         set(v) = set("filter", v)
 
+    /** The version of the app the user does not want to be told of. */
+    var ignored: String
+        get() = data.optString("ignored")
+        set(v) = set("ignored", v)
+    /** Where new versions are looked for; only a test changes it, in the file. */
+    val updates: String get() = data.optString("updates").ifEmpty { "The412Banner/DirectGames" }
+
     /** Friends at this store see the user; at Steam chat works only then. */
     fun online(s: com.directgames.stores.StoreId) = data.optBoolean(s.name.lowercase() + "Online")
     fun online(s: com.directgames.stores.StoreId, on: Boolean) = set(s.name.lowercase() + "Online", on)

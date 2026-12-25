@@ -91,6 +91,33 @@ jobs:
         with:
           gradle-version: '8.14.3'
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          # Work branches keep what they have built, too.
+          cache-read-only: false
+          cache-cleanup: on-success
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .gradle
+            app/build
+            !.gradle/configuration-cache
+          key: work-test-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            work-test-${{ github.ref_name }}-
+            work-test-main-
+          # Work branches keep what they have built, too.
+          cache-read-only: false
+          cache-cleanup: on-success
+      # What was compiled last time on this branch, or else on main: only what has changed is compiled again.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .gradle
+            app/build
+            !.gradle/configuration-cache
+          key: work-app-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            work-app-${{ github.ref_name }}-
+            work-app-main-
       - name: App
         run: |
           gradle --configuration-cache assembleRelease ${{ (github.event_name == 'push' || inputs.small) && '-Psmall' || '' }}
@@ -99,6 +126,29 @@ jobs:
       # Handed over before the tests; a run counts only when they have passed.
       - uses: actions/upload-artifact@v4
         with: { name: DirectGames-app-only, path: out, retention-days: 14, compression-level: 1 }
+      # The same app under the names of pack/variants; only the manifest differs.
+      - name: Variants
+        run: |
+          mkdir variants
+          while read -r v p; do
+            gradle --configuration-cache assembleRelease -Pvariant=$v ${{ (github.event_name == 'push' || inputs.small) && '-Psmall' || '' }}
+            cp app/build/outputs/apk/release/app-release.apk "variants/DirectGames-$v.apk"
+            "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump badging "variants/DirectGames-$v.apk" | grep -q "^package: name='$p'"
+          done < pack/variants
+          ls -l variants
+      - uses: actions/upload-artifact@v4
+        with: { name: DirectGames-app-variants, path: variants, retention-days: 14, compression-level: 1 }
+      - name: Keep what was compiled
+        if: success()
+        run: rm -rf app/build/outputs app/build/shots app/build/reports app/build/test-results
+      - uses: actions/cache/save@v4
+        if: success()
+        with:
+          path: |
+            .gradle
+            app/build
+            !.gradle/configuration-cache
+          key: work-app-${{ github.ref_name }}-${{ github.sha }}
 
   # Beside each other and beside the app, so that a slow machine does not stop them all.
   tests:
@@ -131,3 +181,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure() || cancelled()
         with: { name: 'test-report-${{ matrix.group }}', path: app/build/reports/tests, retention-days: 5, if-no-files-found: ignore }
+      - name: Keep what was compiled
+        if: success() && matrix.group == 'rest'
+        run: rm -rf app/build/outputs app/build/shots app/build/reports app/build/test-results
+      - uses: actions/cache/save@v4
+        if: success() && matrix.group == 'rest'
+        with:
+          path: |
+            .gradle
+            app/build
+            !.gradle/configuration-cache
+          key: work-test-${{ github.ref_name }}-${{ github.sha }}

@@ -4,12 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The same app under a name that phones give full speed to (pack/variants): -Pvariant=PuBG
+val variant = providers.gradleProperty("variant").orNull.orEmpty()
+
 android {
     namespace = "com.directgames"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.directgames"
+        applicationId = if (variant.isEmpty()) "com.directgames" else rootProject.file("pack/variants").readLines().first { it.startsWith("$variant ") }.substringAfter(' ').trim()
+        manifestPlaceholders["variant"] = variant
+        manifestPlaceholders["label"] = ("DirectGames " + variant.replace('-', ' ')).trim()
         minSdk = 30
         // Android lets an app run programs from its own folder only up to this level.
         targetSdk = 28
