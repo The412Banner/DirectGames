@@ -4,6 +4,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 1:44 PM EST: 0.7 (owner: "get directgames up to date on main, release a new 0.7")
+versionCode 30, versionName 0.7 (31171106). Parts parts-ff4a6f54. Everything since 0.6: speed, .NET, Add button, triggers, freeze and game folder fixes. App run 51831245815, then release.yml.
+
 ## 2026-12-25 1:32 PM EST: Programs in a folder inside the game find the rest of it (fix/network-list, on main, proven with Crypt of the NecroDancer)
 Why: the owner's Crypt of the NecroDancer 4.2.1 showed its title but no walls, floors or music, and "error loading level".
 - Its own log: "Non-existent directory '../data'". G: was given to NecroDancer64, the folder of the program, and Wine names the start folder by the drive that fits best: G:\. Nothing lies above a drive, so "../data" was looked for in NecroDancer64 (its "../mods" was made there too).
