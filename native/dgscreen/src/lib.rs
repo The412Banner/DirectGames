@@ -112,6 +112,10 @@ pub extern "system" fn Java_com_directgames_play_Screen_options(_: JNIEnv, _: JC
     post(Event::Options([vsync, graph as i32]));
 }
 
+/// The remedy that helped the last time (0 = none was needed).
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_remedy(_: JNIEnv, _: JClass, remedy: jint) { post(Event::Remedy(remedy)); }
+
 /// The display's refresh rate and the pictures a second that will be shown (0 = any number).
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_refresh(_: JNIEnv, _: JClass, hz: jfloat, shown: jfloat) {
@@ -133,10 +137,11 @@ pub extern "system" fn Java_com_directgames_play_Screen_look(mut env: JNIEnv, _:
 /// (0/1), slowest 0.1 % and 0.01 % in ms, frames per second
 /// that reached the display, shaders being built, shaders built, what the game draws with,
 /// pictures are made in between (0/1), HDR (0/1), text boxes taken (negative: typing is over),
-/// how often Windows wanted the phone's text, how often a text was copied.
+/// how often Windows wanted the phone's text, how often a text was copied, the remedy against
+/// pictures taken up late and whether it helps (0/1).
 #[no_mangle]
 pub extern "system" fn Java_com_directgames_play_Screen_stats(env: JNIEnv, _: JClass, out: JFloatArray) {
     let Some(s) = ENGINE.lock().unwrap().as_ref().map(|h| h.stats.lock().unwrap().clone()) else { return };
-    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32, s.api as f32, s.made as i32 as f32, s.hdr as i32 as f32, s.typing as f32, s.wanted as f32, s.copied.0 as f32];
+    let v = [s.processes as f32, s.games as f32, s.fps, s.slow_ms[0], s.frames as f32, s.width as f32, s.height as f32, s.relative as i32 as f32, s.first_ms as f32, s.windows as i32 as f32, s.slow_ms[1], s.slow_ms[2], s.shown, s.building as f32, s.built as f32, s.api as f32, s.made as i32 as f32, s.hdr as i32 as f32, s.typing as f32, s.wanted as f32, s.copied.0 as f32, s.remedy as f32, s.helps as i32 as f32];
     let _ = env.set_float_array_region(&out, 0, &v);
 }

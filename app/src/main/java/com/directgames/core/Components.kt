@@ -66,6 +66,8 @@ object Components {
     }
 
     const val PHONE_DRIVER = "Phone's own"
+    /** For DirectX 12: games are not to find it. */
+    const val NONE = "None"
 
     private val wineVersion = Regex("(\\d+)(?:\\.0)?-(\\d+(?:\\.\\d+)*)")
 

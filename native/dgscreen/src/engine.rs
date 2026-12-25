@@ -22,6 +22,8 @@ pub enum Event {
     /// Frames per second, 0 = no limit.
     Limit(f32),
     Shape(Shape),
+    /// The remedy that helped last time, see Taking.
+    Remedy(i32),
     /// The display's refresh rate, and the pictures a second that will be shown (0 = any number).
     Refresh { hz: f32, shown: f32 },
     /// Vsync (0 = as the game wants, 1 = on, 2 = off) and OpenGL's own frame graph (0/1).
@@ -67,6 +69,9 @@ pub struct Stats {
     pub built: i32,
     /// What the shown game draws with, see dgvk's api.rs.
     pub api: i32,
+    /// The remedy in use against pictures taken up late, and whether it is known to help.
+    pub remedy: i32,
+    pub helps: bool,
     /// The game's picture is HDR.
     pub hdr: bool,
     /// Goes up each time a text box is taken; below 0 while typing is over.
@@ -96,6 +101,48 @@ impl Handle {
 pub enum Pic { Game(usize), Ours(usize) }
 
 struct Frame { buffer: usize, ready: Option<OwnedFd>, every: bool, number: i32, at: u64 }
+
+/// Android normally takes a picture over within one or two beats of the display. On a Mali-G720 phone
+/// with Android 17 it took a fifth of a second and more, for every picture. Then the remedies are
+/// tried one after the other, a few pictures each; the one that helps stays.
+#[derive(Default)]
+struct Taking { remedy: i32, settled: bool, times: Vec<u64>, since: u64, tried: Vec<(i32, f64)> }
+
+/// 1: the app draws something small at every beat of the display; 2: each picture says when it wants
+/// to be shown; 3: no wish for a refresh rate; 4: the next picture goes out without waiting for word
+/// of the last; 5: 1 and 4 together.
+const REMEDIES: [&str; 6] = ["none", "the app draws along", "with a time", "no wished rate", "without waiting", "draws along, without waiting"];
+const LATE_MS: f64 = 90.0;
+
+impl Taking {
+    /// `took`: nanoseconds from the finished picture until Android had it. True: something changes.
+    fn took(&mut self, took: u64, now: u64) -> bool {
+        if self.settled { return false; }
+        if self.times.is_empty() { self.since = now; }
+        self.times.push(took);
+        if self.times.len() < 6 || self.times.len() < 60 && now - self.since < 2_000_000_000 { return false; }
+        // The one in the middle: a pause or a hitch says nothing.
+        self.times.sort_unstable();
+        let ms = self.times[self.times.len() / 2] as f64 / 1e6;
+        self.times.clear();
+        if ms <= LATE_MS {
+            if self.remedy == 0 { return false; }
+            log(&format!("pictures are taken up after {ms:.0} ms with this remedy: {}", REMEDIES[self.remedy as usize]));
+            self.settled = true;
+            return true;
+        }
+        if self.remedy == 0 { log(&format!("Android takes the pictures up late here, after {ms:.0} ms")); } else { log(&format!("still {ms:.0} ms with: {}", REMEDIES[self.remedy as usize])); }
+        self.tried.push((self.remedy, ms));
+        self.remedy = (0..REMEDIES.len() as i32).find(|r| !self.tried.iter().any(|t| t.0 == *r)).unwrap_or_else(|| {
+            self.settled = true;
+            let best = self.tried.iter().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            log(&format!("nothing helps; it stays at: {} ({:.0} ms)", REMEDIES[best.0 as usize], best.1));
+            best.0
+        });
+        true
+    }
+    fn unasked(&self) -> bool { self.remedy >= 4 }
+}
 
 /// Where the time of a picture goes, for the log: on some phones one of these steps takes a quarter
 /// of a second. All times are the monotonic clock's, in nanoseconds.
@@ -240,6 +287,7 @@ struct Engine {
     clip: bool,
     /// The part of the desktop the pointer is kept in.
     fence: Area,
+    late_taking: Taking,
     /// The user's limit in frames per second (0 = none), and the one in force.
     asked: f32,
     limit: Option<Duration>,
@@ -278,7 +326,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
             owner: HashMap::new(), desktop: Desktop { w: width, h: height, ..Default::default() }, chains: HashMap::new(),
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0 },
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
-            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, late_taking: Taking::default(), asked: 0.0, limit: None, shape: Shape::Whole, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now)),
         }.run()
     })?;
@@ -339,6 +387,10 @@ impl Engine {
                 self.replace_all();
                 self.move_cursor();
             }
+            Event::Remedy(r) => {
+                self.late_taking.remedy = r.clamp(0, REMEDIES.len() as i32 - 1);
+                self.me.stats.lock().unwrap().remedy = self.late_taking.remedy;
+            }
             Event::Options(o) => {
                 self.options = o;
                 for c in self.connections.iter().filter(|c| c.role == dglink::ROLE_FRAMES) { let _ = dglink::send(c.fd.as_raw_fd(), &Message::new(kind::OPTIONS, &o), None); }
@@ -389,6 +441,15 @@ impl Engine {
                     let (now, handed) = (post::now(), c.way.handed);
                     c.way.add(2, handed, now);
                     c.way.taken = now;
+                    // Time the chip was still drawing is not Android's.
+                    let ready = c.way.drawn.as_ref().map_or(Some(0), ndk::fence_time);
+                    if let Some(ready) = ready.filter(|_| handed > 0) {
+                        if self.late_taking.took(now.saturating_sub(handed.max(ready)), now) {
+                            c.placed = None;
+                            let mut s = self.me.stats.lock().unwrap();
+                            (s.remedy, s.helps) = (self.late_taking.remedy, self.late_taking.settled);
+                        }
+                    }
                 }
                 self.pump(chain);
             }
@@ -838,7 +899,8 @@ impl Engine {
                 }));
             }
         }
-        if c.waiting { return; }
+        let (remedy, unasked) = (self.late_taking.remedy, self.late_taking.unasked());
+        if c.waiting && !(unasked && post::now() - c.way.handed >= period) { return; }
         // Pictures that are overdue make room for newer ones.
         while c.out.len() > 1 && c.out[1].when > 0 && c.out[1].when + period / 2 < post::now() {
             self.late += 1;
@@ -865,6 +927,7 @@ impl Engine {
                 let now = post::now();
                 (c.way.came, c.way.handed, c.way.drawn) = (f.at, now, f.ready.as_ref().and_then(|r| r.try_clone().ok()));
                 c.way.add(1, f.at, now);
+                if remedy == 2 { t.when(now); }
                 t.buffer(layer, &c.buffers[f.buffer], f.ready);
                 c.held.push(f.buffer);
                 c.passed = c.working > 0;
@@ -875,7 +938,7 @@ impl Engine {
             t.opaque(layer, true);
             t.visible(layer, true);
             t.colours(layer, c.hdr, c.about.as_ref());
-            t.rate(layer, if shown > 0.0 { shown } else { hz });
+            t.rate(layer, if remedy == 3 { 0.0 } else if shown > 0.0 { shown } else { hz });
             put(&mut t, layer, source, place.0, place.1);
             c.placed = Some((place.0, place.1, source));
         }
@@ -1240,5 +1303,35 @@ mod tests {
         assert!(pace(&hitch).1[0] > 100.0);
         assert_eq!(pace(&VecDeque::new()), (0.0, [0.0; 3]));
         assert_eq!(pace(&VecDeque::from([5])).0, 0.0);
+    }
+}
+
+#[cfg(test)]
+mod taking {
+    use super::Taking;
+
+    /// Plays pictures of 8 ms or 220 ms, depending on the remedy; gives the remedy it ends with.
+    fn play(first: i32, late: impl Fn(i32) -> u64) -> (i32, bool, usize) {
+        let mut t = Taking { remedy: first, ..Default::default() };
+        let mut now = 1;
+        for n in 0..500 {
+            let took = late(t.remedy) * 1_000_000;
+            now += took.max(8_000_000);
+            t.took(took, now);
+            if t.settled { return (t.remedy, true, n); }
+        }
+        (t.remedy, false, 500)
+    }
+
+    #[test]
+    fn remedies() {
+        assert_eq!(play(0, |_| 9), (0, false, 500));
+        let (r, settled, n) = play(0, |r| if r == 1 { 9 } else { 220 });
+        assert!((r, settled) == (1, true) && n < 90, "{n}");
+        assert_eq!(play(0, |r| if r == 4 { 20 } else { 220 }).0, 4);
+        // What was kept from the last time is right at once, or the others get their turn.
+        assert_eq!(play(3, |r| if r == 3 { 9 } else { 220 }).0, 3);
+        assert_eq!(play(3, |r| if r == 5 { 9 } else { 220 }).0, 5);
+        assert_eq!(play(0, |r| [220, 210, 230, 220, 120, 215][r as usize]).0, 4);
     }
 }

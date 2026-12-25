@@ -149,6 +149,7 @@ private fun PartLines(type: PartType, current: String?, none: String, onRemove: 
     Line(none, chosen = current == null) { onChoose(null) }
     if (type == PartType.DRIVER) Line(Components.PHONE_DRIVER, chosen = current == Components.PHONE_DRIVER) { onChoose(Components.PHONE_DRIVER) }
     for (p in parts) Line(p.name, if (p.ours) "Built in" else "Added", chosen = current == p.name) { onChoose(p.name) }
+    if (type == PartType.VKD3D) Line(Components.NONE, chosen = current == Components.NONE) { onChoose(Components.NONE) }
     if (onRemove != null && parts.any { !it.ours }) {
         Heading("Remove")
         for (p in parts.filter { !it.ours }) Line(p.name, warn = true) { onRemove(p) }
@@ -254,7 +255,7 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
 private fun PartPick(title: String, type: PartType, now: String?, set: (String?) -> Unit) = Pick(
     title,
     listOf(recommended()) + (if (type == PartType.DRIVER) listOf(Option<String?>(Components.PHONE_DRIVER, Components.PHONE_DRIVER)) else emptyList()) +
-        Components.list(type).map { Option<String?>(it.name, it.name, if (it.ours) "Built in" else "Added") },
+        Components.list(type).map { Option<String?>(it.name, it.name, if (it.ours) "Built in" else "Added") } + if (type == PartType.VKD3D) listOf(Option<String?>(Components.NONE, Components.NONE)) else emptyList(),
     now,
 ) { set(it) }
 

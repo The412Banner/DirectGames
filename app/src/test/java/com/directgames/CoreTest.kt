@@ -210,6 +210,10 @@ class CoreTest {
         assertEquals("showdown.exe", GameFinder.find(File(temp.root, "DiRT Showdown")).single().exe.name)
     }
 
+    @Test fun `a game can be kept from DirectX 12`() {
+        assertEquals("d3d8,d3d11,dxgi=n,b;d3d12,d3d12core=;xinput1_3=n,b", Runner.without12("d3d8,d3d11,dxgi,d3d12,d3d12core=n,b;xinput1_3=n,b"))
+    }
+
     @Test fun `start options keep quoted parts`() {
         assertEquals(listOf("-a", "b c", "-d"), Runner.split("""-a "b c"  -d"""))
         assertEquals(emptyList<String>(), Runner.split("  "))
