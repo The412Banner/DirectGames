@@ -31,6 +31,8 @@ object Scrub {
     private val short = Regex("(?i)(\\buserdata[/\\\\]+|\\bfor user |\\baccount ?id[\\s:=\"]+)(\\d{5,10})\\b")
     private val home = Regex("(?<![0-9.])(?:192\\.168|10\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}(?![0-9.])")
     private val outside = Regex("(?i)(external\\s+(?:ip\\s+)?address\\s*[:=]?\\s*['\"]?|external\\s+ip\\s*[:=]?\\s*['\"]?)([0-9A-Fa-f:.]{7,})")
+    /** A Steam sign-in names the address it was made from and the one it was confirmed from. */
+    private val signIn = Regex("(?i)(\\bip_(?:subject|confirmer)\\b[\\\\\"'\\s:=]*)([0-9A-Fa-f:.]{3,})")
     private val login = Regex("(OnLoginStateChange |OnLoginUsersChanged )(\\S.*)$")
 
     @Volatile private var names: List<Regex> = emptyList()
@@ -89,6 +91,7 @@ object Scrub {
             t = short.replace(t) { it.groupValues[1] + "<redacted:account>" }
             t = home.replace(t, "<redacted:home-ip>")
             t = outside.replace(t) { it.groupValues[1] + "<redacted:ip>" }
+            t = signIn.replace(t) { it.groupValues[1] + "<redacted:ip>" }
             for (r in own) t = r.replace(t, "<redacted:ip>")
             t = login.replace(t) { it.groupValues[1] + "<redacted:account>" }
             for (r in names) t = r.replace(t, "<redacted:account>")

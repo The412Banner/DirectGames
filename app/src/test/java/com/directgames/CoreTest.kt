@@ -987,6 +987,8 @@ class CoreTest {
         assertEquals("WN_STEAM_TOKEN=<redacted:token>", s.line("WN_STEAM_TOKEN=abcdefgh"))
         assertEquals("-AUTH_PASSWORD=<redacted:token> -x", s.line("-AUTH_PASSWORD=1234567890 -x"))
         assertEquals("from <redacted:ip> and <redacted:ip> to <redacted:home-ip>", s.line("from 2001:db8:12:34:aaaa::1 and 203.0.113.9 to 192.168.1.5"))
+        assertEquals("{ \"nbf\": 1789586314, \"ip_subject\": \"<redacted:ip>\", \"ip_confirmer\": \"<redacted:ip>\" }", s.line("{ \"nbf\": 1789586314, \"ip_subject\": \"198.51.100.7\", \"ip_confirmer\": \"2001:db8:9::1\" }"))
+        assertEquals("ip_subject\\\": \\\"<redacted:ip>\\\"", s.line("ip_subject\\\": \\\"198.51.100.7\\\""))
         // What a log is read for stays.
         val plain = "0184:err:ole:com_get_class_object class {77a1c827-fcd2-4689-8915-9d613cc5fa3e} not registered"
         assertEquals(plain, s.line(plain))
