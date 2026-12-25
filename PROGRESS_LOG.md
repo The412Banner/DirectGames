@@ -29,6 +29,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Owner, 12:13 AM EST: merge and release. 0.5 is released with the parts of 0.4 (parts-7bbb1ef3); the labelled and the rebuilt Wine files wait, as they do not make the scan clean. The eight scanners with Bitdefender's guess are in pack/virustotal-known with the reason, and the release page says it.
 - App run 51730260203 (9645a744) green, merged to main (backup refs/backup/20261225/main-before-0.5 = 97b3c643). First release run cancelled: owner, 12:18 AM EST, "skip the virus scan for now". release.yml has a switch for it now (scan, on by default) and takes a green run that differs only in texts; 0.5 does not claim to have been scanned.
 - **Released 12:19 AM EST: v0.5 = Latest**, tag on 5e00864e (run 51730876824, scan left out), 7 APKs of 105 MB. Plain one sha256 875999eb..., own key, versionCode 28; checked: names, signature, sums of plain and PuBG. Installed on the Odin; not started there yet (its display was off). Same app code as f30d9e9d, with the parts of 0.4.
+- **Proven by the tester, 12-25 (Mali-G720, f30d9e9d):** Bleak Sword DX 71-96 pictures a second instead of 5, FlatOut: Ultimate Carnage 54-57 instead of 4. The Messenger draws 119 a second and stops after about 3 s, just after steam_api64.dll is loaded; all its threads sleep and nothing waits on our side; cause unknown, he is asked for one run with Sync > Wine server.
+- Wish: environment variables for all games at once.
 - Resume: a short start of 0.5 on the Odin; the Mali tester's log; Wine inside or loaded at the first start (scan); making the repository public.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
