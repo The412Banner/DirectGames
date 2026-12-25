@@ -4,6 +4,15 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 10:25 AM EST — Mali-G57 with PanVK: scrambled picture, DirectX 11 refused, 1024x768 (branch fix/mali-g57, in work)
+- Logs of a second Mali tester (realme RMX3636, MT6789, Mali-G57 MC2, Android 15, driver FristOneRR v4.0.1-test493) from Discord, 7 zips, six of them of 0.2, the last of 63dfe7bd.
+- Picture of dots and stripes (Tomb Raider, 31 fps, DirectX 9): PanVK draws plain rows into a display buffer the phone laid out compressed. The same phone and driver had it in Bannerlator with zero-copy, where asking for a buffer the processor may read cured it (tester-proven 12-22). Now here too, for Mesa drivers other than Turnip (swapchain.rs, plain()). DG_PLAIN = 0 or 1 for tests.
+- "Failed to create D3D11 device" (Tomb Raider, Bad Company 2): the driver refuses the device because DXVK asks for geometryStreams, which it does not have. Dropped when the driver lacks it (instance.rs, without_streams()).
+- Bad Company 2 ends after 30 s: it wants 1024x768 on the whole screen; with a picture size of 1280x720 Wine offers nothing higher than 720. winedirect now reports a screen of at least 1024x768 (the desktop keeps the chosen size), so 1024x768 can be had.
+- "Crash in the new update" (Tomb Raider, 63dfe7bd): not the update. TombRaider.exe is another file than in the run before (19,491,840 bytes, was 19,474,944), and steam_api.dll of the game's folder now refuses to start (c0000142). Nothing in the app writes to a game's exe.
+- Works for him: Black (XBE recomp, DirectX 12) 30-45 fps. Modern Warfare 3 (11 frames in 56 s) and dfx2 (16 in 66 s) hang, both only seen with 0.2, cause unknown: new logs wanted.
+- Resume: winedirect runs (arm64ec, x86_64) and app run on this branch; parts with the new winedirect (base6); test on the Odin with DG_PLAIN=1 and 1024x768 at 1280x720; then the APK for the tester.
+
 ## 2026-12-25 7:57 AM EST — A "?" that explains the variables (merged)
 - Owner, 7:48 AM: a "?" button with a simple explanation for each variable. It stands beside every line of the list and beside the ✕ of a variable; it opens what the variable does and, where several values go together, what each value means. 42 new texts in all 33 languages.
 - Checked against the sources (DXVK 2.4.1, VKD3D-Proton 3.2, Mesa's docs, the driver and Wine that are installed): "noconform" is not in the driver, "no_upload_hvv" and "small_vram_rebar" do nothing on a phone, where all memory is shared; all three are gone from the list. WINE_LARGE_ADDRESS_AWARE is always on, so only 0 is offered.

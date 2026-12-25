@@ -1,7 +1,7 @@
 //! Instance and device creation: hides the driver's own window extensions and adds what our screen
 //! buffers need.
 
-use crate::{api, driver, fill, log, memory, shaders, textures, timing};
+use crate::{api, driver, fill, log, memory, shaders, swapchain, textures, timing};
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, CStr};
@@ -39,6 +39,8 @@ pub struct Device {
     pub family: u32,
     /// What draws with it, see api.rs.
     pub api: i32,
+    /// Screen buffers in plain rows, see swapchain.rs.
+    pub plain: bool,
 }
 
 /// The app has a display that can show HDR, and the user wants it.
@@ -196,6 +198,19 @@ unsafe fn named(raw: &ash::Device, i: &Instance, name: &CStr, before: &CStr) -> 
     ask(raw.handle(), name.as_ptr()).or_else(|| ask(raw.handle(), before.as_ptr()))
 }
 
+/// DXVK asks for several output streams of geometry shaders without looking whether the driver has them, and
+/// PanVK then refuses the whole device: no DirectX 10 and 11. Hardly a game uses them.
+unsafe fn without_streams(i: &Instance, gpu: vk::PhysicalDevice, info: &mut vk::DeviceCreateInfo) {
+    let Some(asked) = memory::find_mut::<vk::PhysicalDeviceTransformFeedbackFeaturesEXT>(info.p_next, vk::StructureType::PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT) else { return };
+    if asked.geometry_streams == vk::FALSE { return; }
+    let mut has = vk::PhysicalDeviceTransformFeedbackFeaturesEXT::default();
+    i.raw.get_physical_device_features2(gpu, &mut vk::PhysicalDeviceFeatures2::default().push_next(&mut has));
+    if has.geometry_streams == vk::FALSE {
+        asked.geometry_streams = vk::FALSE;
+        log!("this driver has no geometry streams, going on without");
+    }
+}
+
 pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *const vk::DeviceCreateInfo, _: *const vk::AllocationCallbacks, out: *mut vk::Device) -> vk::Result {
     let Some(instance) = latest() else { return vk::Result::ERROR_INITIALIZATION_FAILED };
     let have = instance.raw.enumerate_device_extension_properties(gpu).unwrap_or_default();
@@ -206,6 +221,7 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         if have.iter().any(|x| x.extension_name_as_c_str() == Ok(n)) { list.push(n); } else { log!("driver has no {n:?}"); }
     }
     let mut copy = *info;
+    without_streams(&instance, gpu, &mut copy);
     timing::take_features(&mut copy);
     let mut placed = false;
     if places(&instance, gpu) {
@@ -225,6 +241,9 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         Err(r) => { log!("driver refuses a device: {r:?}"); return r; }
     };
     let all = instance.raw.get_physical_device_memory_properties(gpu);
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    instance.raw.get_physical_device_properties2(gpu, &mut vk::PhysicalDeviceProperties2::default().push_next(&mut driver));
+    if swapchain::plain(driver.driver_id) { log!("screen buffers in plain rows for {:?}", driver.driver_id); }
     let mut d = Device {
         buffers: ash::android::external_memory_android_hardware_buffer::Device::new(&instance.raw, &raw),
         semaphore_fd: ash::khr::external_semaphore_fd::Device::new(&instance.raw, &raw),
@@ -238,6 +257,7 @@ pub unsafe extern "system" fn create_device(gpu: vk::PhysicalDevice, info: *cons
         buffer_needs: named(&raw, &instance, c"vkGetDeviceBufferMemoryRequirements", c"vkGetDeviceBufferMemoryRequirementsKHR").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkGetDeviceBufferMemoryRequirements>(f)),
         map2: named(&raw, &instance, c"vkMapMemory2KHR", c"vkMapMemory2").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkMapMemory2KHR>(f)),
         unmap2: named(&raw, &instance, c"vkUnmapMemory2KHR", c"vkUnmapMemory2").map(|f| std::mem::transmute::<unsafe extern "system" fn(), vk::PFN_vkUnmapMemory2KHR>(f)),
+        plain: swapchain::plain(driver.driver_id),
         family: (*info).p_queue_create_infos.as_ref().map_or(0, |q| q.queue_family_index),
         // Now, because libraries stay loaded: a program that has tried DirectX 10 once is not one for ever.
         api: api::exact(instance.api),

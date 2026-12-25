@@ -38,7 +38,7 @@
 
 WINE_DEFAULT_DEBUG_CHANNEL(direct);
 
-/* Sizes games commonly offer. Anything larger than the screen size the app chose is left out. */
+/* Sizes games commonly offer. Anything larger than the screen is left out. */
 static const SIZE sizes[] =
 {
     { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1366, 768 },
@@ -59,7 +59,11 @@ static void fill_mode( DEVMODEW *mode, UINT width, UINT height, UINT hz )
 
 static UINT direct_UpdateDisplayDevices( const struct gdi_device_manager *manager, void *param )
 {
-    UINT width = welcome.v[0], height = welcome.v[1], hz = (welcome.v[2] + 500) / 1000, count = 0, i;
+    /* Many older games start in 1024x768 and give up when the screen does not have it. The desktop keeps
+     * the size the app chose; this is only the largest one games may ask for. */
+    BOOL wide = welcome.v[0] >= welcome.v[1];
+    UINT width = wide ? max( welcome.v[0], 1024 ) : welcome.v[0], height = wide ? max( welcome.v[1], 768 ) : welcome.v[1];
+    UINT hz = (welcome.v[2] + 500) / 1000, count = 0, i;
     DEVMODEW modes[2 * ARRAY_SIZE(sizes) + 2], current;
     struct gdi_monitor monitor = {0};
     struct direct_edid_hdr hdr = { welcome.v[3], welcome.v[4], welcome.v[5] / 10000.0 };

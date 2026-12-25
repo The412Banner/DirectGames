@@ -33,6 +33,19 @@ const GPU_DRAW: u64 = 1 << 9;
 const DISPLAY: u64 = 1 << 11;
 /// Only for saving pictures in tests.
 const CPU_READ: u64 = 3;
+/// Read by the processor now and then: such a buffer is laid out in plain rows.
+const PLAIN: u64 = 2;
+
+/// Mesa's drivers for chips other than Adreno do not know in which compressed form the phone lays out a
+/// display buffer. They draw plain rows into it, the display unpacks them, and the picture is scrambled
+/// (Mali-G57 with PanVK). The makers' own drivers know their phone's forms. DG_PLAIN = 0 or 1 decides for tests.
+pub fn plain(driver: vk::DriverId) -> bool {
+    match std::env::var("DG_PLAIN").as_deref() {
+        Ok("0") => false,
+        Ok("1") => true,
+        _ => matches!(driver, vk::DriverId::MESA_PANVK | vk::DriverId::MESA_RADV),
+    }
+}
 
 /// Android's number for a Vulkan format, or None when the display cannot take it.
 fn buffer_format(f: vk::Format) -> Option<u32> {
@@ -45,8 +58,9 @@ fn buffer_format(f: vk::Format) -> Option<u32> {
     })
 }
 
-fn allocate(width: u32, height: u32, format: u32) -> Option<*mut c_void> {
-    let desc = BufferDesc { width, height, layers: 1, format, usage: GPU_READ | GPU_DRAW | DISPLAY | if std::env::var_os("DG_SHOTS").is_some() { CPU_READ } else { 0 }, stride: 0, rfu0: 0, rfu1: 0 };
+fn allocate(width: u32, height: u32, format: u32, plain: bool) -> Option<*mut c_void> {
+    let more = if std::env::var_os("DG_SHOTS").is_some() { CPU_READ } else if plain { PLAIN } else { 0 };
+    let desc = BufferDesc { width, height, layers: 1, format, usage: GPU_READ | GPU_DRAW | DISPLAY | more, stride: 0, rfu0: 0, rfu1: 0 };
     let mut b = std::ptr::null_mut();
     // SAFETY: valid description and place for the result.
     (unsafe { AHardwareBuffer_allocate(&desc, &mut b) } == 0 && !b.is_null()).then_some(b)
@@ -59,7 +73,7 @@ pub fn formats() -> &'static [vk::Format] {
         [vk::Format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_SRGB, vk::Format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_SRGB,
          vk::Format::A2B10G10R10_UNORM_PACK32, vk::Format::R16G16B16A16_SFLOAT]
             .into_iter()
-            .filter(|&f| match buffer_format(f).and_then(|n| allocate(64, 64, n)) {
+            .filter(|&f| match buffer_format(f).and_then(|n| allocate(64, 64, n, false)) {
                 // SAFETY: the buffer was just made and is used nowhere else.
                 Some(b) => { unsafe { AHardwareBuffer_release(b) }; true }
                 None => { log!("no display buffers in {f:?}"); false }
@@ -133,7 +147,8 @@ impl Drop for Swapchain {
 unsafe fn make_image(d: &Device, info: &vk::SwapchainCreateInfoKHR) -> Result<Image, vk::Result> {
     let (w, h) = (info.image_extent.width, info.image_extent.height);
     let number = buffer_format(info.image_format).ok_or(vk::Result::ERROR_FORMAT_NOT_SUPPORTED)?;
-    let buffer = allocate(w, h, number).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
+    // A phone that has no plain buffers for this format still gets a picture.
+    let buffer = allocate(w, h, number, d.plain).or_else(|| allocate(w, h, number, false)).ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
     let mut made = Image { buffer, image: vk::Image::null(), memory: vk::DeviceMemory::null(), drawn: vk::Semaphore::null() };
     let result = (|| {
         let mut p = vk::AndroidHardwareBufferPropertiesANDROID::default();
@@ -422,4 +437,17 @@ pub unsafe extern "system" fn present(queue: vk::Queue, info: *const vk::Present
         if result != vk::Result::SUCCESS { all = result; }
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mesa_draws_plain_rows_except_on_adreno() {
+        assert!(plain(vk::DriverId::MESA_PANVK) && plain(vk::DriverId::MESA_RADV));
+        for id in [vk::DriverId::MESA_TURNIP, vk::DriverId::QUALCOMM_PROPRIETARY, vk::DriverId::ARM_PROPRIETARY, vk::DriverId::SAMSUNG_PROPRIETARY, vk::DriverId::IMAGINATION_PROPRIETARY] {
+            assert!(!plain(id), "{id:?}");
+        }
+    }
 }
