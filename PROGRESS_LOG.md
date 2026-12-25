@@ -4,6 +4,19 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 12:53 PM EST: As fast as Bannerlator in every interface (branch feat/faster-frames)
+Why: the AIO cube (standalone, 15 s each) ran 1.1 to 3.5 times faster in Bannerlator with the same driver, DXVK and VKD3D files; the owner wants the same speed, average and slowest 1 %.
+Found by measuring (simpleperf, sched and kgsl traces, dumpsys SurfaceFlinger), in the order found:
+- Wine calls the display part's `update` with every picture. We passed the unchanged place on each time, and the app painted the whole desktop and sent Android a change for it. Now only news counts (engine.rs CLIENT, window.c is_news); with that the question to wineserver for the desktop's name with every picture is gone too.
+- Zink: turning vsync off asked for a new swapchain with the size "unknown", failed and tried again with every picture, each time with a new connection to the app (mesa.patch). So OpenGL games could not turn vsync off by themselves either.
+- Android mixed our layers on the graphics chip at every refresh and interrupted the game. The display chip only turns compressed pictures. Game buffers are now compressed on Qualcomm phones (usage bit 28; the newer "snapalloc" handles start with 0, 1, flags; blue-first formats never get it, but Turnip keeps red first in all compressed pictures, so they go into red-first buffers). Our own pictures (windows, pointer) are drawn already turned (desktop.rs Turn, Screen.turn).
+- Shown directly, a buffer comes back a whole refresh later: 8 instead of 5, and the game waits up to 2 ms for one the display is done with instead of drawing into one it still reads.
+- Windows are drawn on a thread of their own (dgwindows), changes go to Android from another (dghand), and the frame counter no longer sorts 10,000 numbers four times a second where the game's buffers are handed back.
+- GALLIUM_THREAD=0 as in Bannerlator: OpenGL +38 %, DirectX 7 +47 %, and a known silent crash less.
+- Speed hints also for half idle threads while the graphics chip has room, kept only if the game gets 4 % faster (DirectX 12 +30 %; DirectX 11 would lose 4 %).
+Tried and left out: Bannerlator's kgsl poll fix (this driver no longer needs it), ntsync, no logs, no HDR: no difference.
+Builds: winedirect 51817738552 (arm64ec) and 51822032177 (x86_64), opengl 51818319000, parts 51823805662 = parts-ef9e14cb, app 51825017122.
+
 ## 2026-12-25 10:50 AM EST — 0.6, the first public release, out at 10:53 AM
 - Owner, 10:41-10:47 AM: release 0.6, public repository, the only release shown (0.4 and 0.5 are deleted), short but full text, accurate README with the scrubbed logs and screenshots, the Mali-G57 fixes go in.
 - History checked before going public: no keys, tokens, private mail or home addresses; authors are noreply addresses.
