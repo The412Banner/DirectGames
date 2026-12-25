@@ -4,18 +4,21 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 1:40 PM EST: Programs in a folder inside the game find the rest of it (branch fix/network-list, not tried yet)
+## 2026-12-25 1:32 PM EST: Programs in a folder inside the game find the rest of it (fix/network-list, on main, proven with Crypt of the NecroDancer)
 Why: the owner's Crypt of the NecroDancer 4.2.1 showed its title but no walls, floors or music, and "error loading level".
-- Its own log: "Non-existent directory '../data'". G: was given to NecroDancer64, the folder of the program, and Wine names the start folder by the drive that fits best: G:\\. Nothing lies above a drive, so "../data" was looked for in NecroDancer64 (its "../mods" was made there too).
+- Its own log: "Non-existent directory '../data'". G: was given to NecroDancer64, the folder of the program, and Wine names the start folder by the drive that fits best: G:\. Nothing lies above a drive, so "../data" was looked for in NecroDancer64 (its "../mods" was made there too).
 - GameNames.folder now takes the folder with GOG's goggame-*.info, or the one right below Steam's "common", or the one above if program parts (.dll) lie there. Test: "the game's folder is the whole game". It also gives such games their right name when added.
 
-## 2026-12-25 1:30 PM EST: Freeze at the start of GOG games (branch fix/network-list, small test passed, no game tried yet)
+## 2026-12-25 1:30 PM EST: Freeze at the start of GOG games (fix/network-list, on main, proven with Timespinner)
 Why: Timespinner stood still before the first picture on a tester's Retroid Duo (Android 16) and on the owner's Red Magic (Android 17); so did the tester's Crypt of the NecroDancer, an older 32-bit one with Galaxy.dll. The owner's NecroDancer 4.2.1 (64-bit, newer Galaxy64.dll) runs at 60 a second on the Red Magic without the fix.
 - Cause, proven on the Red Magic with a small program that only calls Galaxy.dll's GalaxyInstance.Init: Galaxy asks Windows for the network cards. Wine's nsiproxy calls if_nameindex(), which newer Androids refuse apps (NULL, "permission denied"). Wine did not look at that, its driver's thread broke down with the lock held, and the question was never answered.
 - Fix: wine/fixes.py (also holds the raw input fix that was in winedirect.yml) lets ndis.c take the devices from getifaddrs() when if_nameindex() gives nothing. winedirect.yml builds nsiproxy.so for both kinds of Wine; swap.py puts it into the packed Wine and beside our display part, so Wines added by hand get it too.
 - Before: the small program waits for ever in Init. With the new nsiproxy.so: Init and sign-in return, the program ends.
 - The same source is in Bannerlator's Wine layers and DroidDeck's Bionic one.
+- Red Magic, app c18b426f packed with parts-ff4a6f54 (sha 69e011fa), 1:39 to 1:42 PM: Timespinner runs at a steady 60 a second and closes cleanly (before: no picture at all); Crypt of the NecroDancer shows its lobby whole and its log names no missing file. The testers' own phones: not yet.
 - Lesson: the test must run outside proot; inside it if_nameindex works.
+## 2026-12-25 01:29 PM EST: The last of the speed work is on main (e83176fe)
+Owner: "merge to main". main (37a9e177, joined at 1:04 PM) lacked 1403922, where the trial of speed hints waits for a steady frame rate; merged, and the speed table of the 0.7 draft now has the real counts. App run 51828722780 all green before main moved; backup refs/backup/20261225/main-before-faster-frames. That build is installed on the Odin: DirectX 11 cube runs, no crash. The Add button, .NET games and triggers were not tried there.
 
 ## 2026-12-25 1:05 PM EST: Add button, .NET, triggers, joined with the speed work (feat/all-0.7 c68a6c7f, merged to main)
 Owner, 12:58 PM: "merge all together on main and make new build", and keep it for the next release's description (docs/releases/0.7.md, a draft that grows until the release).
