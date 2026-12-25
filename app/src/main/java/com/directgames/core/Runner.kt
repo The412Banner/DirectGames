@@ -18,7 +18,7 @@ class Runner private constructor(private val process: Process, private val env: 
     fun toJson() = org.json.JSONObject().put("wine", Box64.starter(wine).path).put("env", org.json.JSONObject(env))
 
     /** Whether a program that is not one of Wine's own helpers is running. */
-    fun gameRuns(): Boolean = programs().any { it !in helpers }
+    fun gameRuns(without: Set<String> = emptySet()): Boolean = programs().any { it !in helpers && it !in without }
 
     /** The names of all Windows programs that run in this Windows. */
     private fun programs() = processes(env.getValue("WINEPREFIX")).map { pid ->
@@ -328,6 +328,9 @@ class Runner private constructor(private val process: Process, private val env: 
 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
+
+        /** Stay when the game is gone, and have nothing of the game to save. */
+        val beside = setOf("steam.exe", "steamservice.exe", "steamwebhelper.exe", "steamerrorreporter.exe", "steamerrorreporter64.exe", "crashpad_handler.exe", "unitycrashhandler64.exe", "unitycrashhandler32.exe", "unitycrashhandler.exe")
 
         private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe", "galaxycommunication.exe")
 

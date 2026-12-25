@@ -74,6 +74,8 @@ class GameActivity : ComponentActivity() {
     private var pads: Pads? = null
     @Volatile private var runner: Runner? = null
     @Volatile private var ending = false
+    /** How it went, for the log. */
+    @Volatile private var ended = "closed by the user"
     /** The game is being closed. */
     var leaving by mutableStateOf(false); private set
     /** The game stands still until the user goes on with it. */
@@ -248,7 +250,7 @@ class GameActivity : ComponentActivity() {
             val missing = r.missing()
             r.stop()
             if (entry.origin?.store == StoreId.GOG) runCatching { Shelf.store(StoreId.GOG).ask("ended") }
-            Logs.end(this, r.record, entry, frames, if (ending) "closed by the user" else if (shown) "by itself" else why)
+            Logs.end(this, r.record, entry, frames, if (ending) ended else if (shown) "by itself" else why)
             // The log names a file we can bring: get it and try once more.
             if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
                 runner = null
@@ -568,10 +570,20 @@ class GameActivity : ComponentActivity() {
             // First politely, so that the game can save.
             Screen.close()
             ui.post { hud?.holder?.visibility = View.GONE }
+            // One that goes on drawing does not mean to end (it may ask first). One that draws nothing any
+            // more is on its way: it writes its settings and saves, often after its window has gone.
             val t = System.currentTimeMillis()
-            while (r != null && System.currentTimeMillis() - t < 2500 && Screen.stats().games > 0) Thread.sleep(100)
-            // Without its window a game is often still writing its settings and saves (Cyberpunk 2077 found them broken).
-            while (r != null && System.currentTimeMillis() - t < 8000 && Screen.stats().games == 0 && r.gameRuns()) Thread.sleep(100)
+            fun since() = System.currentTimeMillis() - t
+            var frames = -1L; var drew = 0L
+            // One that has stood still before already is not waited for that long.
+            val most = if (Screen.stats().fps > 0) 10_000 else 4_000
+            while (r != null && since() < most && r.gameRuns(Runner.beside)) {
+                val n = Screen.stats()
+                if (n.games > 0 && n.frames != frames) { frames = n.frames; drew = since() }
+                if (since() > 2500 && since() - drew < 700) break
+                Thread.sleep(100)
+            }
+            if (r != null) ended = String.format(java.util.Locale.US, "closed by the user, %s after %.1f s", if (r.gameRuns(Runner.beside)) "stopped" else "ended by itself", since() / 1000.0)
             r?.stop()
             // The game's own thread now makes the automatic backup and closes this screen.
             if (r == null) ui.post { finish() }
