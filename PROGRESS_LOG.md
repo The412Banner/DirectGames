@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
+
+- App run 51701505020 green, main fast-forward (backup refs/backup/20261224/main-before-languages = d9d3a692), release run 51702014716, asset DirectGames-0.4.apk sha 46798165, downloaded, checked and installed on the Odin.
+- Open: Crysis 3 tester on 0.4; whether Cyberpunk's sound stays; esync fix for Bannerlator's layers.
+
 ## 2026-12-24 8:24 PM EST — 0.4 cut (feat/languages, versionCode 27)
 
 - User: "yes" to merge and release. New parts release parts-7bbb1ef3, made on GitHub (run 51700989172): only wine.tzst is new, its 1750 files are the ones tested on the Odin.
