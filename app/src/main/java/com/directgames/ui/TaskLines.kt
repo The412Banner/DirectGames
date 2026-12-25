@@ -34,7 +34,7 @@ internal fun TaskList(tasks: List<Task>, onEnd: (Task) -> Unit) {
         if (open) Box(Modifier.padding(start = 14.dp)) { Line("End task", warn = true) { picks.open = null; onEnd(t) } }
     }
     // Windows itself: ending one of these would take the game with it.
-    if (own.isNotEmpty()) Fold("Background", "${own.size}") {
+    if (own.isNotEmpty()) Fold("In the background", "${own.size}") {
         for (t in own) key(t.pid) { Box(Modifier.padding(start = 14.dp)) { Line(t.name, t.says(), id = "task ${t.pid}") {} } }
     }
 }

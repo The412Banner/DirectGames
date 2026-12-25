@@ -226,7 +226,7 @@ class MenuTest {
         press(Key.DirectionCenter)
         assertEquals(300, ended)
         rule.onNodeWithText("Launcher.exe").assertDoesNotExist()
-        rule.onNodeWithText("Background").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("In the background").performClick(); rule.waitForIdle()
         rule.onNodeWithText("explorer.exe").performClick(); rule.waitForIdle()
         rule.onNodeWithText("End task").assertDoesNotExist()
         shot("tasks-windows")
