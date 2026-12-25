@@ -19,7 +19,8 @@ import kotlin.math.abs
  * The state (starting, being played, neither) lets the phone's own game mode do its part. The hints
  * name the game's busiest threads, at most two, and say that they are late: Android then raises
  * their processor speed. That ends while the game holds its frame rate, when the phone saves power
- * and when it is too hot.
+ * and when it is too hot. While the graphics chip has room to spare it is the processor that holds the
+ * game back, often through threads that wait for each other and so look half idle; then those count too.
  *
  * The hints come from DroidDeck (GPL-3.0, session/GameThreadHints.kt) by kmnkv1, Tapuuk and xlulx,
  * by way of Bannerlator. As there they are for the Snapdragon 8 Elite.
@@ -62,7 +63,7 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
                     val next = when {
                         power.isPowerSaveMode || power.currentThermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL || heldFor >= 10 -> emptySet()
                         holds -> pick(chosen, busy.filterKeys { it in chosen })
-                        else -> pick(chosen, busy)
+                        else -> pick(chosen, busy, least(gpu()))
                     }
                     if (next != chosen) {
                         session?.close()
@@ -123,8 +124,14 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
         internal fun holds(fps: Float, hz: Float, limit: Int): Boolean =
             fps >= 10 && ((1..4).map { hz / it } + limit.toFloat()).any { it > 0 && abs(fps - it) < 0.08f * it }
 
-        internal fun pick(chosen: Set<Int>, busy: Map<Int, Double>): Set<Int> =
-            busy.entries.filter { (t, share) -> share >= if (t in chosen) 0.15 else 0.6 }
+        /** How busy the graphics chip is, in percent. */
+        private fun gpu(): Int? = runCatching { File("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage").readText().filter(Char::isDigit).toInt() }.getOrNull()
+
+        /** From which share of its time on a thread counts as busy. */
+        internal fun least(gpu: Int?) = if (gpu != null && gpu < 80) 0.35 else 0.6
+
+        internal fun pick(chosen: Set<Int>, busy: Map<Int, Double>, least: Double = 0.6): Set<Int> =
+            busy.entries.filter { (t, share) -> share >= if (t in chosen) 0.15 else least }
                 .sortedWith(compareByDescending<Map.Entry<Int, Double>> { it.key in chosen }.thenByDescending { it.value })
                 .take(2).map { it.key }.toSet()
 

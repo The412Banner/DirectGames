@@ -209,6 +209,9 @@ class Runner private constructor(private val process: Process, private val env: 
                 // OpenGL games: our own OpenGL (wine/opengl), with its work on a second core.
                 put("WINE_USE_EGL", "1")
                 put("mesa_glthread", "true")
+                // Not on a third one: that is slower here, and Wine cannot catch a fault on it, so some
+                // games just disappeared (found in Bannerlator with Wizardry).
+                put("GALLIUM_THREAD", "0")
                 // Its frame graph; our Vulkan part tells it when to show.
                 put("GALLIUM_HUD", ".x4.y10.w96.h30fps")
                 // Many games read controllers through SDL. Its own raw way gets nothing under Wine in
