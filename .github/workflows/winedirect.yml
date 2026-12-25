@@ -93,7 +93,7 @@ jobs:
         working-directory: wine
         run: |
           export PATH="$HOME/mingw/bin:$PATH"
-          D=dlls/winedirect.drv; NSI='device icmp_echo ip ndis nsi tcp udp'
+          D=dlls/winedirect.drv; NSI='icmp_echo ip ndis nsi tcp udp'
           grep -oE "^$D/[a-z0-9_]+-windows/winedirect\.drv" Makefile | sort -u > targets
           echo dlls/wow64win/$CPU-windows/wow64win.dll >> targets; cat targets
           make -j$(nproc) $D/clipboard.o $D/edid.o $D/link.o $D/main.o $D/opengl.o $D/pointer.o $D/window.o $(cat targets) $(for f in $NSI; do echo dlls/nsiproxy.sys/$f.o; done) include/all > build.log 2>&1 || { grep -E 'error|Error' -A4 build.log | tail -60; exit 1; }
