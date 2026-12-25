@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -40,6 +41,7 @@ import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -66,12 +68,12 @@ val LocalLines = staticCompositionLocalOf<LineMemory?> { null }
 
 class Option<T>(val name: String, val value: T, val note: String? = null)
 
-/** A line that drops down a list of choices and closes it once one is taken. */
+/** A line that drops down a list of choices and closes it once one is taken. [onAdd]: more choices can be brought in, with a button below the list. */
 @Composable
-fun <T> Pick(title: String, options: List<Option<T>>, now: T, value: String? = null, onPick: (T) -> Unit) {
+fun <T> Pick(title: String, options: List<Option<T>>, now: T, value: String? = null, onAdd: (() -> Unit)? = null, onPick: (T) -> Unit) {
     val picks = LocalPicks.current
     val at = options.indexOfFirst { it.value == now }
-    DropDown(title, value ?: options.getOrNull(at)?.name ?: "$now", options, { it == at }, at) { onPick(options[it].value); picks.open = null }
+    DropDown(title, value ?: options.getOrNull(at)?.name ?: "$now", options, { it == at }, at, onAdd) { onPick(options[it].value); picks.open = null }
 }
 
 /** The same for choices that go together: each is switched on or off and the list stays open. */
@@ -94,9 +96,10 @@ fun Fold(title: String, value: String, content: @Composable () -> Unit) {
 }
 
 private val ROW = 46.dp
+private val BUTTON = 60.dp
 
 @Composable
-private fun DropDown(title: String, value: String, options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onPick: (Int) -> Unit) {
+private fun DropDown(title: String, value: String, options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onAdd: (() -> Unit)? = null, onPick: (Int) -> Unit) {
     val picks = LocalPicks.current
     val open = picks.open == title
     val head = remember { FocusRequester() }
@@ -139,7 +142,7 @@ private fun DropDown(title: String, value: String, options: List<Option<*>>, mar
         },
     ) {
         Line(title, value, focus = head, open = open) { picks.open = if (open) null else title }
-        if (open) Options(options, marked, at.coerceAtLeast(0), onPick)
+        if (open) Options(options, marked, at.coerceAtLeast(0), onAdd, onPick)
     }
 }
 
@@ -154,13 +157,23 @@ private object Quiet : ModifierNodeElement<Quiet.Node>() {
     override fun equals(other: Any?) = other === this
 }
 
-/** Three and a half rows: the half one, fading out, says that there is more. */
+/** How many rows a list shows: all of up to three, else three and a half, and fewer where the button below them would not fit any more. */
+private fun rowsShown(size: Int, room: Dp, button: Boolean): Float {
+    val most = if (!button || room <= 0.dp) 3.5f else ((room - 54.dp - BUTTON) / ROW).let { if (it >= 3.5f) 3.5f else if (it >= 2.5f) 2.5f else 1.5f }
+    return if (size <= most) size.toFloat() else most
+}
+
+/** Three and a half rows: the half one, fading out, says that there is more. The button to add one stays below them. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onPick: (Int) -> Unit) {
+private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onAdd: (() -> Unit)?, onPick: (Int) -> Unit) {
     val row = with(LocalDensity.current) { ROW.toPx() }
-    val scroll = rememberScrollState(((at - 2).coerceAtLeast(0) * row).roundToInt())
-    val rows = remember(options.size) { List(options.size) { FocusRequester() } }
+    val place = LocalPlace.current
+    val shown = with(LocalDensity.current) { rowsShown(options.size, (place?.room ?: 0).toDp(), onAdd != null) }
+    val whole = shown.toInt()
+    val scroll = rememberScrollState(((at - whole + 1).coerceAtLeast(0) * row).roundToInt())
+    // The button counts as one more row.
+    val rows = remember(options.size, onAdd != null) { List(options.size + if (onAdd != null) 1 else 0) { FocusRequester() } }
     var here by remember { mutableIntStateOf(at) }
     LaunchedEffect(Unit) { runCatching { rows[at].requestFocus() } }
     // Comes to rest on whole rows, so that it is always the last one that is cut.
@@ -173,8 +186,9 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
     // The selected row and half of the next one stay in sight. Compose's own way would pass on to the
     // menu around what this list cannot scroll itself.
     LaunchedEffect(here) {
+        if (here == options.size) return@LaunchedEffect
         val top = ceil(scroll.value / row - 0.05f).toInt()
-        val to = ((if (here < top) here else if (here > top + 2) here - 2 else return@LaunchedEffect) * row).roundToInt().coerceIn(0, scroll.maxValue)
+        val to = ((if (here < top) here else if (here > top + whole - 1) here - whole + 1 else return@LaunchedEffect) * row).roundToInt().coerceIn(0, scroll.maxValue)
         if (to != scroll.value) try { scroll.animateScrollTo(to) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() }
     }
     // A finger that reaches the end of the list does not go on to move the menu; one that starts there does.
@@ -186,24 +200,26 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
         }
     }
     val shape = RoundedCornerShape(14.dp)
-    Box {
+    Column(
+        Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().clip(shape).background(Color.Black.copy(alpha = 0.28f))
+            // The controller stays in the open list until something is chosen or B closes it.
+            .onPreviewKeyEvent { e ->
+                val step = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; Key.DirectionLeft, Key.DirectionRight -> 0; else -> return@onPreviewKeyEvent false }
+                if (e.type == KeyEventType.KeyDown && here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
+                true
+            }
+            .focusGroup(),
+    ) {
         Column(
-            Modifier.padding(start = 14.dp, top = 4.dp).fillMaxWidth().height(if (options.size <= 3) ROW * options.size else ROW * 3.5f)
-                .clip(shape).background(Color.Black.copy(alpha = 0.28f))
+            Modifier.fillMaxWidth().height(ROW * shown)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     if (scroll.canScrollForward) drawRect(Brush.verticalGradient(0.78f to Color.Black, 1f to Color.Black.copy(alpha = 0.15f)), blendMode = BlendMode.DstIn)
                     if (scroll.canScrollBackward) drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.14f to Color.Black), blendMode = BlendMode.DstIn)
                 }
-                // The controller stays in the open list until something is chosen or B closes it.
-                .onPreviewKeyEvent { e ->
-                    val step = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; Key.DirectionLeft, Key.DirectionRight -> 0; else -> return@onPreviewKeyEvent false }
-                    if (e.type == KeyEventType.KeyDown && here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
-                    true
-                }
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(false, PointerEventPass.Initial); began[0] = scroll.value == 0; began[1] = scroll.value == scroll.maxValue } }
-                .focusGroup().nestedScroll(alone).verticalScroll(scroll).then(Quiet),
+                .nestedScroll(alone).verticalScroll(scroll).then(Quiet),
         ) {
             options.forEachIndexed { i, o ->
                 val on = marked(i)
@@ -219,5 +235,10 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                 }
             }
         }
+        if (onAdd != null) Box(
+            Modifier.fillMaxWidth().height(BUTTON).drawBehind { drawLine(Color.White.copy(alpha = 0.14f), Offset(14.dp.toPx(), 0f), Offset(size.width - 14.dp.toPx(), 0f), 1f) }
+                .padding(horizontal = 14.dp).then(Quiet),
+            contentAlignment = Alignment.CenterStart,
+        ) { PillButton("Add", Modifier.onFocusChanged { if (it.hasFocus) here = options.size }, main = true, focus = rows[options.size]) { onAdd() } }
     }
 }

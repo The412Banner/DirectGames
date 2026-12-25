@@ -156,7 +156,7 @@ fun Home(activity: MainActivity) {
         }
     }
     if (adding) AddGame({ adding = false }) { reload() }
-    options?.let { g -> GameOptions(activity, g, { options = null; reload() }) }
+    options?.let { g -> GameOptions(activity, g, { options = null; reload() }) { files(it) } }
     installing?.let { o -> InstallSheet(o) { installing = null } }
     if (loading) DownloadsSheet({ loading = false; updating = true }) { loading = false }
     if (updating) UpdateSheet(activity, { updating = false }) { updating = false; loading = true }

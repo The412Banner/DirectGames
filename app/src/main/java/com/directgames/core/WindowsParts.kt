@@ -7,7 +7,7 @@ import java.io.IOException
  * Microsoft's own versions of Windows parts some games insist on. Wine has its own version of nearly
  * all of them, so they are off until a game needs one, and downloaded only then.
  */
-/** [sha256]: the pack's sum, or for what comes from Microsoft's installers the library that is taken out. */
+/** All are Microsoft's but [DOTNET]: Wine Mono, the free .NET Framework of the Wine project, with XNA inside. [sha256]: the pack's sum, or for what comes from Microsoft's installers the library that is taken out. */
 enum class WindowsPart(val title: String, val id: String, val bytes: Long, val sha256: String) {
     DIRECT3D("DirectX helpers", "direct3d", 31207067L, "149d55436e050bfa3fe8caf650cb97ddb2bc9fa99cd96869bd2bc4977b708fb5"),
     XAUDIO("XAudio and XACT", "xaudio", 2329991L, "2f80fd6242136b543ee2e1c8fb7daa9c0bcd0c318886ca502f84f456c83bbc43"),
@@ -19,7 +19,9 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     // Of these only what Wine has nothing for: MFC, the windows of many launchers and some games.
     VCRUN2012("Visual C++ 2012", "vcrun2012", 13741568L, "mfc110"),
     VCRUN2013("Visual C++ 2013", "vcrun2013", 13710880L, "mfc120"),
-    VCRUN2022("Visual C++ 2015-2022", "vcrun2022", 39589160L, "mfc140");
+    VCRUN2022("Visual C++ 2015-2022", "vcrun2022", 39589160L, "mfc140"),
+    // The version our Wine asks for (dlls/mscoree/metahost.c).
+    DOTNET(".NET, XNA", "dotnet", 39590692L, "a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb");
 
     /** One of Microsoft's own installers: the system folder its files are for, its address and sum. */
     private class Installer(val folder: String, val url: String, val sha256: String)
@@ -38,6 +40,9 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
 
     val dir get() = File(Paths.files, "windows-parts/$id")
     val installed get() = File(dir, "ready").isFile
+
+    /** Where the finished pack is kept. */
+    private val address get() = if (this == DOTNET) "https://github.com/wine-mono/wine-mono/releases/download/$MONO/$MONO-x86.tar.xz" else "$SOURCE/$id.tzst"
 
     /** File names in one of the two system folders. */
     fun files(folder: String): List<File> = File(dir, folder).listFiles().orEmpty().filter { it.isFile }
@@ -69,7 +74,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
         }
         try {
             if (installers.isEmpty()) {
-                get("$SOURCE/$id.tzst", sha256)
+                get(address, sha256)
                 Wipe.folder(dir)
                 file.inputStream().use { Archive.unpack(it, dir) }
             } else {
@@ -81,6 +86,11 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     }
 
     companion object {
+        private const val MONO = "wine-mono-10.4.1"
+
+        /** One copy for all games; each game's Windows is told where it lies. */
+        val mono get() = File(DOTNET.dir, MONO)
+
         /**
          * What a game needs, read from its own files: every helper file that the program, or a .dll
          * beside it, names and that neither the game nor [has] brings. Microsoft's DirectX helpers are
@@ -92,7 +102,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
             val beside = programs.mapNotNull { it.parentFile }.distinct().flatMap { d -> d.listFiles().orEmpty().filter { it.isFile && it.extension.equals("dll", true) } }
             val there = beside.map { it.name.lowercase() }.toSet()
             return (beside.take(120) + programs).flatMap { ExeInfo.imports(it) }.toSet().filter { it !in there }
-                .mapNotNull { n -> bringing(n)?.takeIf { it == DIRECT3D || !has(n) } }.toSet()
+                .mapNotNull { n -> bringing(n)?.takeIf { it == DIRECT3D || !has(n) } }.toSet() + if (ExeInfo.isDotNet(exe)) setOf(DOTNET) else emptySet()
         }
 
         /** A fixed state of the list, so that the checks above always match. */

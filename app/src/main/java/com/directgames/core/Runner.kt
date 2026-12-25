@@ -130,7 +130,11 @@ class Runner private constructor(private val process: Process, private val env: 
     }.getOrDefault("")
 
     /** The part that brings the file this start failed on. */
-    fun missing(): WindowsPart? = Regex("import_dll Library (\\S+) \\(which is needed by").findAll(runCatching { log.readText() }.getOrDefault("")).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
+    fun missing(): WindowsPart? {
+        val text = runCatching { log.readText() }.getOrDefault("")
+        return Regex("import_dll Library (\\S+) \\(which is needed by").findAll(text).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
+            ?: WindowsPart.DOTNET.takeIf { NO_DOTNET in text }
+    }
 
     /** What the log says about a start that failed, in plain words. */
     fun reason(): String {
@@ -139,6 +143,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val dll = it.groupValues[1]
             return "The game needs $dll" + (WindowsPart.bringing(dll)?.let { p -> "\nOptions > Windows components > ${p.title}" } ?: "\nOptions > Run installer")
         }
+        if (NO_DOTNET in text) return "The game needs .NET\nOptions > Windows components > ${WindowsPart.DOTNET.title}"
         if ("does not answer" in text) return "The screen did not answer"
         if ("driver refuses" in text) return "The graphics driver refused to start"
         return "The game ended before it showed a picture"
@@ -295,6 +300,7 @@ class Runner private constructor(private val process: Process, private val env: 
             env += sync.environment
             env += com.directgames.play.Pads.environment()
             val own = windowsParts.flatMap { it.overrides() }
+            if (WindowsPart.DOTNET in windowsParts) env["WINEDLLOVERRIDES"] = withDotNet(env.getValue("WINEDLLOVERRIDES"))
             if (own.isNotEmpty()) env["WINEDLLOVERRIDES"] = own.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
             val screen = context.getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
             env += DirectX.environment(game, size.split('x').let { it[0].toInt() to it[1].toInt() }, screen.width() to screen.height())
@@ -414,6 +420,12 @@ class Runner private constructor(private val process: Process, private val env: 
 
         /** [ours] with what is known about the program [exe] and what the user wants; of two for one name Wine takes the later. */
         internal fun without12(ours: String) = ours.replace(",d3d12,d3d12core=n,b", "=n,b;d3d12,d3d12core=")
+
+        /** What Wine says when a .NET program is started without .NET. */
+        private const val NO_DOTNET = "mscoree.dll not found"
+
+        /** Wine's part that starts .NET is switched off otherwise, for it would ask for a download of its own. */
+        internal fun withDotNet(ours: String) = ours.replace(",mscoree,mshtml=", ",mshtml=")
 
         internal fun overrides(ours: String?, exe: String, users: String?): String = listOfNotNull(
             ours,
