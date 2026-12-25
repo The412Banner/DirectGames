@@ -30,8 +30,8 @@ object Screen {
     /** The display's refresh rate, and how many pictures a second will be shown (0 = any number). */
     @JvmStatic external fun refresh(hz: Float, shown: Float)
     @JvmStatic external fun stats(out: FloatArray)
-    /** What helped the last time against pictures that Android takes up late (native/dgscreen, Taking). */
-    @JvmStatic external fun remedy(remedy: Int)
+    /** For tests: the app draws the game's pictures into its own surface from the start (native/dgscreen, canvas.rs). */
+    @JvmStatic external fun late()
 
     /** Windows' own numbers for mouse and keyboard events. */
     const val MOVE = 0x1
@@ -74,11 +74,6 @@ object Screen {
         /** How often Windows wanted the phone's text, and how often a text was copied in Windows. */
         val wanted get() = v[19].toInt()
         val copies get() = v[20].toInt()
-        /** What is done against pictures that Android takes up late, and whether it is known to help. */
-        val remedy get() = v[21].toInt()
-        val helps get() = v[22] != 0f
-        /** The app has to draw something at every beat of the display. */
-        val drawsAlong get() = remedy == 1 || remedy == 5
 
         companion object {
             /** The name of what a game draws with. */
@@ -88,5 +83,5 @@ object Screen {
         val made get() = v[16] != 0f
     }
 
-    fun stats() = Stats(FloatArray(23).also { stats(it) })
+    fun stats() = Stats(FloatArray(21).also { stats(it) })
 }

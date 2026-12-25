@@ -126,7 +126,6 @@ class GameActivity : ComponentActivity() {
         setContentView(FrameLayout(this).apply {
             addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(buttons, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addView(beat, FrameLayout.LayoutParams(2, 2))
             addView(counter.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         })
@@ -143,7 +142,7 @@ class GameActivity : ComponentActivity() {
         pace()
         Screen.shape(entry.shape)
         Screen.options(entry.vsync, entry.graph)
-        if (Settings.remedy > 0) Screen.remedy(Settings.remedy)
+        if (Settings.late) Screen.late()
         applyLook(entry)
         if (entry.origin?.store == StoreId.STEAM || entry.origin?.store == StoreId.GOG) Engine.listeners += news
         startForegroundService(Intent(this, PlayService::class.java).putExtra("name", entry.name))
@@ -282,22 +281,10 @@ class GameActivity : ComponentActivity() {
     }
     val logged get() = runner != null
 
-    /** Redraws two invisible points at every beat of the display. Some phones take the game's pictures up only when the app itself has drawn. */
-    private class Beat(c: android.content.Context) : View(c), android.view.Choreographer.FrameCallback {
-        private var turn = false
-        var on = false
-            set(v) { if (v && !field) { field = true; android.view.Choreographer.getInstance().postFrameCallback(this) } else field = v }
-        override fun doFrame(t: Long) { if (on && isAttachedToWindow) { turn = !turn; invalidate(); android.view.Choreographer.getInstance().postFrameCallback(this) } }
-        override fun onDraw(c: android.graphics.Canvas) = c.drawColor(if (turn) 0x01000000 else 0x02000000)
-    }
-    private val beat by lazy { Beat(this) }
-
     private val tick = object : Runnable {
         override fun run() {
             val s = Screen.stats()
             hud?.read(s)
-            beat.on = s.drawsAlong && !paused
-            if (s.helps && s.remedy != Settings.remedy) Settings.remedy = s.remedy
             if (s.fps > 0 && !paused) reach.add(System.currentTimeMillis(), s.fps, allowed)
             openGl = s.openGl
             engine = if (s.games > 0) Screen.Stats.name(s.api) + (if (s.hdr) " HDR" else "") else null

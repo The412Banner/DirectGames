@@ -89,10 +89,8 @@ object Settings {
         get() = data.optString("filter").ifEmpty { "All" }
         set(v) = set("filter", v)
 
-    /** What helped on this phone against pictures that Android takes up late (Screen.remedy); 0 = nothing was needed. */
-    var remedy: Int
-        get() = data.optInt("remedy")
-        set(v) = set("remedy", v)
+    /** For tests, set by hand in the file: see Screen.late. */
+    val late get() = data.optString("late") == "1"
 
     /** The version of the app the user does not want to be told of. */
     var ignored: String

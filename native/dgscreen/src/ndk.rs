@@ -43,6 +43,7 @@ extern "C" {
     fn ASurfaceTransaction_setHdrMetadata_smpte2086(t: *mut c_void, sc: *mut c_void, m: *const Mastering);
     fn ASurfaceTransaction_setHdrMetadata_cta861_3(t: *mut c_void, sc: *mut c_void, m: *const Brightness);
     fn ASurfaceTransaction_setOnComplete(t: *mut c_void, context: *mut c_void, f: OnTransaction);
+    fn ASurfaceTransactionStats_getLatchTime(stats: *mut c_void) -> i64;
     fn ASurfaceTransactionStats_getPresentFenceFd(stats: *mut c_void) -> i32;
     fn ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats: *mut c_void, sc: *mut c_void) -> i32;
     fn AHardwareBuffer_allocate(desc: *const BufferDesc, out: *mut *mut c_void) -> i32;
@@ -117,6 +118,7 @@ impl Window {
     /// # Safety
     /// `w` must be a valid window.
     pub unsafe fn from_raw(w: *mut c_void) -> Self { Window(w) }
+    pub fn raw(&self) -> *mut c_void { self.0 }
 }
 
 impl Clone for Window {
@@ -259,6 +261,8 @@ pub enum Report {
     Taken,
     /// The change is on screen.
     Shown {
+        /// When Android took it up, by its own account.
+        latched: u64,
         /// Ends when the picture appeared.
         appeared: Option<OwnedFd>,
         /// Ends when the display no longer needs the picture before this one.
@@ -268,7 +272,7 @@ pub enum Report {
 
 struct Context { layer: *mut c_void, tell: Box<dyn Fn(Report) + Send> }
 
-fn fence(fd: i32) -> Option<OwnedFd> {
+pub fn fence(fd: i32) -> Option<OwnedFd> {
     // SAFETY: Android gives us this descriptor.
     (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
 }
@@ -281,6 +285,7 @@ unsafe extern "C" fn taken(context: *mut c_void, _: *mut c_void) {
 unsafe extern "C" fn shown(context: *mut c_void, stats: *mut c_void) {
     let c = Box::from_raw(context as *mut Context);
     (c.tell)(Report::Shown {
+        latched: ASurfaceTransactionStats_getLatchTime(stats).max(0) as u64,
         appeared: fence(ASurfaceTransactionStats_getPresentFenceFd(stats)),
         previous: fence(ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, c.layer)),
     });
