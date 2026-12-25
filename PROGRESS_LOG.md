@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-24 10:45 PM EST — 0.5 in work (branch feat/updates b32e9e65, not merged, not released)
+- Built and device-proven: update button and sheet, renamed copies for 6 packages, own signing key that takes over from the old one, labelled 32-bit Wine files (base4).
+- In release.yml: VirusTotal scan of the plain APK before publishing. The last few 32-bit Wine files that scanners complain about are still being looked for.
+- Mali-G720, Android 17 (POCO 2412DPC0AG), log of build 99c770d8 with The Messenger: word that Android took a picture comes after 173-206 ms. "Draws along" and "with a time" did not help. The game itself stops after steam_api64.dll is loaded, as it did in the build before (23 and 34 pictures); cause unknown.
+- b32e9e65: the trial remedies are gone. When pictures are taken up late, the app draws them into its own surface with OpenGL ES (native/dgscreen/src/canvas.rs), the way Bannerlator shows its picture. The log now tells apart when Android took a picture and when word of it came. For tests: "late": "1" in settings.json.
+- Resume: app run 51718972635; `early.sh` with BASE=base4 stages the APK; set `late` to 1, start AIO on the Odin, compare pictures and fps, remove `late`; then the tester gets the APK and tries Bleak Sword DX.
+
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 
 - App run 51701505020 green, main fast-forward (backup refs/backup/20261224/main-before-languages = d9d3a692), release run 51702014716, asset DirectGames-0.4.apk sha 46798165, downloaded, checked and installed on the Odin.
