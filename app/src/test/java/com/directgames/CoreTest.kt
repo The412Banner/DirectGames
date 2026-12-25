@@ -962,9 +962,11 @@ class CoreTest {
         assertEquals("not known", 0.6, s.least(null), 0.0)
         // A half idle thread stays only if the game gets faster by it.
         fun after(fps: Float, share: Double) = com.directgames.play.Speed.Trial().let { t ->
-            t.judge(setOf(1), setOf(1), mapOf(1 to share), 100f)
-            repeat(2) { assertEquals(setOf(1), t.judge(setOf(1), emptySet(), mapOf(1 to share), fps)) }
-            t.judge(setOf(1), emptySet(), mapOf(1 to share), fps) to t.without(mapOf(1 to share)).size
+            val busy = mapOf(1 to share)
+            assertEquals("a game that just starts", if (share < 0.6) emptySet<Int>() else setOf(1), t.judge(setOf(1), setOf(1), busy, listOf(140f, 100f)))
+            t.judge(setOf(1), setOf(1), busy, listOf(101f, 99f))
+            repeat(2) { assertEquals(setOf(1), t.judge(setOf(1), emptySet(), busy, listOf(fps, fps))) }
+            t.judge(setOf(1), emptySet(), busy, listOf(fps, fps)) to t.without(busy).size
         }
         assertEquals(setOf(1) to 1, after(120f, 0.5))
         assertEquals(emptySet<Int>() to 0, after(101f, 0.5))

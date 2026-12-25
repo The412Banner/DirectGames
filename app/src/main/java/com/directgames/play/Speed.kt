@@ -58,8 +58,7 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
             while (true) {
                 if (round++ % 20 == 0) {
                     val busy = trial.without(scanner.sample())
-                    val rate = fps()
-                    rates += rate
+                    rates += fps()
                     if (rates.size > 3) rates.removeFirst()
                     val holds = rates.size == 3 && holds(rates.average().toFloat(), hz(), limit())
                     heldFor = if (holds) heldFor + 1 else 0
@@ -67,7 +66,7 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
                         power.isPowerSaveMode || power.currentThermalStatus >= PowerManager.THERMAL_STATUS_CRITICAL || heldFor >= 10 -> emptySet()
                         holds -> pick(chosen, busy.filterKeys { it in chosen })
                         else -> pick(chosen, busy, least(gpu()))
-                    }.let { trial.judge(it, it - chosen, busy, rate) }
+                    }.let { trial.judge(it, it - chosen, busy, rates.takeLast(2)) }
                     if (next != chosen) {
                         session?.close()
                         session = if (next.isEmpty()) null else runCatching { hints.createHintSession(next.toIntArray(), TARGET) }.onFailure { Log.w(TAG, "hints", it) }.getOrNull()
@@ -95,13 +94,20 @@ class Speed(private val context: Context, private val fps: () -> Float, private 
 
         fun without(busy: Map<Int, Double>) = busy.filterKeys { it !in useless }
 
-        fun judge(chosen: Set<Int>, new: Set<Int>, busy: Map<Int, Double>, fps: Float): Set<Int> {
+        /** [new]: those of [chosen] that had no hint so far. [rates]: the frame rate of the last two seconds. */
+        fun judge(chosen: Set<Int>, new: Set<Int>, busy: Map<Int, Double>, rates: List<Float>): Set<Int> {
             val half = new.filter { (busy[it] ?: 0.0) < BUSY }.toSet()
-            if (half.isNotEmpty()) { threads = half; before = fps; rounds = 0; return chosen }
+            val rate = rates.average().toFloat()
+            if (half.isNotEmpty()) {
+                // As a game starts its rate jumps about: nothing to compare with yet.
+                if (rates.size < 2 || abs(rates[0] - rates[1]) > 0.05f * rate) return chosen - half
+                threads = half; before = rate; rounds = 0
+                return chosen
+            }
             if (threads.isEmpty() || ++rounds < 3) return chosen
             val tried = threads
             threads = emptySet()
-            if (fps >= before * 1.04f || !chosen.containsAll(tried)) return chosen
+            if (rate >= before * 1.04f || !chosen.containsAll(tried)) return chosen
             useless += tried
             return chosen - tried
         }
