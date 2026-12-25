@@ -145,7 +145,11 @@ impl Session {
         for _ in 0..3 {
             let l = self.open(&stop)?;
             match self.enter(&l, &name, &token, self.id(), &stop) {
-                Ok(()) => return Ok(l),
+                Ok(()) => {
+                    // The game may have been started meanwhile: its Steam client has the account now.
+                    if self.aside.load(Ordering::Relaxed) { self.drop_line(); return Err(says("Steam is in use by the running game")); }
+                    return Ok(l);
+                }
                 Err(e) => {
                     l.rt.disconnect();
                     if DEAD.contains(&e) { self.keep(json!({ "token": "" })); return Err(Wrong::SignedOut); }
