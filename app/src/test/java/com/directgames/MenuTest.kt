@@ -167,6 +167,32 @@ class MenuTest {
         title("Upscaling"); tidy("chosen"); shot("chosen")
     }
 
+    @Test fun `the button below a list stays in sight and is reached by the controller`() {
+        var asked = 0; var driver by mutableStateOf("Recommended")
+        val names = listOf("Recommended", "Phone's own") + List(9) { "Driver $it" }
+        open {
+            Pick("Graphics driver", names.map { Option(it, it) }, driver, onAdd = { asked++ }) { driver = it }
+            Pick("DirectX 12", listOf("Recommended", "None").map { Option(it, it) }, "Recommended", onAdd = { asked += 10 }) {}
+            repeat(4) { Line("Line $it") {} }
+        }
+        fun inSight() = rule.onNodeWithText("Add").getUnclippedBoundsInRoot().let { b ->
+            val list = rule.onNodeWithTag("list").getUnclippedBoundsInRoot()
+            assertTrue("the button at $b in $list", b.top >= list.top - 1.dp && b.bottom <= list.bottom + 1.dp)
+        }
+        press(Key.Enter); inSight(); shot("add")
+        press(Key.DirectionDown, names.size - 1); title(names.last()); inSight()
+        press(Key.DirectionDown); title("Add"); shot("add-chosen")
+        // It is the last one, and the way back leads into the list.
+        press(Key.DirectionDown); title("Add")
+        press(Key.Enter); assertEquals(1, asked)
+        press(Key.DirectionUp); title(names.last())
+        press(Key.Enter); assertEquals(names.last(), driver); assertEquals(null, picks.open)
+        press(Key.DirectionDown); press(Key.Enter); inSight(); shot("add-short")
+        press(Key.DirectionDown, 2); title("Add"); press(Key.ButtonB); title("DirectX 12")
+        press(Key.Enter); rule.onNodeWithText("Add").performTouchInput { click() }; rule.waitForIdle()
+        assertEquals(11, asked)
+    }
+
     @Test fun `by touch`() {
         hud()
         rule.onNodeWithText("Shows").performTouchInput { click() }; rule.waitForIdle()

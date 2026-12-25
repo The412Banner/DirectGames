@@ -72,7 +72,11 @@ private fun ComponentLines(activity: MainActivity, files: (() -> Unit) -> Unit) 
 
 /** Adding a part: first its kind, then where it comes from, then which one. */
 @Composable
-private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -> Unit) {
+private fun AddComponent(
+    activity: MainActivity, start: PartType?, onClose: () -> Unit,
+    /** What to do with it. A Wine of the other kind is for the games that ask for it, not for all at once. */
+    onAdded: (Part) -> Unit = { if (it.type != PartType.WINE || it.kind == Kind.ARM) Settings.setPart(it.type, it.name) },
+) {
     val scope = rememberCoroutineScope()
     var type by remember { mutableStateOf(start) }
     var repo by remember { mutableStateOf<Repo?>(null) }
@@ -85,8 +89,7 @@ private fun AddComponent(activity: MainActivity, start: PartType?, onClose: () -
         scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { work() } }
             busy = null
-            // A Wine of the other kind is for the games that ask for it, not for all at once.
-            r.onSuccess { if (it.type != PartType.WINE || it.kind == Kind.ARM) Settings.setPart(it.type, it.name) }
+            r.onSuccess(onAdded)
             Toast.makeText(activity, r.fold({ Words.of("Added") + ": ${it.name}" }, { it.message ?: "That did not work" }), Toast.LENGTH_LONG).show()
             if (r.isSuccess) onClose()
         }
@@ -180,7 +183,7 @@ private fun DirectXSheet(game: GameEntry?, onClose: () -> Unit, onAdd: (() -> Un
                 if (d.isSwitch) Line(d.title, onOff(now == "on")) { set(d, if (now == "on") "off" else "on") }
                 else Pick(d.title, d.choices.map { Option(it.second, it.first) }, now) { set(d, it) }
             }
-            if (onAdd != null) Components.list(type).filter { !it.ours }.let { l -> if (l.isNotEmpty()) { Heading("Remove"); for (p in l) Line(p.name, warn = true) { remove = p } } }
+            if (game == null) Components.list(type).filter { !it.ours }.let { l -> if (l.isNotEmpty()) { Heading("Remove"); for (p in l) Line(p.name, warn = true) { remove = p } } }
         }
     }
 }
@@ -230,8 +233,8 @@ private class Translation(val game: GameEntry?, val keep: ((GameEntry) -> GameEn
 }
 
 @Composable
-private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((PartType) -> Unit)? = null, onChange: () -> Unit = {}) {
-    var tab by remember { mutableIntStateOf(0) }
+private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((PartType) -> Unit)? = null, start: PartType? = null, onChange: () -> Unit = {}) {
+    var tab by remember { mutableIntStateOf(what.types.indexOf(start).coerceAtLeast(0)) }
     var version by remember { mutableIntStateOf(0) }
     var remove by remember { mutableStateOf<Part?>(null) }
     fun changed() { version++; onChange() }
@@ -245,18 +248,18 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
             Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
             // Others than ours cannot run a whole Wine on Android yet (native/box64).
             if (what.wine?.kind == Kind.X86) Line(Box64.NAME, "Built in", chosen = true) {}
-            else PartLines(type, what.own(type), Words.of(RECOMMENDED) + " (${what.usual(type)?.name})", if (onAdd != null) ({ remove = it }) else null) { what.set(type, it); changed() }
+            else PartLines(type, what.own(type), Words.of(RECOMMENDED) + " (${what.usual(type)?.name})", if (what.game == null) ({ remove = it }) else null) { what.set(type, it); changed() }
         }
     }
 }
 
 /** The installed parts of one kind, as a drop-down list. */
 @Composable
-private fun PartPick(title: String, type: PartType, now: String?, set: (String?) -> Unit) = Pick(
+private fun PartPick(title: String, type: PartType, now: String?, onAdd: (() -> Unit)? = null, set: (String?) -> Unit) = Pick(
     title,
     listOf(recommended()) + (if (type == PartType.DRIVER) listOf(Option<String?>(Components.PHONE_DRIVER, Components.PHONE_DRIVER)) else emptyList()) +
         Components.list(type).map { Option<String?>(it.name, it.name, if (it.ours) "Built in" else "Added") } + if (type == PartType.VKD3D) listOf(Option<String?>(Components.NONE, Components.NONE)) else emptyList(),
-    now,
+    now, onAdd = onAdd,
 ) { set(it) }
 
 /** The refresh rates of the display at its present size. */
@@ -360,7 +363,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
 }
 
 @Composable
-fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
+fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit, files: (() -> Unit) -> Unit) {
     var game by remember { mutableStateOf(start) }
     var open by remember { mutableStateOf("") }
     var tab by remember { mutableIntStateOf(0) }
@@ -369,9 +372,17 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
     val rates = remember { rates(activity) }
     fun keep(how: (GameEntry) -> GameEntry) { Library.change(game.id, how)?.let { game = it } }
     fun save(how: (GameEntry) -> GameEntry) { keep(how); open = "" }
+    // A component is being added for this game; the sheet it was asked for from comes back after that.
+    var newPart by remember { mutableStateOf<PartType?>(null) }
+    var forEffects by remember { mutableStateOf(false) }
+    var lastPart by remember { mutableStateOf<PartType?>(null) }
+    fun add(t: PartType, effects: Boolean = false) = files { newPart = t; forEffects = effects; lastPart = t }
+    val wanted = newPart
 
     val slot = Slot.entries.firstOrNull { it.name == open }
     when {
+        // It is there for every game then, but only this one changes to it.
+        wanted != null -> AddComponent(activity, wanted, { newPart = null }) { p -> keep { if (forEffects) it.copy(lookDriver = p.name) else it.copy(parts = it.parts + (p.type to p.name)) } }
         slot != null -> ArtChooser(game, slot, { open = "" }) { game = it }
         open == "lossless" -> LosslessPicker({ open = "" }) { f ->
             open = ""
@@ -389,9 +400,9 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         open == "saves" -> SavesSheet(activity, game, { open = "" }) { g -> keep { it.copy(saveFolder = g.saveFolder) } }
         open == "name" -> TextSheet("Name", game.name, { open = "" }) { n -> if (n.isNotBlank()) save { it.copy(name = n.trim()) } else open = "" }
         open == "arguments" -> TextSheet("Start options", game.arguments, { open = "" }) { n -> save { it.copy(arguments = n.trim()) } }
-        open == "directx" -> DirectXSheet(game, { open = "" }, keep = { how -> keep(how) })
+        open == "directx" -> DirectXSheet(game, { open = "" }, { add(PartType.DXVK) }, keep = { how -> keep(how) })
         open == "mali" -> MaliSheet(game, { open = "" }, keep = { how -> keep(how) })
-        open == "translator" -> TranslatorSheet(Translation(game) { how -> keep(how) }, { open = "" })
+        open == "translator" -> TranslatorSheet(Translation(game) { how -> keep(how) }, { open = ""; lastPart = null }, { add(it) }, lastPart)
         open == "variables" -> VariablesSheet(game.variables, { open = "" }) { n -> keep { it.copy(variables = n) } }
         open == "cores" -> CoresSheet(game.cores, game.coresSeen ?: Settings.coresSeen, remember(game.id) { game.copy(cores = null).let { g -> Cores.plan(g)?.cores ?: com.directgames.core.CpuCores.read().map { it.index } } }, { open = "" }, { v -> keep { it.copy(coresSeen = v) } }) { v -> keep { it.copy(cores = v) } }
         open == "remove" -> {
@@ -423,7 +434,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
         }
         else -> { val tabs = listOf("Game", "Store", "Controls", "Frames", "Picture", "System", "Art").filter { it != "Store" || game.origin != null }
         Sheet(game.name, onClose, tabs = tabs, tab = tab, onTab = { tab = it }) {
-            @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t]) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
+            @Composable fun part(t: PartType) = PartPick(t.title, t, game.parts[t], { add(t) }) { n -> keep { it.copy(parts = if (n == null) it.parts - t else it.parts + (t to n)) } }
             when (tabs[tab]) {
                 "Store" -> StoreLines(activity, game, onClose) { o -> keep { it.copy(origin = it.origin?.copy(options = o)) } }
                 "Game" -> {
@@ -457,7 +468,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit) {
                     part(PartType.VKD3D)
                     part(PartType.WINE)
                     Line(TRANSLATOR, Translation(game).says) { open = "translator" }
-                    PartPick("Effects driver", PartType.DRIVER, game.lookDriver) { n -> keep { it.copy(lookDriver = n) } }
+                    PartPick("Effects driver", PartType.DRIVER, game.lookDriver, { add(PartType.DRIVER, effects = true) }) { n -> keep { it.copy(lookDriver = n) } }
                     Pick("Sync", listOf(recommended()) + syncs, game.sync) { v -> keep { it.copy(sync = v) } }
                     Line("Processor cores", coresSay(game.cores)) { open = "cores" }
                     Line("Open desktop") { onClose(); GameActivity.open(activity, game, desktop = true) }
