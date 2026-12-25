@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 7:05 AM EST — Automatic per game: cores, known fixes; list of variables; files in file managers (branch feat/automatic, in work)
+## 2026-12-25 7:01 AM EST — Automatic per game: cores, known fixes; list of variables; files in file managers (branch feat/automatic, in work)
 - Owner's yes at 6:52; his rule at 6:53: everything works by itself with the best setting, the pages are for those who want to tinker.
 - text/fixes.txt: 125 entries from Proton's start script (by Steam number or name). On 8 cores its limits of 8 and more change nothing; DiRT and Outcast get 4, Command & Conquer 1.
 - Processor cores (Options > System, Settings > Games, Tasks > Performance): Automatic, All, Fast ones (70 % of the fastest and more), Own. taskset puts the game on them, WINE_CPU_TOPOLOGY tells Windows; put on again after a pause.
