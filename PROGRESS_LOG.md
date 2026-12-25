@@ -27,7 +27,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - 32-bit Wine files rebuilt with GCC (the 12 that scanners disliked): scan running, only crypt32.dll still disliked by the Bitdefender family so far.
 - Scan of the whole app with 12 rebuilt 32-bit Wine files: 7 of 58, all repeating Bitdefender's guess, for crypt32.dll and bcrypt.dll. Built with -O1, -O3, -Os or with another maker's name they are disliked all the same. Owner: everything stays in the app for now; whether Wine is loaded at the first start (as Bannerlator does, whose app holds no Wine) is decided another time. The release job stops at such alarms, so that has to be decided before 0.5.
 - Owner, 12:13 AM EST: merge and release. 0.5 is released with the parts of 0.4 (parts-7bbb1ef3); the labelled and the rebuilt Wine files wait, as they do not make the scan clean. The eight scanners with Bitdefender's guess are in pack/virustotal-known with the reason, and the release page says it.
-- Resume: green app run of this commit, main to it, release.yml with tag v0.5, check the files, install 0.5 on the Odin; the tester's log of f30d9e9d is still to come.
+- App run 51730260203 (9645a744) green, merged to main (backup refs/backup/20261225/main-before-0.5 = 97b3c643). First release run cancelled: owner, 12:18 AM EST, "skip the virus scan for now". release.yml has a switch for it now (scan, on by default) and takes a green run that differs only in texts; 0.5 does not claim to have been scanned.
+- Resume: release.yml with run 51730260203, tag v0.5, scan off; check the files, install 0.5 on the Odin; the tester's log of f30d9e9d is still to come.
 
 ## 2026-12-24 8:30 PM EST — 0.4 released (main cd232f64, tag v0.4, Latest)
 

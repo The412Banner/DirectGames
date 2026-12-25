@@ -16,7 +16,6 @@ Some phones give full speed only to games and test programs they know by name. T
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
 - **33 languages**, chosen at the first start.
 - **Updates inside the app**, with a few lines about what is new, read from this page's releases.
-- **Checked by VirusTotal** before every release; the result is linked there.
 - **Mostly Rust.** The screen engine, the Vulkan layer and the store connections are written in Rust. The interface is Kotlin.
 
 ## What it can do

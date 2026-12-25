@@ -6,6 +6,7 @@ on:
     inputs:
       run: { description: 'Number of the green app run', required: true }
       tag: { description: 'Tag, v0.1 for example', required: true }
+      scan: { description: 'Have VirusTotal look at the app first', type: boolean, default: true }
 permissions:
   contents: write
   actions: read
@@ -15,8 +16,13 @@ jobs:
     env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ inputs.tag }}', RUN: '${{ inputs.run }}' }
     steps:
       - uses: actions/checkout@v4
-      - name: Only a green run of this very commit
-        run: test "$(gh run view "$RUN" --json conclusion,headSha -q '.conclusion+" "+.headSha')" = "success $GITHUB_SHA"
+        with: { fetch-depth: 0 }
+      # Texts may have changed since; what the app is made of may not.
+      - name: Only a green run of what is here
+        run: |
+          read -r end sha < <(gh run view "$RUN" --json conclusion,headSha -q '.conclusion+" "+.headSha')
+          test "$end" = success
+          git diff --exit-code --stat "$sha" "$GITHUB_SHA" -- . ':!docs' ':!README.md' ':!PROGRESS_LOG.md' ':!.github'
       - name: Highlights for the app's own update page
         run: |
           python3 - "docs/releases/${TAG#v}.md" <<'E'
@@ -57,11 +63,13 @@ jobs:
             echo "$v $p"; unzip -lv "$f" | awk '{print $7, $8}' | grep -v META-INF | sha256sum
           done < <(echo "plain com.directgames"; cat pack/variants)
           rm "$DG_KEYSTORE"
+      - name: Release text
+        run: cp "docs/releases/${TAG#v}.md" "$RUNNER_TEMP/notes.md"
       # Nothing is published before the app was looked at and is clean. The variants differ from it only in their name.
       - name: VirusTotal
+        if: inputs.scan
         env: { VT_API_KEY: '${{ secrets.VT_API_KEY }}' }
         run: |
-          cp "docs/releases/${TAG#v}.md" "$RUNNER_TEMP/notes.md"
           python3 -I pack/virustotal.py "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/files/DirectGames-${TAG#v}.apk"
       - name: Publish
         run: |
