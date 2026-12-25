@@ -60,6 +60,8 @@ pub struct Session {
     live: Mutex<Option<Line>>,
     joining: Mutex<()>,
     aside: AtomicBool,
+    /// The servers of the last connection, the one that answered first.
+    near: Mutex<Vec<String>>,
     /// Pushed messages (friends, chat) go here.
     pub heard: Mutex<Option<Heard>>,
     servers: Box<dyn Fn(u32) -> Vec<String> + Send + Sync>,
@@ -75,10 +77,16 @@ fn servers(cell: u32) -> Vec<String> {
     all.iter().map(|s| s.websocket_url()).filter(|u| !u.is_empty()).collect()
 }
 
+/// "wss://name:port/cmsocket/" as "name:port".
+fn place(url: &str) -> Option<String> {
+    let host = url.split_once("://").map_or(url, |u| u.1).split('/').next().filter(|h| !h.is_empty())?;
+    Some(if host.contains(':') { host.into() } else { format!("{host}:443") })
+}
+
 impl Session {
     pub fn new(vault: Arc<dyn Vault>) -> Arc<Session> { Session::with(vault, Box::new(servers), Box::new(|| Box::new(crate::ws_connection::WsConnection::new()))) }
     pub fn with(vault: Arc<dyn Vault>, servers: Box<dyn Fn(u32) -> Vec<String> + Send + Sync>, transport: Box<dyn Fn() -> Box<dyn Transport> + Send + Sync>) -> Arc<Session> {
-        Arc::new_cyclic(|me| Session { vault, kept: Mutex::new(None), live: Mutex::new(None), joining: Mutex::new(()), aside: AtomicBool::new(false), heard: Mutex::new(None), servers, transport, me: me.clone() })
+        Arc::new_cyclic(|me| Session { vault, kept: Mutex::new(None), live: Mutex::new(None), joining: Mutex::new(()), aside: AtomicBool::new(false), near: Mutex::new(vec![]), heard: Mutex::new(None), servers, transport, me: me.clone() })
     }
 
     // ---- what is kept
@@ -102,7 +110,8 @@ impl Session {
 
     /// Connects without signing in.
     pub fn open(&self, stop: &AtomicBool) -> Res<Line> {
-        for url in (self.servers)(self.kept("cell").as_u64().unwrap_or(0) as u32) {
+        let all = (self.servers)(self.kept("cell").as_u64().unwrap_or(0) as u32);
+        for url in &all {
             if stop.load(Ordering::Relaxed) { return Err(Wrong::Stopped); }
             let l = Line { rt: CMClientRuntime::new(Arc::new(CMClientCore::default()), (self.transport)()), said: Default::default() };
             l.rt.set_auto_persona_online(self.social());
@@ -110,7 +119,10 @@ impl Session {
             l.rt.set_on_client_message(move |kind, _, body| { if let Some(s) = me.upgrade() { s.hear(kind, body, &said); } });
             let (me, core) = (self.me.clone(), Arc::downgrade(l.rt.core()));
             l.rt.set_on_state(move |state| if state == ClientState::Disconnected { if let (Some(s), Some(c)) = (me.upgrade(), core.upgrade()) { s.lost(&c); } });
-            if l.rt.connect(&url) && l.wait(10, stop, |l| l.state() != ClientState::Connecting) && l.state() == ClientState::Connected { return Ok(l); }
+            if l.rt.connect(url) && l.wait(10, stop, |l| l.state() != ClientState::Connecting) && l.state() == ClientState::Connected {
+                *self.near.lock().unwrap() = std::iter::once(url).chain(all.iter().filter(|u| *u != url)).filter_map(|u| place(u)).collect();
+                return Ok(l);
+            }
             l.rt.disconnect();
         }
         Err(if stop.load(Ordering::Relaxed) { Wrong::Stopped } else { says("No connection to Steam") })
@@ -160,6 +172,9 @@ impl Session {
         }
         Err(says("Steam does not answer"))
     }
+
+    /// Servers that are known to answer from here, as "name:port", best first.
+    pub fn near(&self) -> Vec<String> { self.near.lock().unwrap().clone() }
 
     /// Closes the connection; the sign-in stays.
     pub fn drop_line(&self) {

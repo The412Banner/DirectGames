@@ -463,6 +463,7 @@ fn achievements_friends_and_stepping_aside() {
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert_eq!(*w.status.lock().unwrap(), [1, 0]);
 
+    assert_eq!(s.s.near(), ["made.up:443"]);
     // While Steam's own client plays, ours keeps away; then it is back by itself.
     go("pause", json!({})).unwrap();
     assert!(!s.s.online());

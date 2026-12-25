@@ -41,7 +41,7 @@ impl Steam {
         let input = match start.options.get("input").and_then(Value::as_str) { Some("on") => Input::On, Some("off") => Input::Off, _ => Input::Auto };
         let (actions, kind) = if lite && input != Input::Off { self.lib.info(&self.s, app, false).map(|i| info::controller(&i)).unwrap_or_default() } else { Default::default() };
         let game = Game {
-            parts, controller: Controller { input, actions, kind },
+            servers: if lite { self.s.near() } else { vec![] }, parts, controller: Controller { input, actions, kind },
             app, title: f.title, folder: f.dir, depots: f.depots, vac: f.vac, language: if lite { f.client_language } else { f.language.clone() }, shared: f.sources.into_iter().map(|s| (s.0, s.1)).collect(), achievements: f.achievements.clone(), dlc: f.dlc,
         };
         let (social, all, language) = (self.social.clone(), f.achievements, f.language);

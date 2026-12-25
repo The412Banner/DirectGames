@@ -20,7 +20,7 @@ pub struct Account { pub name: String, pub id: u64, pub token: String }
 
 /// What is known of the game. `folder` is Valve's name for its folder, `depots` "depot:manifest:size,...".
 #[derive(Default)]
-pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, pub controller: Controller, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)>, /** Steam's shared Windows parts: their build and depot, manifest, size. */ pub parts: Option<(String, Vec<(u32, u64, u64)>)> }
+pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, pub controller: Controller, /** Steam's servers that answer from here, "name:port". */ pub servers: Vec<String>, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)>, /** Steam's shared Windows parts: their build and depot, manifest, size. */ pub parts: Option<(String, Vec<(u32, u64, u64)>)> }
 
 const STEAM: &str = "C:\\Program Files (x86)\\Steam";
 
@@ -114,6 +114,11 @@ pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Op
     env("WN_STEAM_VAC", if game.vac { "1" } else { "0" }.into());
     env("WN_STEAM_LANGUAGE", game.language.clone());
     if !game.depots.is_empty() { env("WN_STEAM_DEPOTS", game.depots.clone()); }
+    // Steam's client looks for a server by itself, and on some networks that fails while ours has long found one.
+    if !game.servers.is_empty() {
+        write(&steam.join("config/cmlist.json"), &json!({ "datacenter": "", "cm_list": game.servers.iter().map(|s| json!({ "endpoint": s })).collect::<Vec<_>>() }).to_string())?;
+        env("WN_STEAM_CMLIST", format!("{STEAM}\\config\\cmlist.json"));
+    }
     if let Some(l) = layout {
         let name = format!("steamlite_controller_{}.vdf", game.app);
         write(&steam.join(&name), &l)?;
@@ -434,11 +439,15 @@ mod tests {
         let (mut s, mut g, d) = game();
         let me = Account { name: "player".into(), id: 76561197960265728 + 77, token: "secret".into() };
         let steam = d.join("prefix/drive_c/Program Files (x86)/Steam");
+        g.servers = vec!["cmp1-fra1.steamserver.net:443".into(), "cmp2-fra1.steamserver.net:27021".into()];
         let mut go = |g: &Game| {
             s.env.clear();
             lite(&mut s, &me, g, true, None, &Quiet::default()).unwrap();
             let own = fs::read_to_string(steam.join("userdata/77/config/localconfig.vdf")).unwrap();
             assert!(crate::vdf::parse_text(own.as_bytes()).is_some() && own.contains("EnableGameOverlay"), "{own}");
+            let list: Value = serde_json::from_slice(&fs::read(steam.join("config/cmlist.json")).unwrap()).unwrap();
+            assert_eq!(list["cm_list"], json!([{ "endpoint": "cmp1-fra1.steamserver.net:443" }, { "endpoint": "cmp2-fra1.steamserver.net:27021" }]));
+            assert!(s.env.iter().any(|e| e.0 == "WN_STEAM_CMLIST" && e.1.ends_with("\\Steam\\config\\cmlist.json")));
             let on = s.env.contains(&("WN_STEAM_INPUT".into(), "1".into()));
             assert_eq!(on, !own.contains("SteamController_XBoxSupport"), "{own}");
             on.then(|| fs::read_to_string(steam.join("steamlite_controller_440.vdf")).unwrap())
