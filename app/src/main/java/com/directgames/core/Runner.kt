@@ -20,10 +20,10 @@ class Runner private constructor(private val process: Process, private val env: 
     /** Whether a program that is not one of Wine's own helpers is running. */
     fun gameRuns(without: Set<String> = emptySet()): Boolean = programs().any { it !in helpers && it !in without }
 
-    /** The names of all Windows programs that run in this Windows. */
     /** The game gets its controller from Steam's client. */
     val asksSteam get() = env["WN_STEAM_INPUT"] == "1"
 
+    /** The names of all Windows programs that run in this Windows. */
     private fun programs() = processes(env.getValue("WINEPREFIX")).map { pid ->
         runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
     }.filter { it.endsWith(".exe") }

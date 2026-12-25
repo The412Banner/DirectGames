@@ -4,6 +4,15 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 4:40 PM EST: Steam Input, log privacy, network card, hand-over to SteamLite (feat/steam-input, on main by the owner's word, no release yet)
+- Steam Input: Left 4 Dead 2 had no controls. It never reads a controller itself but asks Steam for it, and nobody had switched that on in SteamLite (Bannerlator has a switch per game). Now automatic: a game that brings its own list of actions, or one of Valve's engine (bin/inputsystem.dll names SteamInput) that Steam knows a controller layout for; Store tab: Automatic, On, Off. Layouts: the game's own, else Valve's templates from the SteamLite package. First try still failed: Steam gives out the layout before the game starts, and our on-screen controller was plugged in at the first touch only. For these games place 1 now counts as plugged in from the start.
+- Proven on the Red Magic (d0cef846, sha 18d6a741): Left 4 Dead 2 with on-screen controls, online on "CORE-SS :: US Coop", 24 players, whose server answers VAC on: the first VAC server joined from DirectGames. Counter-Strike: Source: 28 minutes on a server, 189 pictures a second on average.
+- Logs: SteamLite's log held the phone's public address inside what it says about the sign-in (ip_subject, ip_confirmer); it was not taken out in 0.4 to 0.7. Now it is.
+- Network cards: Android 17 hides their addresses (SIOCGIFHWADDR refused), so games saw cards of no kind without an address. The kind now comes from the card's flags, the address is made up from a random number kept in the app (DG_NETWORK_ID).
+- Hand-over: a Steam connection of the app that was just being made when a game started could still finish and push SteamLite out. It gives way now.
+- Brawlhalla says "Incorrect version" and stays offline. Not found: files, version, address, translator (Cross86 the same) are ruled out, and DroidDeck shows the same on this phone and Wi-Fi. Next: another connection.
+- Parts parts-a5c4a725. App run 51846541324.
+
 ## 2026-12-25 2:19 PM EST: 0.7 is out
 Owner, 2:17 PM: "skip virus checks for now on". release.yml's scan is off unless asked for (91ff3529). Release run 51835294240, app run 51831245815, parts-ff4a6f54.
 Checked on the public file: Latest, tag v0.7 == 91ff3529, 7 files, com.directgames 0.7 (30), own key, parts as built, sha 83cf8dbf (the same app the scan looked at).
