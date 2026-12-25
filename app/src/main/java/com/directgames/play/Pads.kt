@@ -52,8 +52,7 @@ class Pads(private val context: Context) {
         var keys = 0
         var hat = 0
         val axes = FloatArray(6)
-        /** This pad's triggers arrive as buttons. */
-        var digital = false
+        val triggers = Triggers()
         var vibrating = false
     }
 
@@ -71,10 +70,7 @@ class Pads(private val context: Context) {
         places.indexOfFirst { it.device == device }.let { if (it >= 0) return it }
         val free = places.indexOfFirst { p -> p.device.let { it == null || InputDevice.getDevice(it) == null } }
         if (free < 0) return -1
-        places[free] = State().apply {
-            this.device = device
-            digital = InputDevice.getDevice(device)?.motionRanges?.none { it.axis == MotionEvent.AXIS_LTRIGGER || it.axis == MotionEvent.AXIS_BRAKE } ?: false
-        }
+        places[free] = State().apply { this.device = device }
         open(free)
         publish(free)
         return free
@@ -148,7 +144,7 @@ class Pads(private val context: Context) {
         when {
             bit >= 0 -> p.buttons = if (down) p.buttons or (1 shl bit) else p.buttons and (1 shl bit).inv()
             direction != 0 -> p.keys = if (down) p.keys or direction else p.keys and direction.inv()
-            p.digital -> p.axes[trigger] = if (down) 1f else 0f
+            else -> { p.triggers.key(trigger - 4, down); p.triggers.put(p.axes) }
         }
         publish(n)
         return true
@@ -164,10 +160,8 @@ class Pads(private val context: Context) {
         p.axes[1] = e.getAxisValue(MotionEvent.AXIS_Y)
         p.axes[2] = e.getAxisValue(if (has(MotionEvent.AXIS_Z)) MotionEvent.AXIS_Z else MotionEvent.AXIS_RX)
         p.axes[3] = e.getAxisValue(if (has(MotionEvent.AXIS_RZ)) MotionEvent.AXIS_RZ else MotionEvent.AXIS_RY)
-        if (!p.digital) {
-            p.axes[4] = maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE))
-            p.axes[5] = maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS))
-        }
+        p.triggers.axes(maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)), maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)))
+        p.triggers.put(p.axes)
         val x = e.getAxisValue(MotionEvent.AXIS_HAT_X)
         val y = e.getAxisValue(MotionEvent.AXIS_HAT_Y)
         p.hat = (if (y < -0.5f) 1 else 0) or (if (x > 0.5f) 2 else 0) or (if (y > 0.5f) 4 else 0) or (if (x < -0.5f) 8 else 0)
@@ -177,7 +171,7 @@ class Pads(private val context: Context) {
 
     /** Lets go of everything, so that no button stays pressed while the menu is open. */
     fun release() {
-        for ((n, p) in places.withIndex()) if (p.device != null) { if (p.vibrating) vibrate(n, 0, 0, 0); p.buttons = 0; p.keys = 0; p.hat = 0; p.axes.fill(0f); publish(n) }
+        for ((n, p) in places.withIndex()) if (p.device != null) { if (p.vibrating) vibrate(n, 0, 0, 0); p.buttons = 0; p.keys = 0; p.hat = 0; p.axes.fill(0f); p.triggers.release(); publish(n) }
     }
 
     fun close() {
@@ -226,4 +220,24 @@ class Pads(private val context: Context) {
             if (stop) v.cancel() else v.vibrate(effect(maxOf(strong, weak), ms))
         }
     }
+}
+
+/**
+ * The two triggers of a controller. Some send how far they are pressed, some only that they are, and
+ * some say they do the first and then do the second (Retroid's, by a setting of the device). So what
+ * counts is what arrives: the presses, until a trigger has shown that it can do more.
+ */
+internal class Triggers {
+    private val now = FloatArray(2)
+    private var fine = false
+
+    fun axes(left: Float, right: Float) {
+        if (!fine && maxOf(left, right) < 0.02f) return
+        fine = true
+        now[0] = left; now[1] = right
+    }
+
+    fun key(which: Int, down: Boolean) { if (!fine) now[which] = if (down) 1f else 0f }
+    fun release() = now.fill(0f)
+    fun put(into: FloatArray) { into[4] = now[0]; into[5] = now[1] }
 }

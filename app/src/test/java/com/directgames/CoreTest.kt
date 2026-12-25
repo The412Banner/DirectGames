@@ -288,6 +288,22 @@ class CoreTest {
         return b.array()
     }
 
+    @Test fun `triggers count by what they send`() {
+        val a = FloatArray(6)
+        // Says it can tell how far, sends presses only; the sticks move meanwhile.
+        com.directgames.play.Triggers().apply {
+            axes(0f, 0f); key(0, true); axes(0f, 0f); put(a); assertEquals(1f, a[4]); assertEquals(0f, a[5])
+            key(1, true); key(0, false); put(a); assertEquals(0f, a[4]); assertEquals(1f, a[5])
+            release(); put(a); assertEquals(0f, a[5])
+        }
+        // Sends both: how far it is pressed wins, and a press later on does not make it full.
+        com.directgames.play.Triggers().apply {
+            key(0, true); axes(0.3f, 0f); put(a); assertEquals(0.3f, a[4])
+            axes(0f, 0f); put(a); assertEquals(0f, a[4])
+            key(1, true); axes(0f, 0.1f); put(a); assertEquals(0.1f, a[5])
+        }
+    }
+
     @Test fun `a dot net program is known by its header`() {
         val plain = File(temp.root, "plain.exe").apply { writeBytes(program("KERNEL32.dll")) }
         val net = File(temp.root, "net.exe").apply { writeBytes(program("mscoree.dll").also { java.nio.ByteBuffer.wrap(it).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(88 + 96 + 14 * 8, 0x1100) }) }
