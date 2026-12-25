@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "В момента не може да се провери за актуализации",
 "The update is damaged": "Актуализацията е повредена",
 "The update could not be installed": "Актуализацията не можа да се инсталира",
+"Tasks": "Задачи",
+"End task": "Край на задачата",
 "Full": "Пълно",
 "Tiles": "Плочки",
 "Pill": "Хапче",

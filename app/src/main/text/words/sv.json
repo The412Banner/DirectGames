@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "Det går inte att söka efter uppdateringar just nu",
 "The update is damaged": "Uppdateringen är skadad",
 "The update could not be installed": "Uppdateringen kunde inte installeras",
+"Tasks": "Uppgifter",
+"End task": "Avsluta aktivitet",
 "Full": "Fullständig",
 "Tiles": "Brickor",
 "Pill": "Kapsel",

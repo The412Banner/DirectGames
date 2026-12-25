@@ -25,6 +25,30 @@ class Runner private constructor(private val process: Process, private val env: 
         runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
     }.filter { it.endsWith(".exe") }
 
+    private var looked = 0L
+    private var spent = emptyMap<Int, Long>()
+
+    /** The Windows programs that run, in the order in which they came. */
+    @Synchronized fun tasks(): List<Task> {
+        val now = System.nanoTime()
+        val hundredths = (now - looked) / 1e7 * Runtime.getRuntime().availableProcessors()
+        val used = HashMap<Int, Long>()
+        val all = processes(env.getValue("WINEPREFIX")).sorted().mapNotNull { pid ->
+            val name = runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/')
+            if (!name.endsWith(".exe", true)) return@mapNotNull null
+            val time = runCatching { File("/proc/$pid/stat").readText().substringAfterLast(") ").split(' ').let { it[11].toLong() + it[12].toLong() } }.getOrNull() ?: return@mapNotNull null
+            val memory = runCatching { File("/proc/$pid/status").readLines().first { it.startsWith("VmRSS") }.filter { it.isDigit() }.toLong() / 1024 }.getOrDefault(0)
+            used[pid] = time
+            Task(pid, name, memory, spent[pid]?.let { ((time - it) / hundredths).toFloat().coerceIn(0f, 1f) }, name.lowercase() in helpers)
+        }
+        looked = now
+        spent = used
+        return all
+    }
+
+    /** Ends one program at once, as Windows' own task manager does. */
+    fun end(t: Task) { if (t.pid in processes(env.getValue("WINEPREFIX"))) android.os.Process.killProcess(t.pid) }
+
     /** What every program does right now: the time it has used, its memory, and the threads that have worked most. For the logs: it tells a game that waits from one that is busy. */
     fun doing(): String {
         // utime and stime are in hundredths of a second (proc(5), fields 14 and 15); the name before them may hold anything.
@@ -350,3 +374,6 @@ class Runner private constructor(private val process: Process, private val env: 
         fun killLeftovers(prefix: String) = processes(prefix).forEach { android.os.Process.killProcess(it) }
     }
 }
+
+/** A Windows program that runs. [memory] in MB; [busy]: its share of the whole processor, null at the first look; [own]: a part of Windows itself. */
+class Task(val pid: Int, val name: String, val memory: Long, val busy: Float?, val own: Boolean)

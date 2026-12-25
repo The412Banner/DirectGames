@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "لا يمكن البحث عن تحديثات الآن",
 "The update is damaged": "التحديث تالف",
 "The update could not be installed": "تعذّر تثبيت التحديث",
+"Tasks": "المهام",
+"End task": "إنهاء المهمة",
 "Full": "كامل",
 "Tiles": "مربعات",
 "Pill": "كبسولة",

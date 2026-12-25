@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "现在无法检查更新",
 "The update is damaged": "更新文件已损坏",
 "The update could not be installed": "无法安装更新",
+"Tasks": "任务",
+"End task": "结束任务",
 "Full": "完整",
 "Tiles": "磁贴",
 "Pill": "胶囊",

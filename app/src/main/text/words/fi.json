@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "Päivityksiä ei voi tarkistaa juuri nyt",
 "The update is damaged": "Päivitys on vioittunut",
 "The update could not be installed": "Päivitystä ei voitu asentaa",
+"Tasks": "Tehtävät",
+"End task": "Lopeta tehtävä",
 "Full": "Täysi",
 "Tiles": "Ruudut",
 "Pill": "Kapseli",

@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "지금은 업데이트를 확인할 수 없습니다",
 "The update is damaged": "업데이트가 손상되었습니다",
 "The update could not be installed": "업데이트를 설치하지 못했습니다",
+"Tasks": "작업",
+"End task": "작업 끝내기",
 "Full": "전체",
 "Tiles": "타일",
 "Pill": "알약형",

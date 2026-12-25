@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.directgames.core.Look
+import com.directgames.core.Task
 import com.directgames.ui.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -210,6 +211,25 @@ class MenuTest {
         rule.runOnIdle { open = false }; settle()
         rule.runOnIdle { open = true }; settle()
         assertEquals(first, at(0), 2f)
+    }
+
+    @Test fun `running programs can be ended, Windows' own cannot`() {
+        var ended = 0
+        var tasks by mutableStateOf(listOf(Task(100, "explorer.exe", 76, 0f, true), Task(200, "TheMessenger.exe", 580, 0.123f, false), Task(300, "Launcher.exe", 1536, null, false)))
+        open { TaskList(tasks) { t -> ended = t.pid; tasks = tasks - t } }
+        title("TheMessenger.exe")
+        rule.onNodeWithText("12 % · 580 MB").assertExists()
+        rule.onNodeWithText("1.5 GB").assertExists()
+        rule.onNodeWithText("explorer.exe").assertDoesNotExist()
+        press(Key.DirectionDown); press(Key.DirectionCenter); press(Key.DirectionDown)
+        title("End task"); tidy("open"); shot("tasks")
+        press(Key.DirectionCenter)
+        assertEquals(300, ended)
+        rule.onNodeWithText("Launcher.exe").assertDoesNotExist()
+        rule.onNodeWithText("Background").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("explorer.exe").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("End task").assertDoesNotExist()
+        shot("tasks-windows")
     }
 
     @Test fun `cards come in over the game and leave by themselves`() {

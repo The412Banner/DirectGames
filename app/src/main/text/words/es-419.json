@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "No se pueden buscar actualizaciones en este momento",
 "The update is damaged": "La actualización está dañada",
 "The update could not be installed": "No se pudo instalar la actualización",
+"Tasks": "Tareas",
+"End task": "Finalizar tarea",
 "Full": "Completo",
 "Tiles": "Mosaicos",
 "Pill": "Píldora",

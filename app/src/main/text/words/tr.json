@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "Güncellemeler şu anda denetlenemiyor",
 "The update is damaged": "Güncelleme bozuk",
 "The update could not be installed": "Güncelleme yüklenemedi",
+"Tasks": "Görevler",
+"End task": "Görevi sonlandır",
 "Full": "Tam",
 "Tiles": "Döşemeler",
 "Pill": "Hap",

@@ -57,8 +57,8 @@ class GameActivity : ComponentActivity() {
     var menu by mutableStateOf(false)
     /** The menu opens again as it was left. */
     val picks = Picks()
-    val lines = List(6) { t -> LineMemory(Settings.menuLine(t)) }
-    val places = List(6) { ListPlace() }
+    val lines = List(7) { t -> LineMemory(Settings.menuLine(t)) }
+    val places = List(7) { ListPlace() }
     var problem by mutableStateOf<String?>(null); private set
     var hudSize by mutableStateOf(Settings.hud); private set
     var limit by mutableStateOf(0); private set
@@ -273,6 +273,9 @@ class GameActivity : ComponentActivity() {
             ui.post { if (ending) finish() else { problem = e.message ?: "The game did not start"; loading = false } }
         }
     }
+
+    fun tasks() = runner?.tasks().orEmpty()
+    fun end(t: com.directgames.core.Task) { runner?.let { r -> thread(name = "task") { r.end(t) } } }
 
     /** Hands over what is known about this start. */
     fun shareLogs() {

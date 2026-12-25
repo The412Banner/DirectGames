@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "Impossible de vérifier les mises à jour pour le moment",
 "The update is damaged": "La mise à jour est endommagée",
 "The update could not be installed": "La mise à jour n'a pas pu être installée",
+"Tasks": "Tâches",
+"End task": "Fin de tâche",
 "Full": "Complet",
 "Tiles": "Tuiles",
 "Pill": "Pastille",

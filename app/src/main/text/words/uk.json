@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "Зараз не вдається перевірити оновлення",
 "The update is damaged": "Оновлення пошкоджено",
 "The update could not be installed": "Не вдалося встановити оновлення",
+"Tasks": "Завдання",
+"End task": "Завершити завдання",
 "Full": "Повний",
 "Tiles": "Плитки",
 "Pill": "Плашка",

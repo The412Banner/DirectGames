@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "現在アップデートを確認できません",
 "The update is damaged": "アップデートが破損しています",
 "The update could not be installed": "アップデートをインストールできませんでした",
+"Tasks": "タスク",
+"End task": "タスクの終了",
 "Full": "フル",
 "Tiles": "タイル",
 "Pill": "ピル",

@@ -667,6 +667,8 @@
 "Updates cannot be checked right now": "Der kan ikke søges efter opdateringer lige nu",
 "The update is damaged": "Opdateringen er beskadiget",
 "The update could not be installed": "Opdateringen kunne ikke installeres",
+"Tasks": "Opgaver",
+"End task": "Afslut opgave",
 "Full": "Fuld",
 "Tiles": "Felter",
 "Pill": "Pille",
