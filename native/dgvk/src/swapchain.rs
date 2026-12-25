@@ -35,17 +35,7 @@ const DISPLAY: u64 = 1 << 11;
 const CPU_READ: u64 = 3;
 /// Read by the processor now and then: such a buffer is laid out in plain rows.
 const PLAIN: u64 = 2;
-
-/// Mesa's drivers for chips other than Adreno do not know in which compressed form the phone lays out a
-/// display buffer. They draw plain rows into it, the display unpacks them, and the picture is scrambled
-/// (Mali-G57 with PanVK). The makers' own drivers know their phone's forms. DG_PLAIN = 0 or 1 decides for tests.
-pub fn plain(driver: vk::DriverId) -> bool {
-    match std::env::var("DG_PLAIN").as_deref() {
-        Ok("0") => false,
-        Ok("1") => true,
-        _ => matches!(driver, vk::DriverId::MESA_PANVK | vk::DriverId::MESA_RADV),
-    }
-}
+pub use dgdriver::plain;
 
 /// Android's number for a Vulkan format, or None when the display cannot take it.
 fn buffer_format(f: vk::Format) -> Option<u32> {

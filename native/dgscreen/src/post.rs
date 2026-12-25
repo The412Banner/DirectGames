@@ -159,6 +159,8 @@ struct Gpu {
     fg: FrameGen,
     since: Instant,
     done_frames: u32,
+    /// Display buffers in plain rows, see dgdriver::plain.
+    plain: bool,
 }
 
 fn vulkan_format(android: u32) -> Option<vk::Format> {
@@ -248,13 +250,16 @@ impl Gpu {
         control.set_order(FxOrder::FrameGenFirst);
         let mut fx = EffectsChain::new(FxDevice::new(&instance, &dev, gpu, family), control);
         fx.set_formats(SCENE, SCENE);
-        log(&format!("effects and frame generation ready ({})", driver.how));
+        let mut maker = vk::PhysicalDeviceDriverProperties::default();
+        instance.get_physical_device_properties2(gpu, &mut vk::PhysicalDeviceProperties2::default().push_next(&mut maker));
+        let plain = dgdriver::plain(maker.driver_id);
+        log(&format!("effects and frame generation ready ({}){}", driver.how, if plain { ", buffers in plain rows" } else { "" }));
         Ok(Gpu {
             memory: instance.get_physical_device_memory_properties(gpu),
             buffers: ash::android::external_memory_android_hardware_buffer::Device::new(&instance, &dev),
             fds: ash::khr::external_semaphore_fd::Device::new(&instance, &dev),
             _entry: entry, instance, dev, queue, family, foreign, slots, serial: 0, games: HashMap::new(), outs: Vec::new(), out_size: (0, 0), first_out: 0,
-            fx, fg, since: Instant::now(), done_frames: 0,
+            fx, fg, since: Instant::now(), done_frames: 0, plain,
         })
     }
 
@@ -335,7 +340,7 @@ impl Gpu {
             return Some(n);
         }
         if self.outs.len() >= OUTS { return None; }
-        let buffer = Buffer::rendered(self.out_size.0, self.out_size.1)?;
+        let buffer = Buffer::rendered(self.out_size.0, self.out_size.1, self.plain)?;
         let image = self.import(&buffer, vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::COLOR_ATTACHMENT).map_err(|e| log(&e)).ok()?;
         self.outs.push(Out { image, buffer, free: false, fence: None });
         Some(self.outs.len() - 1)
