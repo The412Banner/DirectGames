@@ -4,12 +4,15 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 1:05 PM EST: Add button, .NET, triggers, joined with the speed work (branch feat/all-0.7, for main)
+## 2026-12-25 1:05 PM EST: Add button, .NET, triggers, joined with the speed work (feat/all-0.7 c68a6c7f, merged to main)
 Owner, 12:58 PM: "merge all together on main and make new build", and keep it for the next release's description (docs/releases/0.7.md, a draft that grows until the release).
 - Add button below the lists of drivers and other components in a game's options (d7663c8e, owner's wish 12:23 PM). What is added is there for every game; only the game it was added from changes to it. Removing stays in the settings. MenuTest walks to it with the controller.
 - .NET and XNA games (a17f0fdc): a tester's Timespinner log said "mscoree.dll not found"; .NET was switched off and not there. Now Wine Mono 10.4.1 (the version our Wine asks for) is a Windows component, fetched from its own release page when the game's program is a .NET one (known by its header, for 64-bit ones name no .dll), one copy for all games. Each game's Windows is told where it lies (RuntimePath) and has its installer run once. Checked with our Wine and FEX without a display: Mono's own tests, 32-bit 27 + 105, 64-bit 27, all passed.
 - Triggers that only send presses (4ba4066e): Retroid's trigger mode "digital". The device says it can tell how far they are pressed, so presses were ignored. Cause confirmed by the tester (mode "both" worked). Now what arrives counts.
 - Tester logs, Mali-G57 with 94911a50: Tomb Raider runs in DirectX 11 (44-56 a second; its first run stood still after 10 s). Modern Warfare 3 hangs, its main thread waiting for wineserver; so does Crypt of the NecroDancer on a Retroid Duo before its first picture. There driver, esync and FEX's saved code are ruled out by one run each. Cause unknown.
+- App run 51825697589 (c68a6c7f) all green, packed run 51826205566 with parts-ef9e14cb: DirectGames-0.7-test-c68a6c7f.apk, sha a119ba22. Backup refs/backup/20261225/main-before-all-0.7.
+- Last round on the Odin with 07eb6e0, average / slowest 1 %: Vulkan 4118/1824, OpenGL 10307/3196, DirectX 12 7024/2395, 11 5945/1945, 10 6003/2010, 9 7681/2466, 8 7641/2359, 7 8386/2383. DirectX 12 is about 20 % behind Bannerlator (8815), 7 about 3 %; the rest is ahead. 1403922 (the trial of speed hints waits for a steady frame rate) came after this merge and is not in it.
+- First .NET game on a tester's phone (a17f0fdc, Retroid Duo): Timespinner fetched .NET by itself, its own FNA ran and DXVK made the screen buffers; then it stood still like Crypt of the NecroDancer. Both are GOG copies added by hand that load GOG's Galaxy.dll, for which comet is only set up when the game comes from the store. To find out next. The loading screen shows nothing while .NET is unpacked: to improve.
 - Not tried yet: a .NET game's picture, the triggers' new code on a Retroid, the Add button by the owner.
 
 ## 2026-12-25 12:53 PM EST: As fast as Bannerlator in every interface (branch feat/faster-frames)
