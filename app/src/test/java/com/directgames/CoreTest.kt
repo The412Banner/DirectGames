@@ -960,6 +960,15 @@ class CoreTest {
         assertEquals(emptySet<Int>(), s.pick(emptySet(), half, s.least(97)))
         assertEquals(setOf(1), s.pick(emptySet(), half, s.least(35)))
         assertEquals("not known", 0.6, s.least(null), 0.0)
+        // A half idle thread stays only if the game gets faster by it.
+        fun after(fps: Float, share: Double) = com.directgames.play.Speed.Trial().let { t ->
+            t.judge(setOf(1), setOf(1), mapOf(1 to share), 100f)
+            repeat(2) { assertEquals(setOf(1), t.judge(setOf(1), emptySet(), mapOf(1 to share), fps)) }
+            t.judge(setOf(1), emptySet(), mapOf(1 to share), fps) to t.without(mapOf(1 to share)).size
+        }
+        assertEquals(setOf(1) to 1, after(120f, 0.5))
+        assertEquals(emptySet<Int>() to 0, after(101f, 0.5))
+        assertEquals("busy ones are not questioned", setOf(1) to 1, after(90f, 0.9))
         assertTrue(s.holds(118f, 120f, 0) && s.holds(59f, 120f, 0) && s.holds(45f, 120f, 45) && !s.holds(80f, 120f, 0) && !s.holds(0f, 120f, 0))
         assertEquals(setOf(1, 2), s.pick(emptySet(), mapOf(1 to 0.9, 2 to 0.7, 3 to 0.65, 4 to 0.1)))
         assertEquals(setOf(3), s.pick(setOf(3), mapOf(1 to 0.5, 3 to 0.2)))
