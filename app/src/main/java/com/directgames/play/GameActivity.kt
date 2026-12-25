@@ -564,6 +564,7 @@ class GameActivity : ComponentActivity() {
         thread(name = "quit") {
             val r = runner
             r?.freeze { false }
+            r?.record?.dir?.let { d -> runCatching { java.io.File(d, "programs.txt").writeText("When it was closed\n\n" + r.doing()) } }
             // First politely, so that the game can save.
             Screen.close()
             ui.post { hud?.holder?.visibility = View.GONE }

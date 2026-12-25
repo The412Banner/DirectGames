@@ -25,6 +25,21 @@ class Runner private constructor(private val process: Process, private val env: 
         runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
     }.filter { it.endsWith(".exe") }
 
+    /** What every program does right now: the time it has used, its memory, and the threads that have worked most. For the logs: it tells a game that waits from one that is busy. */
+    fun doing(): String {
+        // utime and stime are in hundredths of a second (proc(5), fields 14 and 15); the name before them may hold anything.
+        fun stat(f: File) = runCatching { f.readText().let { t -> Triple(t.substringAfter('(').substringBeforeLast(')'), t.substringAfterLast(") ").split(' '), 0) } }.getOrNull()
+        fun List<String>.seconds() = ((getOrNull(11)?.toLongOrNull() ?: 0) + (getOrNull(12)?.toLongOrNull() ?: 0)) / 100.0
+        return processes(env.getValue("WINEPREFIX")).joinToString("") { pid ->
+            val p = stat(File("/proc/$pid/stat")) ?: return@joinToString ""
+            val name = runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').ifEmpty { p.first }
+            val memory = runCatching { File("/proc/$pid/status").readLines().first { it.startsWith("VmRSS") }.filter { it.isDigit() }.toLong() / 1024 }.getOrDefault(0)
+            val head = String.format(java.util.Locale.US, "%s: %.1f s of processor time, %d MB, %s threads\n", name, p.second.seconds(), memory, p.second.getOrNull(17))
+            if (name.lowercase() in helpers) head
+            else head + File("/proc/$pid/task").listFiles().orEmpty().mapNotNull { stat(File(it, "stat")) }.sortedByDescending { it.second.seconds() }.take(10).joinToString("") { String.format(java.util.Locale.US, "    %s %s %.1f s\n", it.first, it.second.first(), it.second.seconds()) }
+        }
+    }
+
     /** The part that brings the file this start failed on. */
     fun missing(): WindowsPart? = Regex("import_dll Library (\\S+) \\(which is needed by").findAll(runCatching { log.readText() }.getOrDefault("")).firstNotNullOfOrNull { WindowsPart.bringing(it.groupValues[1]) }
 
