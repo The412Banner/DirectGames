@@ -174,6 +174,10 @@ class Runner private constructor(private val process: Process, private val env: 
         private const val SIGSTOP = 19
         val SOCKET get() = Paths.name + ".screen"
 
+        /** Made by chance once and kept: from it Wine makes up the network card's address where Android hides the real one (wine/fixes.py). */
+        internal fun networkId(file: File = File(Paths.files, "network-id")): String =
+            runCatching { file.readText().trim() }.getOrDefault("").ifEmpty { java.util.UUID.randomUUID().toString().also { id -> runCatching { file.writeText(id) } } }
+
         fun environment(prefix: File, wine: Part, driver: File?): Map<String, String> {
             val home = File(Paths.run, "home").apply { mkdirs() }
             val temp = File(Paths.run, "tmp").apply { mkdirs() }
@@ -228,6 +232,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 // Certificates and time zone come from Android.
                 put("SSL_CERT_DIR", "/system/etc/security/cacerts")
                 put("TZ", java.util.TimeZone.getDefault().id)
+                put("DG_NETWORK_ID", networkId())
                 put("ANDROID_ROOT", "/system")
                 put("ANDROID_DATA", "/data")
             }

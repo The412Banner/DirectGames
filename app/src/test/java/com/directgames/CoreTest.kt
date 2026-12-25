@@ -971,6 +971,13 @@ class CoreTest {
         d.deleteRecursively()
     }
 
+    @Test fun `the network card keeps its made-up address`() {
+        val f = File(temp.root, "network-id")
+        val id = com.directgames.core.Runner.networkId(f)
+        assertTrue(id.length > 30)
+        assertEquals(id, com.directgames.core.Runner.networkId(f))
+    }
+
     @Test fun `nothing personal stays in a log`() {
         val s = com.directgames.core.Scrub
         s.learn(listOf("SomePlayer", "x", null))
