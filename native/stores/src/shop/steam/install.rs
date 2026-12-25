@@ -327,6 +327,7 @@ fn files(s: &Session, d: &Depot, servers: &mut Servers, task: &dyn Task) -> Resu
         let a = s.service("ContentServerDirectory.GetServersForSteamPipe#1", cdn::CContentServerDirectoryGetServersForSteamPipeRequest { cell_id, ..Default::default() }.serialize())?;
         *servers = cdn::CContentServerDirectoryGetServersForSteamPipeResponse::deserialize(&a).map(|a| a.servers).unwrap_or_default().into_iter().filter(|x| !x.steam_china_only && !x.host.is_empty()).collect();
         if servers.is_empty() { return Err(Bad::Again(says("Steam names no servers to load from"))); }
+        if let Some(p) = super::places::wanted(s) { servers.sort_by_key(|x| !super::places::stands_at(&x.host, &p)); }
     }
     let a = s.ask(EMsg::CLIENT_GET_DEPOT_DECRYPTION_KEY, 0, keys::CMsgClientGetDepotDecryptionKey { depot_id: d.id, app_id: d.app }.serialize())?;
     let key = match keys::CMsgClientGetDepotDecryptionKeyResponse::deserialize(&a) { Some(k) if k.eresult == 1 && k.depot_encryption_key.len() == 32 => k.depot_encryption_key, _ => return Ok(None) };

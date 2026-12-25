@@ -749,5 +749,14 @@
 "Pill": "Плашка",
 "Minimal": "Мінімальний",
 "Mega": "Mega",
-"Direct": "Напряму"
+"Direct": "Напряму",
+"Steam connection": "З'єднання зі Steam",
+"Server": "Сервер",
+"Test servers": "Перевірити сервери",
+"Test network": "Перевірити мережу",
+"Testing…": "Перевірка…",
+"No answer": "Немає відповіді",
+"Good for online games": "Підходить для онлайн-ігор",
+"Too strict for some games": "Надто сувора для деяких ігор",
+"Blocks online games": "Блокує онлайн-ігри"
 }

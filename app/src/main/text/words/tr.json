@@ -749,5 +749,14 @@
 "Pill": "Hap",
 "Minimal": "Sade",
 "Mega": "Dev",
-"Direct": "Doğrudan"
+"Direct": "Doğrudan",
+"Steam connection": "Steam bağlantısı",
+"Server": "Sunucu",
+"Test servers": "Sunucuları test et",
+"Test network": "Ağı test et",
+"Testing…": "Test ediliyor…",
+"No answer": "Yanıt yok",
+"Good for online games": "Çevrimiçi oyunlar için uygun",
+"Too strict for some games": "Bazı oyunlar için fazla katı",
+"Blocks online games": "Çevrimiçi oyunları engelliyor"
 }

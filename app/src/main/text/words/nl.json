@@ -749,5 +749,14 @@
 "Pill": "Pil",
 "Minimal": "Minimaal",
 "Mega": "Mega",
-"Direct": "Direct"
+"Direct": "Direct",
+"Steam connection": "Steam-verbinding",
+"Server": "Server",
+"Test servers": "Servers testen",
+"Test network": "Netwerk testen",
+"Testing…": "Bezig met testen…",
+"No answer": "Geen antwoord",
+"Good for online games": "Goed voor online games",
+"Too strict for some games": "Te streng voor sommige games",
+"Blocks online games": "Blokkeert online games"
 }

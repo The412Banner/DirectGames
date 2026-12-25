@@ -749,5 +749,14 @@
 "Pill": "膠囊",
 "Minimal": "精簡",
 "Mega": "超大",
-"Direct": "直接"
+"Direct": "直接",
+"Steam connection": "Steam 連線",
+"Server": "伺服器",
+"Test servers": "測試伺服器",
+"Test network": "測試網絡",
+"Testing…": "正在測試…",
+"No answer": "沒有回應",
+"Good for online games": "適合線上遊戲",
+"Too strict for some games": "對部分遊戲過於嚴格",
+"Blocks online games": "會封鎖線上遊戲"
 }

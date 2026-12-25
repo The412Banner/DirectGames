@@ -749,5 +749,14 @@
 "Pill": "Pastille",
 "Minimal": "Minimal",
 "Mega": "Mega",
-"Direct": "Direct"
+"Direct": "Direct",
+"Steam connection": "Connexion à Steam",
+"Server": "Serveur",
+"Test servers": "Tester les serveurs",
+"Test network": "Tester le réseau",
+"Testing…": "Test en cours…",
+"No answer": "Pas de réponse",
+"Good for online games": "Adapté au jeu en ligne",
+"Too strict for some games": "Trop strict pour certains jeux",
+"Blocks online games": "Bloque le jeu en ligne"
 }

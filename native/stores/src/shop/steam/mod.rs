@@ -7,6 +7,7 @@ mod info;
 pub mod install;
 mod library;
 mod login;
+mod places;
 mod session;
 mod start;
 pub mod social;
@@ -90,6 +91,11 @@ impl Shop for Steam {
             }
             "social" => { let on = args["on"].as_bool().unwrap_or(false); if s.is_aside() { s.keep(json!({ "social": on })); self.tell_running(on); return Ok(Value::Null); } self.social.switch(s, on) }
             "file" => { let to = text(args, "to"); if to.is_empty() { return Err(says("The folder cannot be written")); } install::file(s, &self.lib, app(args)?, &text(args, "name"), to.as_ref(), task).map(|_| Value::Null) }
+            // Where Steam's servers stand, which one is wanted, and how they and the network do.
+            "places" => Ok(places::list(s)),
+            "place" => { places::choose(s, &text(args, "id")); Ok(Value::Null) }
+            "place_test" => Ok(places::test(s)),
+            "network_test" => Ok(json!(places::network())),
             "guides" => guides::list(app(args)?),
             "guide" => guides::one(&text(args, "id")),
             "ticket" => self.ticket(app(args)?),

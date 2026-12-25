@@ -749,5 +749,14 @@
 "Pill": "ピル",
 "Minimal": "最小",
 "Mega": "メガ",
-"Direct": "ダイレクト"
+"Direct": "ダイレクト",
+"Steam connection": "Steamの接続",
+"Server": "サーバー",
+"Test servers": "サーバーをテスト",
+"Test network": "ネットワークをテスト",
+"Testing…": "テスト中…",
+"No answer": "応答なし",
+"Good for online games": "オンラインゲームに適しています",
+"Too strict for some games": "一部のゲームには制限が厳しすぎます",
+"Blocks online games": "オンラインゲームを遮断しています"
 }

@@ -749,5 +749,14 @@
 "Pill": "알약형",
 "Minimal": "최소",
 "Mega": "Mega",
-"Direct": "직접"
+"Direct": "직접",
+"Steam connection": "Steam 연결",
+"Server": "서버",
+"Test servers": "서버 테스트",
+"Test network": "네트워크 테스트",
+"Testing…": "테스트 중…",
+"No answer": "응답 없음",
+"Good for online games": "온라인 게임에 적합",
+"Too strict for some games": "일부 게임에는 너무 엄격함",
+"Blocks online games": "온라인 게임을 차단함"
 }

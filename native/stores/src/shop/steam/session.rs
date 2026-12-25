@@ -110,7 +110,9 @@ impl Session {
 
     /// Connects without signing in.
     pub fn open(&self, stop: &AtomicBool) -> Res<Line> {
-        let all = (self.servers)(self.kept("cell").as_u64().unwrap_or(0) as u32);
+        // The wanted place first; if nobody answers there, whom Steam names.
+        let first: Vec<String> = super::places::wanted(self).map(|p| super::places::urls(&p)).unwrap_or_default();
+        let all: Vec<String> = first.iter().cloned().chain((self.servers)(self.kept("cell").as_u64().unwrap_or(0) as u32)).collect();
         for url in &all {
             if stop.load(Ordering::Relaxed) { return Err(Wrong::Stopped); }
             let l = Line { rt: CMClientRuntime::new(Arc::new(CMClientCore::default()), (self.transport)()), said: Default::default() };
@@ -120,6 +122,7 @@ impl Session {
             let (me, core) = (self.me.clone(), Arc::downgrade(l.rt.core()));
             l.rt.set_on_state(move |state| if state == ClientState::Disconnected { if let (Some(s), Some(c)) = (me.upgrade(), core.upgrade()) { s.lost(&c); } });
             if l.rt.connect(url) && l.wait(10, stop, |l| l.state() != ClientState::Connecting) && l.state() == ClientState::Connected {
+                if !first.is_empty() && !first.contains(url) { self.keep(json!({ "fastest": null })); }
                 *self.near.lock().unwrap() = std::iter::once(url).chain(all.iter().filter(|u| *u != url)).filter_map(|u| place(u)).collect();
                 return Ok(l);
             }

@@ -749,5 +749,14 @@
 "Pill": "Хапче",
 "Minimal": "Минимален",
 "Mega": "Мега",
-"Direct": "Директно"
+"Direct": "Директно",
+"Steam connection": "Връзка със Steam",
+"Server": "Сървър",
+"Test servers": "Тест на сървърите",
+"Test network": "Тест на мрежата",
+"Testing…": "Тества се…",
+"No answer": "Няма отговор",
+"Good for online games": "Подходяща за онлайн игри",
+"Too strict for some games": "Твърде строга за някои игри",
+"Blocks online games": "Блокира онлайн игрите"
 }

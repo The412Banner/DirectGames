@@ -184,6 +184,26 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         } finally { u.found = null; u.done = 0; u.speed = 0 }
     }
 
+    @Test fun `the cog beside Steam opens its servers`() {
+        SteamServers.pretend = true
+        SteamServers.take(JSONObject("""{"chosen":"","fastest":{"id":"fra1","ms":38},"places":[{"id":"iad1","country":"US","city":"Virginia"},{"id":"fra1","country":"DE","city":"Frankfurt"},{"id":"lhr1","country":"GB","city":"London"},{"id":"sgp1","country":"SG","city":"Singapore"},{"id":"dxb1","country":"AE","city":"Dubai"},{"id":"tyo1","country":"JP","city":"Tokyo"},{"id":"lim1","country":"PE","city":"Lima"}]}"""))
+        SteamServers.took(JSONObject("""{"iad1":126,"fra1":38,"lhr1":57,"sgp1":171,"tyo1":264}""")); SteamServers.says("open")
+        rule.onNodeWithContentDescription("Steam connection").assertDoesNotExist()
+        rule.onAllNodesWithText("Steam").onFirst().performClick(); rule.waitForIdle(); shot("cog")
+        rule.onNodeWithContentDescription("Steam connection").performClick(); rule.waitForIdle(); shot("connection")
+        for (t in listOf("Test servers", "Test network", "Good for online games", "Frankfurt, 38 ms")) rule.onNodeWithText(t).assertExists()
+        rule.onNodeWithText("Server").performClick(); rule.waitForIdle(); shot("connection-servers")
+        rule.onNodeWithText("Germany, Frankfurt").assertExists(); rule.onAllNodesWithText("No answer").onFirst().assertExists()
+        rule.onNodeWithText("Japan, Tokyo").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals("tyo1", SteamServers.chosen)
+        rule.onNodeWithText("Japan, Tokyo").assertExists(); shot("connection-chosen")
+        SteamServers.says("strict"); speaks("de"); shot("connection-de")
+        speaks("en"); SteamServers.choose("")
+        rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("Stores").onFirst().performClick(); rule.waitForIdle(); shot("stores-cog")
+        rule.onNodeWithContentDescription("Steam connection").assertExists()
+    }
+
     @Test fun `a Steam game asks how to start`() {
         rule.onNodeWithText("Play").performClick(); rule.waitForIdle()
         shot("start")

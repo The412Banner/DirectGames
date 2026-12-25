@@ -75,6 +75,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
     var signing by remember { mutableStateOf<StoreId?>(null) }
     var open by remember { mutableStateOf<StoreId?>(null) }
     var friends by remember { mutableStateOf<StoreId?>(null) }
+    var connection by remember { mutableStateOf(false) }
     Page {
         for (s in StoreId.entries) {
             val account = Shelf.accounts[s]
@@ -90,10 +91,12 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
                     if (line != null) Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (account == null) Text("Sign in", color = Cyan, fontWeight = FontWeight.SemiBold) else Text(account, Modifier.widthIn(max = 150.dp), color = Color(0xFF34D399), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                if (s == StoreId.STEAM && account != null) Cog { connection = true }
             }
         }
     }
     friends?.let { FriendsSheet(it) { friends = null } }
+    if (connection) ConnectionSheet { connection = false }
     signing?.let { s -> SignInSheet(activity, s, { signing = null }) { signing = null; scope.launch(Dispatchers.IO) { Shelf.signedIn(s) } } }
     open?.let { s ->
         Sheet(s.title, { open = null }) {

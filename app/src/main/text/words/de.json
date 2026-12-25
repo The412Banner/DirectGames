@@ -749,5 +749,14 @@
 "Pill": "Pille",
 "Minimal": "Minimal",
 "Mega": "Mega",
-"Direct": "Direkt"
+"Direct": "Direkt",
+"Steam connection": "Steam-Verbindung",
+"Server": "Server",
+"Test servers": "Server testen",
+"Test network": "Netzwerk testen",
+"Testing…": "Wird getestet…",
+"No answer": "Keine Antwort",
+"Good for online games": "Gut für Online-Spiele",
+"Too strict for some games": "Für manche Spiele zu streng",
+"Blocks online games": "Blockiert Online-Spiele"
 }

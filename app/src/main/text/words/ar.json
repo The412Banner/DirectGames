@@ -749,5 +749,14 @@
 "Pill": "كبسولة",
 "Minimal": "مصغّر",
 "Mega": "ضخم",
-"Direct": "مباشر"
+"Direct": "مباشر",
+"Steam connection": "اتصال Steam",
+"Server": "الخادم",
+"Test servers": "اختبار الخوادم",
+"Test network": "اختبار الشبكة",
+"Testing…": "جارٍ الاختبار…",
+"No answer": "لا يوجد رد",
+"Good for online games": "مناسبة للألعاب عبر الإنترنت",
+"Too strict for some games": "صارمة جدًا لبعض الألعاب",
+"Blocks online games": "تحظر الألعاب عبر الإنترنت"
 }

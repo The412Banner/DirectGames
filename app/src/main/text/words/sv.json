@@ -749,5 +749,14 @@
 "Pill": "Kapsel",
 "Minimal": "Minimalt",
 "Mega": "Mega",
-"Direct": "Direkt"
+"Direct": "Direkt",
+"Steam connection": "Steam-anslutning",
+"Server": "Server",
+"Test servers": "Testa servrar",
+"Test network": "Testa nätverket",
+"Testing…": "Testar…",
+"No answer": "Inget svar",
+"Good for online games": "Bra för onlinespel",
+"Too strict for some games": "För strikt för vissa spel",
+"Blocks online games": "Blockerar onlinespel"
 }

@@ -749,5 +749,14 @@
 "Pill": "Κάψουλα",
 "Minimal": "Ελάχιστο",
 "Mega": "Mega",
-"Direct": "Άμεσα"
+"Direct": "Άμεσα",
+"Steam connection": "Σύνδεση Steam",
+"Server": "Διακομιστής",
+"Test servers": "Δοκιμή διακομιστών",
+"Test network": "Δοκιμή δικτύου",
+"Testing…": "Γίνεται δοκιμή…",
+"No answer": "Καμία απάντηση",
+"Good for online games": "Κατάλληλο για διαδικτυακά παιχνίδια",
+"Too strict for some games": "Πολύ αυστηρό για ορισμένα παιχνίδια",
+"Blocks online games": "Αποκλείει τα διαδικτυακά παιχνίδια"
 }

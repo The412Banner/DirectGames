@@ -749,5 +749,14 @@
 "Pill": "Kapseli",
 "Minimal": "Minimaalinen",
 "Mega": "Mega",
-"Direct": "Suora"
+"Direct": "Suora",
+"Steam connection": "Steam-yhteys",
+"Server": "Palvelin",
+"Test servers": "Testaa palvelimet",
+"Test network": "Testaa verkko",
+"Testing…": "Testataan…",
+"No answer": "Ei vastausta",
+"Good for online games": "Sopii verkkopeleihin",
+"Too strict for some games": "Liian tiukka joillekin peleille",
+"Blocks online games": "Estää verkkopelit"
 }

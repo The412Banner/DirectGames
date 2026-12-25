@@ -749,5 +749,14 @@
 "Pill": "पिल",
 "Minimal": "न्यूनतम",
 "Mega": "Mega",
-"Direct": "सीधा"
+"Direct": "सीधा",
+"Steam connection": "Steam कनेक्शन",
+"Server": "सर्वर",
+"Test servers": "सर्वर जाँचें",
+"Test network": "नेटवर्क जाँचें",
+"Testing…": "जाँच हो रही है…",
+"No answer": "कोई जवाब नहीं",
+"Good for online games": "ऑनलाइन गेम के लिए अच्छा",
+"Too strict for some games": "कुछ गेम के लिए बहुत सख्त",
+"Blocks online games": "ऑनलाइन गेम रोकता है"
 }

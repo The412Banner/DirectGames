@@ -215,7 +215,7 @@ fun PillButton(text: String, modifier: Modifier = Modifier, main: Boolean = fals
 
 /** One line of a list: a title, and its value or a mark on the right. [open]: it drops something down. */
 @Composable
-fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, open: Boolean? = null, /** Tells lines with the same title apart. */ id: String = title, onClick: () -> Unit) {
+fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Boolean = false, focus: FocusRequester? = null, onLong: (() -> Unit)? = null, icon: (@Composable () -> Unit)? = null, open: Boolean? = null, /** Tells lines with the same title apart. */ id: String = title, /** The colour of the value. */ tint: Color? = null, onClick: () -> Unit) {
     val lines = LocalLines.current
     Row(
         Modifier.fillMaxWidth().then(if (lines != null && lines.last == id) Modifier.focusRequester(lines.focus) else Modifier)
@@ -225,7 +225,7 @@ fun Line(title: String, value: String? = null, chosen: Boolean = false, warn: Bo
     ) {
         icon?.invoke()
         Text(title, Modifier.weight(1f), color = if (warn) MaterialTheme.colorScheme.error else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        if (value != null) Text(value, Modifier.widthIn(max = 180.dp), color = tint ?: MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         if (chosen) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
         if (open != null) Text(if (open) "▴" else "▾", color = Color.White.copy(alpha = 0.45f))
     }

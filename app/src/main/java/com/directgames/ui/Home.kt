@@ -105,6 +105,7 @@ fun Home(activity: MainActivity) {
     // The connection to Steam stands while the app is open.
     LaunchedEffect(visits, Shelf.accounts[StoreId.STEAM]) { activity.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { withContext(Dispatchers.IO) { Shelf.connect() }; delay(if (Shelf.steam == "online") 10_000 else 30_000) } } }
     var starting by remember { mutableStateOf<GameEntry?>(null) }
+    var connection by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<GameEntry?>(null) }
     // Finds the art of games that have none yet, one game after the other.
@@ -135,7 +136,7 @@ fun Home(activity: MainActivity) {
                         Shelf.steam?.let { SteamSign(it, wide || Downloads.items.isEmpty() && !Updates.shown) { friends = true } }
                     }
                 }
-                if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { if (search.isEmpty()) searching = true else search = "" })
+                if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { connection = true }, { if (search.isEmpty()) searching = true else search = "" })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
                         0 -> key(filter, search) { Covers(list, front, wide, games.isEmpty() && filters.size == 1, { shown = it.id }, { files { adding = true } }, { g ->
@@ -161,6 +162,7 @@ fun Home(activity: MainActivity) {
     if (loading) DownloadsSheet({ loading = false; updating = true }) { loading = false }
     if (updating) UpdateSheet(activity, { updating = false }) { updating = false; loading = true }
     if (friends) FriendsSheet { friends = false }
+    if (connection) ConnectionSheet { connection = false }
     if (searching) TextSheet("Search", search, { searching = false }) { search = it; shown = null; searching = false }
     starting?.let { g -> StartSheet(g, { starting = null }) { how -> starting = null; reload(); GameActivity.open(activity, g, how = how) } }
 }
@@ -179,7 +181,7 @@ private fun SteamSign(state: String, word: Boolean, onClick: () -> Unit) = Row(
 
 /** The stores and kinds of games to choose from, and the search. */
 @Composable
-private fun Filters(all: List<String>, now: String, search: String, onPick: (String) -> Unit, onSearch: () -> Unit) {
+private fun Filters(all: List<String>, now: String, search: String, onPick: (String) -> Unit, onCog: () -> Unit, onSearch: () -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(now) { state.animateScrollToItem(all.indexOf(now).let { if (it < 2) 0 else it }) }
     @Composable fun chip(name: String, picture: Int?, on: Boolean, onClick: () -> Unit) = Row(
@@ -191,7 +193,13 @@ private fun Filters(all: List<String>, now: String, search: String, onPick: (Str
     }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (all.size > 1) item("key") { if (showsKeys()) KeySign("Y") }
-        items(all, key = { it }) { f -> val s = StoreId.of(f); chip(s?.short ?: f, s?.picture, f == now) { onPick(f) } }
+        items(all, key = { it }) { f ->
+            val s = StoreId.of(f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                chip(s?.short ?: f, s?.picture, f == now) { onPick(f) }
+                if (s == StoreId.STEAM && f == now) Cog(onClick = onCog)
+            }
+        }
         item("search") { chip(if (search.isEmpty()) "Search" else "$search  ✕", null, search.isNotEmpty(), onSearch) }
     }
 }

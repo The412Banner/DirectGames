@@ -749,5 +749,14 @@
 "Pill": "แคปซูล",
 "Minimal": "น้อยที่สุด",
 "Mega": "Mega",
-"Direct": "โดยตรง"
+"Direct": "โดยตรง",
+"Steam connection": "การเชื่อมต่อ Steam",
+"Server": "เซิร์ฟเวอร์",
+"Test servers": "ทดสอบเซิร์ฟเวอร์",
+"Test network": "ทดสอบเครือข่าย",
+"Testing…": "กำลังทดสอบ…",
+"No answer": "ไม่มีการตอบกลับ",
+"Good for online games": "เหมาะกับเกมออนไลน์",
+"Too strict for some games": "เข้มงวดเกินไปสำหรับบางเกม",
+"Blocks online games": "บล็อกเกมออนไลน์"
 }
