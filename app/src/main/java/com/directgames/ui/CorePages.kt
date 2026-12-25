@@ -72,7 +72,8 @@ internal fun CoreCards(all: List<CpuCores.Core>, chip: String, choice: String?, 
             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    if (used.size < all.size) Line("Windows sees only these", onOff(seen)) { onSeen(!seen) }
+    // Always there, so that the page keeps its size while cores are tapped.
+    Line("Windows sees only these", onOff(seen)) { onSeen(!seen) }
 }
 
 private fun ghz(khz: Long) = String.format(Locale.getDefault(), "%.2f", khz / 1e6)
@@ -85,11 +86,11 @@ fun VariablesSheet(text: String, onClose: () -> Unit, onChange: (String) -> Unit
     fun set(id: String, value: String?) { now = Variable.change(now, id, value); onChange(now) }
     when {
         open == "add" -> Sheet("Add", { open = "" }) {
-            for (v in Variable.entries) if (v.id !in Runner.variables(now)) Line(v.title, v.id) { set(v.id, v.values.first()); open = v.id }
+            for (v in Variable.entries) if (v.id !in Runner.variables(now)) Line(v.title, v.id) { open = v.id }
             Line("Write your own", "NAME=value") { open = "text" }
         }
         open == "text" -> TextSheet("Environment variables", now, { open = "" }, lines = 6, example = "NAME=value") { t -> now = t.trim(); onChange(now); open = "" }
-        open.isNotEmpty() -> VariableSheet(open, Runner.variables(now)[open], { open = "" }) { v -> set(open, v); if (v == null) open = "" }
+        open.isNotEmpty() -> VariableSheet(open, Runner.variables(now)[open], { open = "" }) { v -> set(open, v) }
         else -> Sheet("Environment variables", onClose, bottom = { PillButton("Add", main = true) { open = "add" } }) { VariableLines(now, { open = it }, { open = "add" }) }
     }
 }
@@ -111,9 +112,9 @@ private fun VariableSheet(id: String, value: String?, onClose: () -> Unit, onSet
         val on = if (known?.several == true) value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() } else listOfNotNull(value)
         for (v in (known?.values.orEmpty().toList() + on).distinct()) Line(v, chosen = v in on) {
             if (known?.several != true) onSet(v)
-            else (if (v in on) on - v else on + v).let { if (it.isNotEmpty()) onSet(it.joinToString(",")) }
+            else onSet((if (v in on) on - v else on + v).joinToString(",").ifEmpty { null })
         }
         Line("Write your own", id) { typing = true }
-        Line("Remove", warn = true) { onSet(null) }
+        if (value != null) Line("Remove", warn = true) { onSet(null); onClose() }
     }
 }
