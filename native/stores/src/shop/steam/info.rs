@@ -62,6 +62,9 @@ pub fn vac(info: &KVNode) -> bool {
     (!c.is_empty() && c != "0") || children(info, "extended").iter().any(|n| n.name.to_lowercase().starts_with("vac"))
 }
 
+/// The game's own list of actions for Steam Input, and Steam's number for the kind of layout.
+pub fn controller(info: &KVNode) -> (String, Option<u32>) { (text(info, "config/steaminputmanifestpath"), text(info, "config/steamcontrollertemplateindex").trim().parse().ok()) }
+
 /// A part of a game's files.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Depot {

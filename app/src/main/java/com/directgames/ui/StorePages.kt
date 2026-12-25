@@ -427,6 +427,7 @@ fun StoreLines(activity: MainActivity, game: GameEntry, onClose: () -> Unit, set
     when (o.store) {
         StoreId.STEAM -> {
             Pick("Start with", listOf(Option("Ask", ""), Option("SteamLite", "lite"), Option("Goldberg", "goldberg"), Option("Game .exe", "exe")), o.options["start"] ?: "") { set(o.options + ("start" to it)) }
+            Pick("Steam Input", listOf(Option("Automatic", ""), Option("On", "on"), Option("Off", "off")), o.options["input"] ?: "") { set(o.options + ("input" to it)) }
             Pick("Goldberg", listOf(Option("Regular", "regular"), Option("Experimental", "experimental"), Option("ColdClient", "coldclient")), o.options["goldberg"] ?: "regular") { set(o.options + ("goldberg" to it)) }
             Line("Achievements") { steam = SteamPlace("achievements") }
             Line("Guides") { steam = SteamPlace("guides") }

@@ -1,7 +1,7 @@
 //! The start of a Steam game: what `steam_start` needs from the account and the game, and what
 //! comes back while it runs.
 
-use super::super::steam_start::{self as go, Account, Game, Watch};
+use super::super::steam_start::{self as go, Account, Controller, Game, Input, Watch};
 use super::super::{door, Res, Start, Task, Wrong};
 use super::social::{Friend, Said};
 use super::{info, stats, Steam};
@@ -38,8 +38,10 @@ impl Steam {
         let lite = how == "lite";
         // Steam's client starts a game only when it believes these to be installed; Wine has its own.
         let parts = if lite && !f.redist.is_empty() { self.lib.info(&self.s, info::REDIST, false).ok().map(|i| (info::build(&i), info::shared(&i, &f.redist))) } else { None };
+        let input = match start.options.get("input").and_then(Value::as_str) { Some("on") => Input::On, Some("off") => Input::Off, _ => Input::Auto };
+        let (actions, kind) = if lite && input != Input::Off { self.lib.info(&self.s, app, false).map(|i| info::controller(&i)).unwrap_or_default() } else { Default::default() };
         let game = Game {
-            parts,
+            parts, controller: Controller { input, actions, kind },
             app, title: f.title, folder: f.dir, depots: f.depots, vac: f.vac, language: if lite { f.client_language } else { f.language.clone() }, shared: f.sources.into_iter().map(|s| (s.0, s.1)).collect(), achievements: f.achievements.clone(), dlc: f.dlc,
         };
         let (social, all, language) = (self.social.clone(), f.achievements, f.language);

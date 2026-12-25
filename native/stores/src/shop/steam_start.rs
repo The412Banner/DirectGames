@@ -20,9 +20,32 @@ pub struct Account { pub name: String, pub id: u64, pub token: String }
 
 /// What is known of the game. `folder` is Valve's name for its folder, `depots` "depot:manifest:size,...".
 #[derive(Default)]
-pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)>, /** Steam's shared Windows parts: their build and depot, manifest, size. */ pub parts: Option<(String, Vec<(u32, u64, u64)>)> }
+pub struct Game { pub app: u32, pub title: String, pub folder: String, pub depots: String, pub vac: bool, pub language: String, pub controller: Controller, /** Other apps whose files this one uses. */ pub shared: Vec<(u32, String)>, /** gbe_fork's achievements.json. */ pub achievements: Value, /** The extras that are here. */ pub dlc: Vec<(u32, String)>, /** Steam's shared Windows parts: their build and depot, manifest, size. */ pub parts: Option<(String, Vec<(u32, u64, u64)>)> }
 
 const STEAM: &str = "C:\\Program Files (x86)\\Steam";
+
+/// Some games never read a controller themselves but ask Steam for it (Steam Input: Left 4 Dead 2, Portal 2,
+/// No Man's Sky). Nobody answers them unless the agent switches that part of Steam's client on, with a layout.
+#[derive(Default, Clone, PartialEq, Debug)]
+pub enum Input { On, Off, #[default] Auto }
+
+/// What Steam says about a game's controllers: its own list of actions, and the kind of layout that suits it.
+#[derive(Default, Clone)]
+pub struct Controller { pub input: Input, pub actions: String, pub kind: Option<u32> }
+
+impl Controller {
+    /// The layout to load, or nothing where the game reads controllers by itself: it would get every press twice.
+    fn layout(&self, folder: &Path, client: &Path) -> Option<String> {
+        let actions = Some(self.actions.trim()).filter(|a| !a.is_empty()).and_then(|a| find(folder, a)).filter(|a| a.is_file());
+        // Valve's own engine has all its input in this file.
+        let valves = || self.kind.is_some() && find(folder, "bin/inputsystem.dll").and_then(|f| fs::read(f).ok()).is_some_and(|b| b.windows(11).any(|w| w == b"SteamInput0"));
+        match self.input { Input::Off => return None, Input::On => {} , Input::Auto => if actions.is_none() && !valves() { return None; } }
+        let text = |f: PathBuf| fs::read(f).ok().filter(|b| !b.is_empty() && b.len() < 4 << 20).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let own = actions.as_ref().and_then(|a| a.parent()).and_then(|d| ["xboxone", "xbox360", "generic"].iter().find_map(|k| find(d, &format!("controller_{k}.vdf")).and_then(text)));
+        // Valve's templates, as its client picks them. A controller stays a controller where it can.
+        own.or_else(|| text(client.join(format!("controller_base/templates/{}.vdf", match self.kind { Some(6) => "controller_xboxone_wasd", Some(3) => "gamepad+mouse", Some(4 | 5) => "controller_xboxone_gamepad_joystick", _ => "controller_xboxone_gamepad_fps" }))))
+    }
+}
 
 fn write(at: &Path, text: &str) -> Res<()> { if let Some(d) = at.parent() { fs::create_dir_all(d)?; } if fs::read(at).ok().as_deref() != Some(text.as_bytes()) { fs::write(at, text)?; } Ok(()) }
 fn quoted(s: &str) -> String { s.replace('\\', "\\\\").replace('"', "\\\"").replace(['\n', '\r'], " ") }
@@ -40,10 +63,15 @@ pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Op
     unpatch(&start.folder)?;
     let steam = start.drive_c().join("Program Files (x86)/Steam");
     link_all(&client, &steam, &start.drive_c().join("Program Files (x86)/Common Files/Steam"))?;
-    // Steam's overlay is not here, but its way into the game would crash it; and pads are ours, not Steam Input's.
+    // Steam's overlay is not here, but its way into the game would crash it. Controllers are ours, unless the game asks Steam for them.
+    let layout = game.controller.layout(&start.folder, &client);
     let own = steam.join(format!("userdata/{}/config/localconfig.vdf", me.id as u32));
     let mut keep = fs::read_to_string(&own).ok().filter(|t| t.trim_start().starts_with("\"UserLocalConfigStore\"")).unwrap_or_else(|| "\"UserLocalConfigStore\"\n{\n}\n".into());
-    for k in ["EnableGameOverlay", "SteamController_XBoxSupport", "SteamController_GenericGamepadSupport", "SteamController_PSSupport", "SteamController_SwitchSupport"] { keep = vdf_set(&keep, &["system"], k, "0"); }
+    keep = vdf_set(&keep, &["system"], "EnableGameOverlay", "0");
+    for k in ["SteamController_XBoxSupport", "SteamController_GenericGamepadSupport", "SteamController_PSSupport", "SteamController_SwitchSupport"] {
+        // Not said is what Steam's client starts with.
+        keep = if layout.is_none() { vdf_set(&keep, &["system"], k, "0") } else { keep.lines().filter(|l| !l.trim_start().starts_with(&format!("\"{k}\""))).map(|l| format!("{l}\n")).collect() };
+    }
     keep = vdf_set(&keep, &["apps", &game.app.to_string()], "OverlayAppEnable", "0");
     write(&own, &keep)?;
 
@@ -86,6 +114,12 @@ pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Op
     env("WN_STEAM_VAC", if game.vac { "1" } else { "0" }.into());
     env("WN_STEAM_LANGUAGE", game.language.clone());
     if !game.depots.is_empty() { env("WN_STEAM_DEPOTS", game.depots.clone()); }
+    if let Some(l) = layout {
+        let name = format!("steamlite_controller_{}.vdf", game.app);
+        write(&steam.join(&name), &l)?;
+        env("WN_STEAM_INPUT", "1".into());
+        env("WN_STEAM_INPUT_VDF", format!("{STEAM}\\{name}"));
+    }
     if let Some(p) = port { env("BL_AGENT_PORT", p.to_string()); env("BL_AGENT_FRIENDS", if social { "1" } else { "0" }.into()); }
     let words = start.arguments.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ");
     if !words.is_empty() { start.env.push(("WN_STEAM_USER_ARGS".into(), words)); }
@@ -393,6 +427,38 @@ mod tests {
         // A second start changes nothing and does not fail.
         lite(&mut s, &me, &g, true, None, &Quiet::default()).unwrap();
         assert_eq!(fs::read_to_string(steam.join("userdata/77/config/localconfig.vdf")).unwrap(), own);
+    }
+
+    #[test]
+    fn controllers_go_through_steam_only_where_the_game_asks_it() {
+        let (mut s, mut g, d) = game();
+        let me = Account { name: "player".into(), id: 76561197960265728 + 77, token: "secret".into() };
+        let steam = d.join("prefix/drive_c/Program Files (x86)/Steam");
+        let mut go = |g: &Game| {
+            s.env.clear();
+            lite(&mut s, &me, g, true, None, &Quiet::default()).unwrap();
+            let own = fs::read_to_string(steam.join("userdata/77/config/localconfig.vdf")).unwrap();
+            assert!(crate::vdf::parse_text(own.as_bytes()).is_some() && own.contains("EnableGameOverlay"), "{own}");
+            let on = s.env.contains(&("WN_STEAM_INPUT".into(), "1".into()));
+            assert_eq!(on, !own.contains("SteamController_XBoxSupport"), "{own}");
+            on.then(|| fs::read_to_string(steam.join("steamlite_controller_440.vdf")).unwrap())
+        };
+        for k in ["controller_xboxone_gamepad_fps", "controller_xboxone_wasd"] { let f = d.join(format!("parts/steamlite/controller_base/templates/{k}.vdf")); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(f, k).unwrap(); }
+        g.controller.kind = Some(1);
+        assert_eq!(go(&g), None, "reads controllers by itself");
+        fs::write(d.join("game/bin/InputSystem.dll"), "MZ\0SteamInput006\0").unwrap();
+        assert_eq!(go(&g).as_deref(), Some("controller_xboxone_gamepad_fps"));
+        g.controller.input = Input::Off;
+        assert_eq!(go(&g), None);
+        g.controller = Controller::default();
+        assert_eq!(go(&g), None, "Steam knows of no controller");
+        g.controller = Controller { input: Input::On, actions: String::new(), kind: Some(6) };
+        assert_eq!(go(&g).as_deref(), Some("controller_xboxone_wasd"));
+        fs::create_dir_all(d.join("game/Steam_Input")).unwrap();
+        fs::write(d.join("game/Steam_Input/actions.vdf"), "a").unwrap();
+        fs::write(d.join("game/Steam_Input/controller_xbox360.vdf"), "its own").unwrap();
+        g.controller = Controller { input: Input::Auto, actions: "steam_input\\actions.vdf".into(), kind: None };
+        assert_eq!(go(&g).as_deref(), Some("its own"));
     }
 
     #[test]
