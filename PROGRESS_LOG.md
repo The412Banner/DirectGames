@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 8:20 PM EST: On main (owner, 8:19 PM: "put on main, then Xbox streaming"), no release yet
+- Proven by the owner on the Red Magic with 8a697763: details page, Home button (GameSir), Need for Speed Most Wanted started twice. Both starts are the same computer: ea-machine.json was made once and used again, the day of C: is 2024-09-28 21:53:05 after both, a licence for 71530 both times. The game reaches us after 7 s (11 s before).
+- Babizi (Mali-G57), test build 339c2036: "Now it fixed" (Crysis 2); his logs are to come.
+- Parts parts-0afe74ec. App run 51875299232. Draft of the text: docs/releases/0.7.2.md.
+
 ## 2026-12-25 8:10 PM EST: Joint branch feat/0.7.2: EA, one computer, Home button, Mali effects, a page for every game
 - feat/details-page (259c9eb1, all tests green in run 51874417699) and feat/ea joined. The page: art, name, store, genre, maker, year, a few lines, screenshots, size, free space, language, controller; Install turns into Play and Options. For all five stores and for games added by hand (looked up at Steam by name). core/Details.kt, ui/DetailsPage.kt.
 - In the library a game that is not installed now only offers Details, and its page Install (owner, 8:00 PM). Play stays one tap.
