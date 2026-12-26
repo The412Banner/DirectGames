@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "أوامر معالج أحدث تراها اللعبة. بعض الألعاب تحتاج إليها، وأخرى أسرع بدونها.",
 "Takes safer settings when it sees that a game is made with Unity.": "يختار إعدادات أكثر أمانًا عندما يرى أن اللعبة مصنوعة بمحرك Unity.",
 "Low addresses": "عناوين منخفضة",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "يبقي الذاكرة حيث يصل إليها كود 32 بت مباشرة. أسرع لألعاب 32 بت."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "يبقي الذاكرة حيث يصل إليها كود 32 بت مباشرة. أسرع لألعاب 32 بت.",
+"Your Ubisoft account does not have this game": "حسابك على Ubisoft لا يملك هذه اللعبة",
+"Ubisoft refused": "رفضت Ubisoft",
+"Ubisoft has changed something. This needs a newer version of the app": "غيّرت Ubisoft شيئًا. يتطلب هذا إصدارًا أحدث من التطبيق",
+"Ubisoft allows no more devices today. Try again tomorrow": "لا تسمح Ubisoft بمزيد من الأجهزة اليوم. حاول غدًا",
+"Loading Ubisoft's files": "جارٍ تحميل ملفات Ubisoft"
 }

@@ -10,7 +10,7 @@ const INSTALLER: &str = "https://static3.cdn.ubi.com/orbit/launcher_installer/Ub
 pub const FILES: [&str; 16] = ["uplay_r1.dll", "uplay_r164.dll", "uplay_aux_r1.dll", "uplay_aux_r164.dll", "uplay_r2.dll", "uplay_r264.dll", "ubiorbitapi_r2.dll", "ubiorbitapi_r264.dll", "UbisoftGameLauncher.exe", "UbisoftGameLauncher64.exe",
     "discord-rpc.x86.dll", "discord-rpc.x64.dll", "steam_api.dll", "steam_api64.dll", "overlay.dll", "overlay64.dll"];
 
-fn other() -> super::Wrong { says("Ubisoft's files have changed. This needs a newer version of this app") }
+fn other() -> super::Wrong { says(super::CHANGED) }
 fn int(b: &[u8], at: usize) -> Option<u32> { b.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])) }
 fn inflate(b: &[u8], limit: u64) -> Option<Vec<u8>> { let mut out = vec![]; flate2::read::DeflateDecoder::new(b).take(limit).read_to_end(&mut out).ok()?; Some(out) }
 
@@ -42,7 +42,7 @@ pub fn get(dir: &Path, task: &dyn Task) -> Res<()> { get_from(INSTALLER, dir, ta
 
 fn get_from(url: &str, dir: &Path, task: &dyn Task) -> Res<()> {
     if FILES.iter().all(|f| dir.join(f).is_file()) { return Ok(()); }
-    task.says(Some("Ubisoft's files"));
+    task.says(Some("Loading Ubisoft's files"));
     let head = piece(url, 0, 1 << 20)?;
     let all = list(&head).ok_or_else(other)?;
     fs::create_dir_all(dir)?;

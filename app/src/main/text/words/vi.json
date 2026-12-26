@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Các lệnh bộ xử lý mới hơn mà game nhìn thấy. Một số game cần chúng, số khác chạy nhanh hơn khi không có.",
 "Takes safer settings when it sees that a game is made with Unity.": "Dùng thiết lập an toàn hơn khi thấy game được làm bằng Unity.",
 "Low addresses": "Địa chỉ thấp",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Giữ bộ nhớ ở nơi mã 32 bit truy cập trực tiếp được. Nhanh hơn cho game 32 bit."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Giữ bộ nhớ ở nơi mã 32 bit truy cập trực tiếp được. Nhanh hơn cho game 32 bit.",
+"Your Ubisoft account does not have this game": "Tài khoản Ubisoft của bạn không có trò chơi này",
+"Ubisoft refused": "Ubisoft đã từ chối",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft đã thay đổi điều gì đó. Cần phiên bản ứng dụng mới hơn",
+"Ubisoft allows no more devices today. Try again tomorrow": "Hôm nay Ubisoft không cho phép thêm thiết bị. Hãy thử lại ngày mai",
+"Loading Ubisoft's files": "Đang tải các tệp của Ubisoft"
 }

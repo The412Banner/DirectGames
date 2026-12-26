@@ -58,7 +58,7 @@ impl Demux {
         d.send(&Msg::new().msg(1, Msg::new().uint(1, id).msg(2, Msg::new().msg(1, Msg::new().text(3, ticket)).text(2, "uplay_pc").uint(4, 0))))?;
         let r = d.answer(id)?;
         let a = Fields::of(&r).sub(2).ok_or_else(silent)?;
-        if a.num(1) != Some(1) { return Err(if a.num(2) == Some(1) { Wrong::SignedOut } else { says("Ubisoft refused the sign-in") }); }
+        if a.num(1) != Some(1) { return Err(if a.num(2) == Some(1) { Wrong::SignedOut } else { says(super::REFUSED) }); }
         Ok(d)
     }
 
@@ -76,7 +76,7 @@ impl Demux {
         let mut b = vec![0u8; n];
         self.line.read_exact(&mut b).map_err(|_| silent())?;
         // Told without being asked: this version is too old.
-        if Fields::of(&b).sub(2).is_some_and(|p| p.has(5)) { return Err(says("Ubisoft wants a newer version of this app")); }
+        if Fields::of(&b).sub(2).is_some_and(|p| p.has(5)) { return Err(says(super::CHANGED)); }
         Ok(b)
     }
     fn answer(&mut self, id: u64) -> Res<Vec<u8>> {
@@ -88,7 +88,7 @@ impl Demux {
         self.send(&Msg::new().msg(1, Msg::new().uint(1, id).msg(3, Msg::new().text(2, service))))?;
         let r = self.answer(id)?;
         let o = Fields::of(&r).sub(3).ok_or_else(silent)?;
-        o.num(1).filter(|_| o.num(2) == Some(1)).ok_or_else(|| says("The store refused"))
+        o.num(1).filter(|_| o.num(2) == Some(1)).ok_or_else(|| says(super::REFUSED))
     }
     /// One question to a service; both ways it is packed once more with its length.
     fn ask(&mut self, to: u64, m: Msg) -> Res<Vec<u8>> {
@@ -98,7 +98,7 @@ impl Demux {
         for _ in 0..64 {
             let b = self.frame()?;
             let Some(p) = Fields::of(&b).sub(2) else { continue };
-            if p.sub(2).is_some_and(|c| c.num(1) == Some(to)) { return Err(says("The store refused")); }
+            if p.sub(2).is_some_and(|c| c.num(1) == Some(to)) { return Err(says(super::REFUSED)); }
             let Some(d) = p.sub(1).filter(|d| d.num(1) == Some(to)) else { continue };
             return Ok(d.bytes(2).and_then(|b| b.get(4..)).unwrap_or_default().to_vec());
         }
@@ -112,7 +112,7 @@ impl Demux {
         if !session.is_empty() { m = m.text(31, session); }
         let r = self.ask(to, Msg::new().msg(1, m))?;
         let a = Fields::of(&r).sub(1).and_then(|a| a.sub(2)).ok_or_else(silent)?;
-        if a.num(1) != Some(1) { return Err(says("The store refused")); }
+        if a.num(1) != Some(1) { return Err(says(super::REFUSED)); }
         self.ownership = Some((to, 2));
         Ok(a.sub(2).map(|l| l.subs(1).into_iter().map(Product::read).collect()).unwrap_or_default())
     }
@@ -125,7 +125,7 @@ impl Demux {
     pub fn ticket(&mut self, product: u64, ticket: &str, session: &str) -> Res<String> {
         let r = self.own(|m| { let m = m.msg(14, Msg::new().uint(1, product).uint(2, 0).uint(3, product)).text(30, ticket); if session.is_empty() { m } else { m.text(31, session) } })?;
         let t = Fields::of(&r).sub(1).and_then(|a| a.sub(13)).ok_or_else(silent)?;
-        Some(t.text(2)).filter(|s| t.num(1) == Some(1) && !s.is_empty()).ok_or_else(|| says("Ubisoft gave no ticket for this game"))
+        Some(t.text(2)).filter(|s| t.num(1) == Some(1) && !s.is_empty()).ok_or_else(|| says(super::REFUSED))
     }
     /// Denuvo asks once for a phone; Ubisoft answers for a game that is owned.
     pub fn denuvo(&mut self, product: u64, challenge: &[u8]) -> Res<Vec<u8>> {
@@ -135,8 +135,8 @@ impl Demux {
         let to = self.open("denuvo_service")?;
         let r = self.ask(to, Msg::new().msg(1, Msg::new().uint(1, 1).msg(2, Msg::new().text(1, &token).bytes(2, challenge))))?;
         let a = Fields::of(&r).sub(1).ok_or_else(silent)?;
-        match a.num(2).unwrap_or(0) { 0 => {} 1 => return Err(says(super::NOT_OWNED)), 3 => return Err(says("This game was started on too many computers today")), _ => return Err(says("Ubisoft refused the licence")) }
-        a.sub(3).and_then(|t| t.bytes(1).map(<[u8]>::to_vec)).filter(|b| !b.is_empty()).ok_or_else(|| says("Ubisoft refused the licence"))
+        match a.num(2).unwrap_or(0) { 0 => {} 1 => return Err(says(super::NOT_OWNED)), 3 => return Err(says("Ubisoft allows no more devices today. Try again tomorrow")), _ => return Err(says(super::REFUSED)) }
+        a.sub(3).and_then(|t| t.bytes(1).map(<[u8]>::to_vec)).filter(|b| !b.is_empty()).ok_or_else(|| says(super::REFUSED))
     }
 }
 

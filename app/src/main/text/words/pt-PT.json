@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Comandos mais recentes do processador que o jogo vê. Alguns jogos precisam deles, outros são mais rápidos sem eles.",
 "Takes safer settings when it sees that a game is made with Unity.": "Usa definições mais seguras quando vê que um jogo foi feito com Unity.",
 "Low addresses": "Endereços baixos",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Mantém a memória onde o código de 32 bits lhe chega diretamente. Mais rápido em jogos de 32 bits."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Mantém a memória onde o código de 32 bits lhe chega diretamente. Mais rápido em jogos de 32 bits.",
+"Your Ubisoft account does not have this game": "A tua conta da Ubisoft não tem este jogo",
+"Ubisoft refused": "A Ubisoft recusou",
+"Ubisoft has changed something. This needs a newer version of the app": "A Ubisoft mudou alguma coisa. É precisa uma versão mais recente da aplicação",
+"Ubisoft allows no more devices today. Try again tomorrow": "A Ubisoft não permite mais dispositivos hoje. Tente amanhã",
+"Loading Ubisoft's files": "A carregar os ficheiros da Ubisoft"
 }

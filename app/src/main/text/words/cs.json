@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Novější instrukce procesoru, které hra vidí. Některé hry je potřebují, jiné jsou bez nich rychlejší.",
 "Takes safer settings when it sees that a game is made with Unity.": "Zvolí bezpečnější nastavení, když zjistí, že je hra vytvořená v Unity.",
 "Low addresses": "Nízké adresy",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Drží paměť tam, kam 32bitový kód dosáhne přímo. Rychlejší u 32bitových her."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Drží paměť tam, kam 32bitový kód dosáhne přímo. Rychlejší u 32bitových her.",
+"Your Ubisoft account does not have this game": "Tvůj účet Ubisoft tuto hru nemá",
+"Ubisoft refused": "Ubisoft odmítl",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft něco změnil. Je potřeba novější verze aplikace",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft dnes nepovolí další zařízení. Zkus to zítra",
+"Loading Ubisoft's files": "Načítají se soubory Ubisoftu"
 }

@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Uudemmat suoritinkomennot, jotka peli näkee. Jotkin pelit tarvitsevat niitä, toiset ovat nopeampia ilman.",
 "Takes safer settings when it sees that a game is made with Unity.": "Valitsee turvallisemmat asetukset, kun huomaa, että peli on tehty Unitylla.",
 "Low addresses": "Matalat osoitteet",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Pitää muistin siellä, missä 32-bittinen koodi yltää siihen suoraan. Nopeampi 32-bittisille peleille."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Pitää muistin siellä, missä 32-bittinen koodi yltää siihen suoraan. Nopeampi 32-bittisille peleille.",
+"Your Ubisoft account does not have this game": "Ubisoft-tililläsi ei ole tätä peliä",
+"Ubisoft refused": "Ubisoft kieltäytyi",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft on muuttanut jotain. Tähän tarvitaan sovelluksen uudempi versio",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft ei salli tänään enempää laitteita. Yritä huomenna uudelleen",
+"Loading Ubisoft's files": "Ladataan Ubisoftin tiedostoja"
 }

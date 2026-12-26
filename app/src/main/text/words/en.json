@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "",
 "Takes safer settings when it sees that a game is made with Unity.": "",
 "Low addresses": "",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": ""
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "",
+"Your Ubisoft account does not have this game": "",
+"Ubisoft refused": "",
+"Ubisoft has changed something. This needs a newer version of the app": "",
+"Ubisoft allows no more devices today. Try again tomorrow": "",
+"Loading Ubisoft's files": ""
 }

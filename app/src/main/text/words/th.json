@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "คำสั่งโปรเซสเซอร์รุ่นใหม่ที่เกมมองเห็น บางเกมต้องใช้ บางเกมเร็วกว่าเมื่อไม่มี",
 "Takes safer settings when it sees that a game is made with Unity.": "เลือกการตั้งค่าที่ปลอดภัยกว่าเมื่อพบว่าเกมสร้างด้วย Unity",
 "Low addresses": "ตำแหน่งหน่วยความจำต่ำ",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "เก็บหน่วยความจำไว้ในจุดที่โค้ด 32 บิตเข้าถึงได้โดยตรง เร็วขึ้นสำหรับเกม 32 บิต"
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "เก็บหน่วยความจำไว้ในจุดที่โค้ด 32 บิตเข้าถึงได้โดยตรง เร็วขึ้นสำหรับเกม 32 บิต",
+"Your Ubisoft account does not have this game": "บัญชี Ubisoft ของคุณไม่มีเกมนี้",
+"Ubisoft refused": "Ubisoft ปฏิเสธ",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft ได้เปลี่ยนแปลงบางอย่าง ต้องใช้แอปเวอร์ชันใหม่กว่านี้",
+"Ubisoft allows no more devices today. Try again tomorrow": "วันนี้ Ubisoft ไม่อนุญาตอุปกรณ์เพิ่มแล้ว ลองใหม่พรุ่งนี้",
+"Loading Ubisoft's files": "กำลังโหลดไฟล์ของ Ubisoft"
 }

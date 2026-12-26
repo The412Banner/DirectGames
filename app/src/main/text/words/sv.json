@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Nyare processorkommandon som spelet ser. Vissa spel behöver dem, andra är snabbare utan.",
 "Takes safer settings when it sees that a game is made with Unity.": "Väljer säkrare inställningar när den ser att ett spel är gjort med Unity.",
 "Low addresses": "Låga adresser",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Håller minnet där 32-bitarskod når det direkt. Snabbare för 32-bitarsspel."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Håller minnet där 32-bitarskod når det direkt. Snabbare för 32-bitarsspel.",
+"Your Ubisoft account does not have this game": "Ditt Ubisoft-konto har inte det här spelet",
+"Ubisoft refused": "Ubisoft nekade",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft har ändrat något. Det här kräver en nyare version av appen",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft tillåter inga fler enheter i dag. Försök igen i morgon",
+"Loading Ubisoft's files": "Läser in Ubisofts filer"
 }

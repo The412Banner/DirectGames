@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "讓遊戲看到較新的處理器指令。有些遊戲需要它們，有些沒有反而較快。",
 "Takes safer settings when it sees that a game is made with Unity.": "發現遊戲是以 Unity 製作時，採用較安全的設定。",
 "Low addresses": "低位址",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "把記憶體放在 32 位元程式碼可直接存取的位置。32 位元遊戲較快。"
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "把記憶體放在 32 位元程式碼可直接存取的位置。32 位元遊戲較快。",
+"Your Ubisoft account does not have this game": "你的 Ubisoft 帳戶沒有這款遊戲",
+"Ubisoft refused": "Ubisoft 已拒絕",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft 作出了更改，需要較新版本的應用程式",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft 今天不再允許更多裝置。請明天再試",
+"Loading Ubisoft's files": "正在載入 Ubisoft 的檔案"
 }

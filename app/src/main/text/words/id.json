@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Perintah prosesor yang lebih baru yang dilihat game. Beberapa game memerlukannya, yang lain lebih cepat tanpanya.",
 "Takes safer settings when it sees that a game is made with Unity.": "Memakai pengaturan lebih aman saat melihat game dibuat dengan Unity.",
 "Low addresses": "Alamat rendah",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Menyimpan memori di tempat yang bisa dijangkau langsung oleh kode 32-bit. Lebih cepat untuk game 32-bit."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Menyimpan memori di tempat yang bisa dijangkau langsung oleh kode 32-bit. Lebih cepat untuk game 32-bit.",
+"Your Ubisoft account does not have this game": "Akun Ubisoft Anda tidak memiliki game ini",
+"Ubisoft refused": "Ubisoft menolak",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft mengubah sesuatu. Ini memerlukan versi aplikasi yang lebih baru",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft tidak mengizinkan perangkat lagi hari ini. Coba lagi besok",
+"Loading Ubisoft's files": "Memuat file Ubisoft"
 }

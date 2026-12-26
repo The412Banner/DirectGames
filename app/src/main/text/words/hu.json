@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Újabb processzorutasítások, amelyeket a játék lát. Néhány játéknak kellenek, mások nélkülük gyorsabbak.",
 "Takes safer settings when it sees that a game is made with Unity.": "Biztonságosabb beállításokat választ, ha látja, hogy a játék Unityvel készült.",
 "Low addresses": "Alacsony címek",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Ott tartja a memóriát, ahol a 32 bites kód közvetlenül eléri. Gyorsabb a 32 bites játékoknál."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Ott tartja a memóriát, ahol a 32 bites kód közvetlenül eléri. Gyorsabb a 32 bites játékoknál.",
+"Your Ubisoft account does not have this game": "Az Ubisoft-fiókodban nincs meg ez a játék",
+"Ubisoft refused": "Az Ubisoft elutasította",
+"Ubisoft has changed something. This needs a newer version of the app": "Az Ubisoft megváltoztatott valamit. Ehhez az alkalmazás újabb verziója kell",
+"Ubisoft allows no more devices today. Try again tomorrow": "Az Ubisoft ma nem enged több eszközt. Próbáld újra holnap",
+"Loading Ubisoft's files": "Az Ubisoft fájljainak betöltése"
 }

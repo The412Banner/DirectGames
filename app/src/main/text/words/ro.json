@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Comenzi de procesor mai noi pe care le vede jocul. Unele jocuri au nevoie de ele, altele sunt mai rapide fără.",
 "Takes safer settings when it sees that a game is made with Unity.": "Alege setări mai sigure când vede că un joc este făcut cu Unity.",
 "Low addresses": "Adrese joase",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Ține memoria acolo unde codul pe 32 de biți ajunge direct la ea. Mai rapid pentru jocurile pe 32 de biți."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Ține memoria acolo unde codul pe 32 de biți ajunge direct la ea. Mai rapid pentru jocurile pe 32 de biți.",
+"Your Ubisoft account does not have this game": "Contul tău Ubisoft nu are acest joc",
+"Ubisoft refused": "Ubisoft a refuzat",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft a schimbat ceva. Este nevoie de o versiune mai nouă a aplicației",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft nu mai permite dispozitive azi. Încearcă mâine",
+"Loading Ubisoft's files": "Se încarcă fișierele Ubisoft"
 }

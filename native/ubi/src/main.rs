@@ -105,6 +105,7 @@ mod game {
         // The pipes have to be there before the game looks.
         thread::sleep(Duration::from_millis(300));
 
+        let began = Instant::now();
         let (first, process) = match win::spawn(&line, &folder) { Ok(c) => c, Err(e) => { all.say(&format!("the game did not start ({e})")); return 1 } };
         all.say(&format!("started as process {process}"));
         while !first.wait(1000) {}
@@ -115,11 +116,11 @@ mod game {
         loop {
             let game = all.game.swap(0, Ordering::SeqCst);
             if game != 0 {
-                let began = Instant::now();
                 if let Some(h) = win::open_process(game) { while !h.wait(500) {} code = h.exit_code(); }
                 all.say(&format!("the game, process {game}, ended with {code:#x}"));
                 since = Instant::now();
-                limit = Duration::from_secs(if began.elapsed() > Duration::from_secs(60) { 3 } else { 15 });
+                // One that has been played is hardly started anew.
+                limit = Duration::from_secs(if began.elapsed() > Duration::from_secs(60) { 2 } else { 15 });
                 continue;
             }
             if since.elapsed() >= limit { break; }

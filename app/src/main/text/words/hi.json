@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "प्रोसेसर के नए कमांड जो गेम को दिखते हैं। कुछ गेम को इनकी ज़रूरत है, कुछ इनके बिना तेज़ चलते हैं।",
 "Takes safer settings when it sees that a game is made with Unity.": "जब पता चलता है कि गेम Unity से बना है, तो ज़्यादा सुरक्षित सेटिंग लेता है।",
 "Low addresses": "निचले पते",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "मेमोरी वहाँ रखता है जहाँ 32-बिट कोड सीधे पहुँच सके। 32-बिट गेम के लिए तेज़।"
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "मेमोरी वहाँ रखता है जहाँ 32-बिट कोड सीधे पहुँच सके। 32-बिट गेम के लिए तेज़।",
+"Your Ubisoft account does not have this game": "आपके Ubisoft खाते में यह गेम नहीं है",
+"Ubisoft refused": "Ubisoft ने मना कर दिया",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft ने कुछ बदल दिया है। इसके लिए ऐप का नया संस्करण चाहिए",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft आज और डिवाइस की अनुमति नहीं देता। कल फिर कोशिश करें",
+"Loading Ubisoft's files": "Ubisoft की फ़ाइलें लोड हो रही हैं"
 }

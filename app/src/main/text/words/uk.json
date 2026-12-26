@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Новіші команди процесора, які бачить гра. Деяким іграм вони потрібні, інші без них швидші.",
 "Takes safer settings when it sees that a game is made with Unity.": "Бере надійніші налаштування, коли бачить, що гру створено на Unity.",
 "Low addresses": "Низькі адреси",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Тримає пам’ять там, де 32-бітний код дістає до неї напряму. Швидше для 32-бітних ігор."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Тримає пам’ять там, де 32-бітний код дістає до неї напряму. Швидше для 32-бітних ігор.",
+"Your Ubisoft account does not have this game": "У вашому акаунті Ubisoft немає цієї гри",
+"Ubisoft refused": "Ubisoft відмовила",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft щось змінила. Потрібна новіша версія застосунку",
+"Ubisoft allows no more devices today. Try again tomorrow": "Сьогодні Ubisoft більше не приймає пристрої. Спробуйте завтра",
+"Loading Ubisoft's files": "Завантаження файлів Ubisoft"
 }

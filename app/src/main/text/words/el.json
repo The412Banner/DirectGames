@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Νεότερες εντολές επεξεργαστή που βλέπει το παιχνίδι. Μερικά παιχνίδια τις χρειάζονται, άλλα είναι πιο γρήγορα χωρίς αυτές.",
 "Takes safer settings when it sees that a game is made with Unity.": "Παίρνει πιο ασφαλείς ρυθμίσεις όταν βλέπει ότι ένα παιχνίδι είναι φτιαγμένο με Unity.",
 "Low addresses": "Χαμηλές διευθύνσεις",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Κρατά τη μνήμη εκεί όπου ο κώδικας 32-bit φτάνει απευθείας. Πιο γρήγορο για παιχνίδια 32-bit."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Κρατά τη μνήμη εκεί όπου ο κώδικας 32-bit φτάνει απευθείας. Πιο γρήγορο για παιχνίδια 32-bit.",
+"Your Ubisoft account does not have this game": "Ο λογαριασμός σου Ubisoft δεν έχει αυτό το παιχνίδι",
+"Ubisoft refused": "Η Ubisoft αρνήθηκε",
+"Ubisoft has changed something. This needs a newer version of the app": "Η Ubisoft άλλαξε κάτι. Χρειάζεται νεότερη έκδοση της εφαρμογής",
+"Ubisoft allows no more devices today. Try again tomorrow": "Η Ubisoft δεν δέχεται άλλες συσκευές σήμερα. Δοκίμασε αύριο",
+"Loading Ubisoft's files": "Φόρτωση αρχείων της Ubisoft"
 }

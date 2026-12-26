@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "ゲームから見える新しいプロセッサ命令です。必要なゲームもあれば、ない方が速いゲームもあります。",
 "Takes safer settings when it sees that a game is made with Unity.": "ゲームがUnity製だとわかると、より安全な設定にします。",
 "Low addresses": "低いアドレス",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "32ビットコードが直接届く場所にメモリを置きます。32ビットゲームが速くなります。"
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "32ビットコードが直接届く場所にメモリを置きます。32ビットゲームが速くなります。",
+"Your Ubisoft account does not have this game": "このUbisoftアカウントはこのゲームを所有していません",
+"Ubisoft refused": "Ubisoftに拒否されました",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft側で変更がありました。新しいバージョンのアプリが必要です",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoftは本日これ以上のデバイスを許可しません。明日もう一度お試しください",
+"Loading Ubisoft's files": "Ubisoftのファイルを読み込み中"
 }

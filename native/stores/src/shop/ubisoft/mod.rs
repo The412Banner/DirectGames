@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 pub const NOT_OWNED: &str = "Your Ubisoft account does not have this game";
+const REFUSED: &str = "Ubisoft refused";
+const CHANGED: &str = "Ubisoft has changed something. This needs a newer version of the app";
 /// Where games look for Ubisoft Connect.
 const PLACE: &str = "Program Files (x86)/Ubisoft/Ubisoft Game Launcher";
 
@@ -111,7 +113,7 @@ impl Ubisoft {
         if product > 0 { std::fs::create_dir_all(prefix.join(format!("drive_c/users/{user}/Saved Games/Ubisoft/{}/{product}", who.id)))?; }
         let from = Player { me: self.me.clone(), all, who, ready: Mutex::new(ready), keep: Path::new(super::door::files()).join("ubisoft") };
         let key: String = rand::random::<[u8; 16]>().iter().map(|b| format!("{b:02x}")).collect();
-        let server = live::Server::start(&key, game, product, Box::new(from), Box::new(log)).map_err(|_| says("The helper for Ubisoft's games did not start"))?;
+        let server = live::Server::start(&key, game, product, Box::new(from), Box::new(log)).map_err(|_| says("The game did not start"))?;
         let port = server.port;
         *self.live.lock().unwrap_or_else(|e| e.into_inner()) = Some(server);
         Ok(json!({ "port": port, "key": key, "registry": registry(product, &root) }))

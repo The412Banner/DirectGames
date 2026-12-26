@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "게임에 보이는 최신 프로세서 명령입니다. 필요한 게임도 있고 없을 때 더 빠른 게임도 있습니다.",
 "Takes safer settings when it sees that a game is made with Unity.": "게임이 Unity로 만들어진 것을 확인하면 더 안전한 설정을 사용합니다.",
 "Low addresses": "낮은 주소",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "32비트 코드가 직접 접근하는 곳에 메모리를 둡니다. 32비트 게임에서 더 빠릅니다."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "32비트 코드가 직접 접근하는 곳에 메모리를 둡니다. 32비트 게임에서 더 빠릅니다.",
+"Your Ubisoft account does not have this game": "이 Ubisoft 계정에는 이 게임이 없습니다",
+"Ubisoft refused": "Ubisoft에서 거부했습니다",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft에서 무언가를 변경했습니다. 최신 버전의 앱이 필요합니다",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft에서 오늘은 더 이상 기기를 허용하지 않습니다. 내일 다시 시도하세요",
+"Loading Ubisoft's files": "Ubisoft 파일 불러오는 중"
 }

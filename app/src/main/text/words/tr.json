@@ -858,5 +858,10 @@
 "Newer processor commands the game sees. Some games need them, others are faster without.": "Oyunun gördüğü yeni işlemci komutları. Bazı oyunlar bunlara ihtiyaç duyar, bazıları onlarsız daha hızlıdır.",
 "Takes safer settings when it sees that a game is made with Unity.": "Bir oyunun Unity ile yapıldığını görünce daha güvenli ayarlar kullanır.",
 "Low addresses": "Düşük adresler",
-"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Belleği 32 bit kodun doğrudan erişebildiği yerde tutar. 32 bit oyunlar için daha hızlı."
+"Keeps memory where 32-bit code reaches it directly. Faster for 32-bit games.": "Belleği 32 bit kodun doğrudan erişebildiği yerde tutar. 32 bit oyunlar için daha hızlı.",
+"Your Ubisoft account does not have this game": "Ubisoft hesabında bu oyun yok",
+"Ubisoft refused": "Ubisoft reddetti",
+"Ubisoft has changed something. This needs a newer version of the app": "Ubisoft bir şeyi değiştirdi. Bunun için uygulamanın daha yeni bir sürümü gerekiyor",
+"Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft bugün daha fazla cihaza izin vermiyor. Yarın tekrar dene",
+"Loading Ubisoft's files": "Ubisoft dosyaları yükleniyor"
 }

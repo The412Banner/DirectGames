@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-26 12:12 AM EST: Ubisoft's games without Ubisoft Connect (feat/ubisoft)
+- Why: Trackmania from Steam says "Ubisoft Connect is not currently installed". Owner: do it as with EA, with what DroidDeck has.
+- Engine native/stores/src/shop/ubisoft: sign-in on Ubisoft's page, the account's products and a real ticket from Ubisoft's servers, answers to the game's pipes over a local line with a key. native/ubi (dgubi.exe) opens those pipes inside Windows and starts the game. Ubisoft's 16 own files are taken one by one out of its installer (9 MB of 263), checked to be equal to it.
+- **Proven by the owner on the Odin, 12:07 AM (b5aa7322): Trackmania runs, signed in, first try.** All five jobs of run 51897212770 green. Found in the log: after the end the helper waited 15 s for nothing; now 2 s when the game had run for a minute.
+- Denuvo's part and games that need the starter are written but not proven. Texts in 33 languages.
+- chryss (Adreno 610): "Fixed in 0.7.3, games boot too" = the FEX for older processors is proven.
+
 ## 2026-12-25 — Release 0.7.3 (release/0.7.3)
 10:55 PM EST. Owner: "now release 0.7.3". versionCode 33. Same app as 4396ea9a (installed on the Odin, tried there) but for the version. Release texts in Bannerlator's style from now on (owner, 10:51 PM); 0.7.2's page redone. chryss and Mirror's Edge (REF4IK) have not answered yet.
 - Published 10:57 PM: app run 51893100209 (five jobs green), release run 51893391845, tag v0.7.3 on bcc85da4, seven files, latest; text and sums checked; only the version differs from the tested 4396ea9a. Main before: refs/backup/20261225/main-before-0.7.3. Installed on the Odin (DiRT Showdown runs) and the Red Magic, sha 48b73403.
