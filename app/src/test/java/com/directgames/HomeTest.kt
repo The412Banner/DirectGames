@@ -209,8 +209,10 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         try {
             // The page takes over how it is used when it opens.
             scene.close(); scene = ActivityScenario.launch(MainActivity::class.java); rule.waitForIdle()
+            fun where() = rule.onAllNodes(isFocused()).fetchSemanticsNodes().map { n -> n.config.map { (k, v) -> "${k.name}=$v" }.filter { "Text=" in it || "Description" in it } }.toString()
+            fun on(n: String) = runCatching { rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and hasContentDescription(n)).fetchSemanticsNodes().isNotEmpty() } }.onFailure { shot("showcase-lost"); throw AssertionError("the focus is not on $n but ${where()}") }
+            on("DiRT Showdown")
             layout("Showcase")
-            fun on(n: String) = rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and hasContentDescription(n)).fetchSemanticsNodes().isNotEmpty() }
             on("DiRT Showdown")
             press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT); settle(); on("Streets of Rage Remake"); shot("showcase-next")
             press(android.view.KeyEvent.KEYCODE_DPAD_DOWN); rule.onNodeWithText("Play").assertIsFocused()
