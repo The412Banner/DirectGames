@@ -223,7 +223,8 @@ private class Translation(val game: GameEntry?, val keep: ((GameEntry) -> GameEn
     fun part(t: PartType) = Components.chosen(t, game?.parts?.get(t))
     fun set(t: PartType, name: String?) = if (game != null) keep { it.copy(parts = if (name == null) it.parts - t else it.parts + (t to name)) } else Settings.setPart(t, name)
 
-    fun ownPreset(e: Engine) = if (game != null) game.presets[e] else Settings.preset(e)
+    /** Null also when it was one of the user's that is gone. */
+    fun ownPreset(e: Engine) = (if (game != null) game.presets[e] else Settings.preset(e))?.takeIf { id -> (OwnPresets.of(e) + Presets.all(e)).any { it.id == id } }
     fun setPreset(e: Engine, id: String?) = if (game != null) keep { it.copy(presets = if (id == null) it.presets - e else it.presets + (e to id)) } else Settings.setPreset(e, id)
 
     val boxed get() = Presets.boxed(game)
@@ -238,6 +239,11 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
     var version by remember { mutableIntStateOf(0) }
     var remove by remember { mutableStateOf<Part?>(null) }
     fun changed() { version++; onChange() }
+    var own by remember { mutableStateOf<OwnPresets.Own?>(null) }
+    own?.let { p ->
+        PresetSheet(p, OwnPresets.all().any { it.id == p.id }, { own = null }, { OwnPresets.drop(p.id); own = null; changed() }) { OwnPresets.keep(it); what.setPreset(it.engine, it.id); own = null; changed() }
+        return
+    }
     remove?.let { p -> RemovePart(p, { remove = null }) { if (what.own(p.type) == p.name) what.set(p.type, null); remove = null; changed() }; return }
     val type = what.types[tab.coerceAtMost(what.types.size - 1)]
     Sheet(TRANSLATOR, onClose, tabs = what.types.map { if (it == PartType.FEX) "FEXCore" else "Box64" }, tab = tab, onTab = { tab = it }, bottom = if (onAdd != null && what.wine?.kind != Kind.X86) ({ PillButton("Add", main = true) { onAdd(type) } }) else null) {
@@ -245,7 +251,13 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
             val engine = what.part(type)?.engine ?: Engine.FEX
             // Beside FEXCore and its like it is only there for 32-bit programs.
             if (type == PartType.BOX64 && what.types.size > 1) Line("Use for 32-bit games", onOff(what.boxed)) { what.setBoxed(!what.boxed); changed() }
-            Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id) }, what.ownPreset(engine)) { what.setPreset(engine, it); changed() }
+            val now = what.ownPreset(engine)?.let { id -> Presets.offered(engine, id).first { it.id == id } }
+            // Cross86 has nothing to set.
+            val buttons = if (Knob.of(engine).isEmpty()) emptyList() else listOfNotNull<Pair<String, () -> Unit>>(
+                (now as? OwnPresets.Own)?.let { p -> "Edit" to { own = p } },
+                "Make your own" to { own = OwnPresets.begin(engine, Presets.of(engine, what.game), what.game?.name ?: "${Words.of("Preset")} ${OwnPresets.of(engine).size + 1}") },
+            )
+            Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id, if (it is OwnPresets.Own) "Yours" else null) }, now?.id, buttons = buttons) { what.setPreset(engine, it); changed() }
             // Others than ours cannot run a whole Wine on Android yet (native/box64).
             if (what.wine?.kind == Kind.X86) Line(Box64.NAME, "Built in", chosen = true) {}
             else PartLines(type, what.own(type), Words.of(RECOMMENDED) + " (${what.usual(type)?.name})", if (what.game == null) ({ remove = it }) else null) { what.set(type, it); changed() }

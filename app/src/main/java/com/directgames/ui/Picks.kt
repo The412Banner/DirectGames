@@ -71,12 +71,12 @@ val LocalLines = staticCompositionLocalOf<LineMemory?> { null }
 /** [step]: left and right make [note] one less or one more. */
 class Option<T>(val name: String, val value: T, val note: String? = null, val step: ((Int) -> Unit)? = null)
 
-/** A line that drops down a list of choices and closes it once one is taken. [onAdd]: more choices can be brought in, with a button below the list. */
+/** A line that drops down a list of choices and closes it once one is taken. [onAdd]: more choices can be brought in, with a button below the list; [buttons]: others there. [note]: small below the title. */
 @Composable
-fun <T> Pick(title: String, options: List<Option<T>>, now: T, value: String? = null, onAdd: (() -> Unit)? = null, onPick: (T) -> Unit) {
+fun <T> Pick(title: String, options: List<Option<T>>, now: T, value: String? = null, onAdd: (() -> Unit)? = null, buttons: List<Pair<String, () -> Unit>> = listOfNotNull(onAdd?.let { "Add" to it }), note: String? = null, onPick: (T) -> Unit) {
     val picks = LocalPicks.current
     val at = options.indexOfFirst { it.value == now }
-    DropDown(title, value ?: options.getOrNull(at)?.name ?: "$now", options, { it == at }, at, onAdd) { onPick(options[it].value); picks.open = null }
+    DropDown(title, value ?: options.getOrNull(at)?.name ?: "$now", options, { it == at }, at, buttons, note) { onPick(options[it].value); picks.open = null }
 }
 
 /** The same for choices that go together: each is switched on or off and the list stays open. */
@@ -102,7 +102,7 @@ private val ROW = 46.dp
 private val BUTTON = 60.dp
 
 @Composable
-private fun DropDown(title: String, value: String, options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onAdd: (() -> Unit)? = null, onPick: (Int) -> Unit) {
+private fun DropDown(title: String, value: String, options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, buttons: List<Pair<String, () -> Unit>> = emptyList(), note: String? = null, onPick: (Int) -> Unit) {
     val picks = LocalPicks.current
     val open = picks.open == title
     val head = remember { FocusRequester() }
@@ -144,8 +144,8 @@ private fun DropDown(title: String, value: String, options: List<Option<*>>, mar
             }
         },
     ) {
-        Line(title, value, focus = head, open = open) { picks.open = if (open) null else title }
-        if (open) Options(options, marked, at.coerceAtLeast(0), onAdd, onPick)
+        Line(title, value, focus = head, open = open, note = note) { picks.open = if (open) null else title }
+        if (open) Options(options, marked, at.coerceAtLeast(0), buttons, onPick)
     }
 }
 
@@ -195,14 +195,14 @@ private fun rowsShown(size: Int, room: Dp, button: Boolean): Float {
 /** Three and a half rows: the half one, fading out, says that there is more. The button to add one stays below them. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, onAdd: (() -> Unit)?, onPick: (Int) -> Unit) {
+private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int, buttons: List<Pair<String, () -> Unit>>, onPick: (Int) -> Unit) {
     val row = with(LocalDensity.current) { ROW.toPx() }
     val place = LocalPlace.current
-    val shown = with(LocalDensity.current) { rowsShown(options.size, (place?.room ?: 0).toDp(), onAdd != null) }
+    val shown = with(LocalDensity.current) { rowsShown(options.size, (place?.room ?: 0).toDp(), buttons.isNotEmpty()) }
     val whole = shown.toInt()
     val scroll = rememberScrollState(((at - whole + 1).coerceAtLeast(0) * row).roundToInt())
-    // The button counts as one more row.
-    val rows = remember(options.size, onAdd != null) { List(options.size + if (onAdd != null) 1 else 0) { FocusRequester() } }
+    // Each button counts as one more row.
+    val rows = remember(options.size, buttons.size) { List(options.size + buttons.size) { FocusRequester() } }
     var here by remember { mutableIntStateOf(at) }
     LaunchedEffect(Unit) { runCatching { rows[at].requestFocus() } }
     // Comes to rest on whole rows, so that it is always the last one that is cut.
@@ -215,7 +215,7 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
     // The selected row and half of the next one stay in sight. Compose's own way would pass on to the
     // menu around what this list cannot scroll itself.
     LaunchedEffect(here) {
-        if (here == options.size) return@LaunchedEffect
+        if (here >= options.size) return@LaunchedEffect
         val top = ceil(scroll.value / row - 0.05f).toInt()
         val to = ((if (here < top) here else if (here > top + whole - 1) here - whole + 1 else return@LaunchedEffect) * row).roundToInt().coerceIn(0, scroll.maxValue)
         if (to != scroll.value) try { scroll.animateScrollTo(to) } catch (e: CancellationException) { currentCoroutineContext().ensureActive() }
@@ -236,7 +236,11 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                 val step = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; Key.DirectionLeft, Key.DirectionRight -> 0; else -> return@onPreviewKeyEvent false }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
                 // Held down, a key comes again by itself.
-                if (step == 0) options.getOrNull(here)?.step?.invoke(if (e.key == Key.DirectionRight) 1 else -1)
+                val side = if (e.key == Key.DirectionRight) 1 else -1
+                if (step == 0 && here >= options.size) (here + side).takeIf { it >= options.size && it in rows.indices }?.let { runCatching { rows[it].requestFocus() } }
+                else if (step == 0) options.getOrNull(here)?.step?.invoke(side)
+                // Up from any of the buttons is the last row, down from the last row the first button.
+                else if (here >= options.size) { if (step < 0) runCatching { rows[options.size - 1].requestFocus() } }
                 else if (here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
                 true
             }
@@ -268,10 +272,12 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                 }
             }
         }
-        if (onAdd != null) Box(
+        if (buttons.isNotEmpty()) Row(
             Modifier.fillMaxWidth().height(BUTTON).drawBehind { drawLine(Color.White.copy(alpha = 0.14f), Offset(14.dp.toPx(), 0f), Offset(size.width - 14.dp.toPx(), 0f), 1f) }
                 .padding(horizontal = 14.dp).then(Quiet),
-            contentAlignment = Alignment.CenterStart,
-        ) { PillButton("Add", Modifier.onFocusChanged { if (it.hasFocus) here = options.size }, main = true, focus = rows[options.size]) { onAdd() } }
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            buttons.forEachIndexed { i, (text, go) -> PillButton(text, Modifier.onFocusChanged { if (it.hasFocus) here = options.size + i }, main = i == buttons.size - 1, focus = rows[options.size + i]) { go() } }
+        }
     }
 }

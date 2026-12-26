@@ -325,6 +325,35 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         Settings.boxed = false; Settings.setPart(PartType.FEX, null)
     }
 
+    @Test fun `a game gets a preset of its own`() {
+        File(Paths.components, "fex/FEX 2612/system32/libarm64ecfex.dll").apply { parentFile!!.mkdirs(); writeText("x"); File(parentFile!!.parentFile, "part.json").writeText("""{"name":"FEX 2612","ours":true}""") }
+        fun mine() = OwnPresets.of(com.directgames.core.Engine.FEX).singleOrNull()
+        fun of() = Library.load().first { it.id == "g1" }.presets[com.directgames.core.Engine.FEX]
+        fun tap(text: String) { rule.onAllNodesWithText(text).onLast().performClick(); rule.waitForIdle() }
+        fun far(text: String) { rule.onAllNodesWithText(text).onLast().performScrollTo().performClick(); rule.waitForIdle() }
+        for (p in OwnPresets.all()) OwnPresets.drop(p.id)
+        rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("System").performClick(); rule.waitForIdle()
+        far("PC code translator"); tap("Preset"); shot("preset-list")
+        tap("Make your own"); shot("preset-new")
+        rule.onAllNodesWithText("Remove").assertCountEquals(0)
+        far("Strict memory order"); far("More"); far("Code that changes itself"); shot("preset-more")
+        tap("Every time, slow")
+        assertEquals("nothing counts before it is saved", null to null, mine() to of())
+        rule.onAllNodesWithText("?").onFirst().performScrollTo().performClick(); rule.waitForIdle(); shot("preset-why")
+        rule.onNodeWithText("FEX_TSOENABLED").assertExists(); tap("✕")
+        tap("Save")
+        assertEquals(listOf("DiRT Showdown", "0", "full", mine()?.id), listOf(mine()?.title, mine()?.environment?.get("FEX_TSOENABLED"), mine()?.environment?.get("FEX_SMCCHECKS"), of()))
+        assertEquals("own", Presets.of(com.directgames.core.Engine.FEX, Library.load().first { it.id == "g1" }).id.take(3))
+        tap("Preset"); shot("preset-own"); tap("Edit"); shot("preset-edit")
+        // Another start brings its own values.
+        far("Starts from"); far("Stability"); tap("Save")
+        assertEquals(Presets.all(com.directgames.core.Engine.FEX).first { it.id == "STABILITY" }.environment, mine()?.environment)
+        tap("Preset"); tap("Edit"); tap("Remove"); shot("preset-remove"); tap("Remove")
+        assertEquals(null, mine()); assertEquals("PERFORMANCE_TSO", Presets.of(com.directgames.core.Engine.FEX, Library.load().first { it.id == "g1" }).id)
+        rule.onNodeWithText("Preset").assertExists()
+    }
+
     @Test fun `only a Mali phone has a Mali sheet`() {
         rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
         rule.onNodeWithText("System").performClick(); rule.waitForIdle()

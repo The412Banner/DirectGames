@@ -3,7 +3,7 @@ package com.directgames.core
 import java.io.File
 
 /** How exactly PC code is translated: ready-made choices, the same ones and values as in Bannerlator. */
-class Preset(val id: String, val title: String, val environment: Map<String, String>)
+open class Preset(val id: String, val title: String, val environment: Map<String, String>)
 
 /** The programs that translate. Each has its own settings; Box64 and its form for ARM Wine, Box64EC, share theirs. */
 enum class Engine { FEX, BOX64, CROSS86 }
@@ -57,14 +57,15 @@ object Presets {
     /** Cross86 knows these by itself. */
     private val cross86 = listOf("default" to "Default", "performance" to "Performance", "compat" to "Compatibility", "strict" to "Strict").map { (id, title) -> Preset(id, title, mapOf("CROSS86_PRESET" to id)) }
 
-    /** Those offered on this phone, and the one in use. */
-    fun offered(e: Engine, now: String?) = all(e).filter { it.id != "PERFORMANCE_MALI" || Mali.here || it.id == now }
+    /** Those offered on this phone, the user's own first, and the one in use. */
+    fun offered(e: Engine, now: String?) = OwnPresets.of(e) + all(e).filter { it.id != "PERFORMANCE_MALI" || Mali.here || it.id == now }
+    /** Ours. */
     fun all(e: Engine) = when (e) { Engine.FEX -> fex; Engine.BOX64 -> box64; Engine.CROSS86 -> cross86 }
     fun usual(e: Engine) = all(e).first { it.id == when (e) { Engine.FEX -> "PERFORMANCE_TSO"; Engine.BOX64 -> "EXTREME"; Engine.CROSS86 -> "default" } }
 
     /** The game's own choice, then the general one, then ours. */
     fun of(e: Engine, game: GameEntry?) = pick(e, game?.presets?.get(e), Settings.preset(e))
-    internal fun pick(e: Engine, own: String?, general: String?) = all(e).let { l -> l.firstOrNull { it.id == own } ?: l.firstOrNull { it.id == general } } ?: usual(e)
+    internal fun pick(e: Engine, own: String?, general: String?) = (OwnPresets.of(e) + all(e)).let { l -> l.firstOrNull { it.id == own } ?: l.firstOrNull { it.id == general } } ?: usual(e)
 
     /** Whether Box64 runs the game's 32-bit programs; otherwise what runs the 64-bit ones does. */
     fun boxed(game: GameEntry?) = game?.boxed ?: Settings.boxed

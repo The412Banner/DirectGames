@@ -1179,6 +1179,40 @@ class CoreTest {
         assertEquals("0–3, 6, 7", Cores.says(listOf(0, 1, 2, 3, 6, 7))); assertEquals("0, 1, 5–7", Cores.says(listOf(0, 1, 5, 6, 7)))
     }
 
+    @Test fun `own presets are kept, and code translated with other values is not used again`() {
+        val usual = Presets.usual(Engine.FEX)
+        val made = OwnPresets.begin(Engine.FEX, usual, "Crysis 3")
+        assertEquals(usual.environment to "PERFORMANCE_TSO", made.environment to made.from)
+        val changed = OwnPresets.Own(made.id, made.title, made.environment + ("FEX_TSOENABLED" to "0"), made.engine, made.from)
+        // A copy of a copy still began as one of ours.
+        assertEquals("PERFORMANCE_TSO", OwnPresets.begin(Engine.FEX, changed, "x").from)
+        val again = OwnPresets.read(OwnPresets.text(listOf(changed))).single()
+        assertEquals(listOf(changed.id, changed.title, changed.environment, changed.engine, changed.from), listOf(again.id, again.title, again.environment, again.engine, again.from))
+        assertEquals("Crysis 3 (own, from PERFORMANCE_TSO: FEX_TSOENABLED=0)", OwnPresets.says(changed)); assertEquals("Performance (TSO)", OwnPresets.says(usual))
+        // Nothing but the translator's own settings, and never in the place of one of ours.
+        assertEquals(setOf("FEX_X"), OwnPresets.read("""[{"id":"own-1","title":"t","engine":"FEX","from":"","values":{"FEX_X":"1","PATH":"/x","LD_PRELOAD":"y"}}]""").single().environment.keys)
+        assertEquals(0, OwnPresets.read("""[{"id":"STABILITY","title":"t","engine":"FEX","from":"","values":{}},{"id":"own-2","title":"t","engine":"?","values":{}}]""").size)
+        assertEquals("extreme", OwnPresets.mark(Presets.all(Engine.FEX).first { it.id == "EXTREME" })); assertNotEquals(OwnPresets.mark(made), OwnPresets.mark(changed))
+
+        val caches = temp.newFolder("cache"); val outside = temp.newFolder("outside").also { File(it, "keep").writeText("x") }
+        val fex = Part(PartType.FEX, "FEX 2612", File("/c/FEX-2612"), true, false)
+        assertEquals("code-FEX-2612", Runner.codeFolder(caches, fex, usual, caches).name)
+        val first = Runner.codeFolder(caches, fex, made, caches).also { File(it, "a").writeText("x"); java.nio.file.Files.createSymbolicLink(File(it, "link").toPath(), outside.toPath()) }
+        val other = Runner.codeFolder(caches, fex, OwnPresets.begin(Engine.FEX, usual, "y"), caches)
+        val second = Runner.codeFolder(caches, fex, changed, caches)
+        assertEquals(setOf("code-FEX-2612", other.name, second.name), caches.list()!!.toSet()); assertNotEquals(first.name, second.name)
+        assertTrue(File(outside, "keep").isFile)
+    }
+
+    @Test fun `every setting of a preset is explained in every language and knows our values`() {
+        val all = words("en").keys
+        assertEquals(emptyList<String>(), Knob.entries.flatMap { listOf(it.title, it.what) + it.names.values }.filter { Regex("[A-Za-z]{3}").containsMatchIn(it) && it !in all && it !in setOf("AVX", "AVX2") })
+        assertEquals(emptyList<String>(), listOf("Make your own", "Edit", "Yours").filter { it !in all })
+        assertEquals(Knob.entries.size, Knob.entries.map { it.id }.toSet().size)
+        for (e in Engine.entries) for (p in Presets.all(e)) for (k in Knob.of(e)) assertTrue("${p.id} ${k.id} ${k.of(p.environment)}", k.of(p.environment) in k.names.keys.ifEmpty { setOf("0", "1") })
+        assertEquals(5 to 5, Knob.of(Engine.FEX).count { it.first } to Knob.of(Engine.BOX64).count { it.first }); assertEquals(0, Knob.of(Engine.CROSS86).size)
+    }
+
     @Test fun `one variable changes and the others stay`() {
         val t = "A=1\n\nDXVK_HUD=fps\nmy note\nB=2"
         assertEquals("A=1\nDXVK_HUD=fps,api\nmy note\nB=2", Variable.change(t, "DXVK_HUD", "fps,api"))

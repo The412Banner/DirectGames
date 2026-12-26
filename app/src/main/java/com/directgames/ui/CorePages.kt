@@ -109,7 +109,7 @@ internal fun VariableLines(text: String, onOpen: (String) -> Unit, onAdd: () -> 
 
 /** A line with a "?" beside it. */
 @Composable
-private fun Asked(onAsk: () -> Unit, line: @Composable () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+internal fun Asked(onAsk: () -> Unit, line: @Composable () -> Unit) = Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
     Box(Modifier.weight(1f)) { line() }
     Ask(onAsk)
 }
