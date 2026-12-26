@@ -1261,6 +1261,15 @@ class CoreTest {
         assertEquals("0–3, 6, 7", Cores.says(listOf(0, 1, 2, 3, 6, 7))); assertEquals("0, 1, 5–7", Cores.says(listOf(0, 1, 5, 6, 7)))
     }
 
+    @Test fun `why a game did not start`() {
+        val up = "esync: up and running.\n"; val deaf = "0104:err:direct:unix_init the DirectGames app does not answer\n"; val usual = "The game ended before it showed a picture"
+        val ea = temp.newFolder("bf1").also { File(it, "EAAntiCheat.GameServiceLauncher.exe").writeText("x") }
+        assertEquals("setting up Windows needs no screen", usual, Runner.why(up + deaf + up + "bf1.exe", temp.root))
+        assertEquals("The screen did not answer", Runner.why(up + up + deaf, ea)); assertEquals("The screen did not answer", Runner.why(deaf, null))
+        assertEquals("This game uses EA's anti-cheat, which does not work here", Runner.why(up + deaf + up, ea))
+        assertTrue(Runner.why("import_dll Library foo.dll (which is needed by x)", ea).startsWith("The game needs foo.dll"))
+    }
+
     @Test fun `presets go to other apps and come from them`() {
         val own = OwnPresets.Own("own-1", "Crysis: 3, fast|x", mapOf("FEX_TSOENABLED" to "0", "FEX_SMCCHECKS" to "full"), Engine.FEX, "STABILITY")
         assertEquals("ID:CUSTOM-1\nName:Crysis 3 fast x\nEnvVars:FEX_TSOENABLED=0 FEX_SMCCHECKS=full\n", PresetFiles.text(own))

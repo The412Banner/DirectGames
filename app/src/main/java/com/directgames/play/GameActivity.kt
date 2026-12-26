@@ -249,7 +249,7 @@ class GameActivity : ComponentActivity() {
             }
             val shown = frames > 0
             if (shown || ending) ui.post { closing() }
-            val why = refused ?: lacks?.takeIf { missing(r) } ?: r.reason()
+            val why = refused ?: lacks?.takeIf { missing(r) } ?: r.reason(java.io.File(entry.exe).parentFile)
             if (entry.origin?.store == StoreId.XBOX && entry.origin.options["saves"] == "on" && !desktop && program == null) {
                 ui.post { step = "Syncing saves with Xbox" }
                 runCatching { Shelf.store(StoreId.XBOX).ask("saves", Launch.args(entry).put("wine", r.toJson().get("wine")).put("env", r.toJson().get("env")), "saves") }.onFailure { android.util.Log.w("DirectGames", "saves", it) }

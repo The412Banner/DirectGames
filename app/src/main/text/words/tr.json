@@ -868,5 +868,6 @@
 "Share": "Paylaş",
 "Preset file": "Ön ayar dosyası",
 "This is no preset for FEX or Box64": "Bu, FEX veya Box64 için bir ön ayar değil",
-"Saved in DirectGames/Presets": "DirectGames/Presets klasörüne kaydedildi"
+"Saved in DirectGames/Presets": "DirectGames/Presets klasörüne kaydedildi",
+"This game uses EA's anti-cheat, which does not work here": "Bu oyun EA'nın hile önleme sistemini kullanıyor; o da burada çalışmıyor"
 }

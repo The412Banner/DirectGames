@@ -868,5 +868,6 @@
 "Share": "Jaa",
 "Preset file": "Esiasetustiedosto",
 "This is no preset for FEX or Box64": "Tämä ei ole FEXin tai Box64:n esiasetus",
-"Saved in DirectGames/Presets": "Tallennettu: DirectGames/Presets"
+"Saved in DirectGames/Presets": "Tallennettu: DirectGames/Presets",
+"This game uses EA's anti-cheat, which does not work here": "Tämä peli käyttää EA:n huijauksenestoa, joka ei toimi täällä"
 }

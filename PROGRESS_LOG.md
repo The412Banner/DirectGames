@@ -2,6 +2,11 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-26 1:44 AM EST: Battlefield 1, and right words when a game does not start (fix/start-messages, not merged)
+- Owner: Battlefield 1 says "The screen did not answer". That line came from setting up Windows on the first start, before the game; the 2nd and 3rd start said "ended before it showed a picture". Only what comes after the last wineserver start counts now.
+- EA's pass and licence were given. bf1.exe ends 0.3 s after EA's Activation64.dll, without an error. The game has had EA's kernel anti-cheat since autumn 2024 and has not run under Wine or on the Steam Deck since. Cause = most likely that; not proven in the log. The anti-cheat is not worked around.
+- Such games now say "This game uses EA's anti-cheat, which does not work here" (33 languages), when they end without a picture.
+
 ## 2026-12-26 1:41 AM EST: On main: Steam offline, one path for mod loaders, presets as files
 - Owner: "merge" (1:40 AM). Fast-forward from c5f23174 (backup refs/backup/20261226/main-before-offline-presets); the code is 63d8a275, tested on the Odin, run 51907327360 five jobs green. Not released.
 - Test build 63d8a275 is with Dante (GTA 4 mods) and IIIap (Castle Crashers offline); neither has answered.

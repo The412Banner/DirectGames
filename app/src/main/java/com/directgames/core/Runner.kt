@@ -139,17 +139,7 @@ class Runner private constructor(private val process: Process, private val env: 
     }
 
     /** What the log says about a start that failed, in plain words. */
-    fun reason(): String {
-        val text = runCatching { log.readText() }.getOrDefault("")
-        Regex("""import_dll Library (\S+) \(which is needed by""").find(text)?.let {
-            val dll = it.groupValues[1]
-            return "The game needs $dll" + (WindowsPart.bringing(dll)?.let { p -> "\nOptions > Windows components > ${p.title}" } ?: "\nOptions > Run installer")
-        }
-        if (NO_DOTNET in text) return "The game needs .NET\nOptions > Windows components > ${WindowsPart.DOTNET.title}"
-        if ("does not answer" in text) return "The screen did not answer"
-        if ("driver refuses" in text) return "The graphics driver refused to start"
-        return "The game ended before it showed a picture"
-    }
+    fun reason(place: File? = null) = why(runCatching { log.readText() }.getOrDefault(""), place)
 
     private var frozen = false
 
@@ -463,6 +453,19 @@ class Runner private constructor(private val process: Process, private val env: 
         internal fun without12(ours: String) = ours.replace(",d3d12,d3d12core=n,b", "=n,b;d3d12,d3d12core=")
 
         /** What Wine says when a .NET program is started without .NET. */
+        internal fun why(text: String, place: File?): String {
+            Regex("""import_dll Library (\S+) \(which is needed by""").find(text)?.let {
+                val dll = it.groupValues[1]
+                return "The game needs $dll" + (WindowsPart.bringing(dll)?.let { p -> "\nOptions > Windows components > ${p.title}" } ?: "\nOptions > Run installer")
+            }
+            if (NO_DOTNET in text) return "The game needs .NET\nOptions > Windows components > ${WindowsPart.DOTNET.title}"
+            // Setting up Windows, which ran before the game with a server of its own, needs no screen.
+            if ("app does not answer" in text.substringAfterLast("up and running.")) return "The screen did not answer"
+            if ("driver refuses" in text) return "The graphics driver refused to start"
+            if (place?.let { File(it, "EAAntiCheat.GameServiceLauncher.exe").isFile } == true) return "This game uses EA's anti-cheat, which does not work here"
+            return "The game ended before it showed a picture"
+        }
+
         private const val NO_DOTNET = "mscoree.dll not found"
 
         /** Wine's part that starts .NET is switched off otherwise, for it would ask for a download of its own. */
