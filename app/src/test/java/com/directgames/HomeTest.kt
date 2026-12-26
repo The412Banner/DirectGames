@@ -207,6 +207,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         many()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         try {
+            // The page takes over how it is used when it opens.
+            scene.close(); scene = ActivityScenario.launch(MainActivity::class.java); rule.waitForIdle()
             layout("Showcase")
             fun on(n: String) = rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and hasContentDescription(n)).fetchSemanticsNodes().isNotEmpty() }
             on("DiRT Showdown")
