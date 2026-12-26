@@ -4,6 +4,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 — Release 0.7.3 (release/0.7.3)
+10:55 PM EST. Owner: "now release 0.7.3". versionCode 33. Same app as 4396ea9a (installed on the Odin, tried there) but for the version. Release texts in Bannerlator's style from now on (owner, 10:51 PM); 0.7.2's page redone. chryss and Mirror's Edge (REF4IK) have not answered yet.
+
 ## 2026-12-25 — PhysX as a Windows component (feat/physx, not merged)
 10:32 PM EST. Why: Mirror's Edge (REF4IK, Telegram) ends 3 s after its PhysX loader; owner: yes to PhysX.
 - WindowsPart.PHYSX: NVIDIA's own installer (27 MB, from NVIDIA), unpacked by native/stores/src/seven.rs (sevenz-rust2); 8 versions 2.7.1 to 2.8.3, 54 MB, one copy for all games, told to a game's Windows through the registry. Comes by itself where a game has PhysXLoader.dll without PhysXCore.dll. Left out: what only works on an NVIDIA card.

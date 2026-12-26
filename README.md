@@ -6,7 +6,7 @@ DirectGames is an Android app that plays Windows games. It brings everything the
 
 It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early version. Most testing has been on Snapdragon devices; on Mali phones a handful of games is known to run.
 
-**Download:** the newest version is under [Releases](../../releases/latest), 106 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
+**Download:** the newest version is under [Releases](../../releases/latest), 107 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
 
 Some phones give full speed only to games and test programs they know by name. The files with PuBG, AnTuTu, AnTuTu-Full, CrossFire, Ludashi or Genshin at the end are the same app under such a name; take one of them if games are held back. A phone can hold each name only once.
 
@@ -51,6 +51,8 @@ Some phones give full speed only to games and test programs they know by name. T
 - Installers, mod loaders beside a game, and a Windows desktop for when you need one
 - Microsoft's DirectX and Visual C++ files fetched by themselves when a game asks for them
 - Games made with .NET and XNA (from 0.7): the app sees that a game needs it and fetches it at the first start, once for all games
+- PhysX for older games, fetched from NVIDIA when a game needs it, once for all games
+- What many games are known to need is set by itself; what you set counts more
 
 **Picture**
 - DirectX 7 to 12, OpenGL and Vulkan games, with HDR10 on displays that have it
@@ -73,7 +75,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - Sign-ins, settings and the links from a game to the phone's storage are not shown there, and deleting never follows a link out of the app
 
 **Under the hood, for those who want it**
-- ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets
+- ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets, or presets of your own
 - Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file. From 0.7 on, an Add button below these lists in a game's options does it on the spot: the new part is there for every game, and only that game changes to it
 - Fixes for 125 known games apply by themselves, by Steam number or name; the list comes from Valve's Proton
 - Environment variables for each game or for all: 19 to choose from with a ? that explains each in plain words, or write your own
@@ -144,10 +146,11 @@ File paths, times, game numbers and error codes stay, because they are what a lo
 
 | Part | Size | How often |
 |---|---|---|
-| Download | 106 MB | once |
+| Download | 107 MB | once |
 | Installed app with everything it needs | about 810 MB, of which Wine is 460 MB | once |
 | x86-64 Wine, if you want it | about 360 MB | once |
 | .NET, for games that need it | 38 MB to download, about 234 MB unpacked | once, with the first such game |
+| PhysX, for older games that need it | 27 MB to download, 54 MB unpacked | once, with the first such game |
 | GOG's own files for online games | about 100 MB | once, with the first GOG game |
 | A game's Windows folder | about 5 MB; 10 to 40 MB for store games | per game |
 | Shader and code caches | 10 to 400 MB, growing with play | per game |
@@ -164,7 +167,7 @@ Like Winlator, Bannerlator, GameNative and other apps of its kind, DirectGames b
 
 [Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton) · [FEX](https://github.com/FEX-Emu/FEX) · [Box64](https://github.com/ptitSeb/box64) · [cross86](https://github.com/asLody/cross86) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) · [Bannerlator](https://github.com/The412Banner/Bannerlator) · [WinNative](https://github.com/WinNative-Emu/WinNative) · [GameNative](https://github.com/utkarshdalal/GameNative) · [Winlator](https://github.com/brunodev85/winlator) · [MaliBridge](https://github.com/ASEbrahim/MaliBridge) · [comet](https://github.com/imLinguin/comet) · [DroidDeck](https://github.com/Droid-Deck/DroidDeck) · [Wine Mono](https://github.com/wine-mono/wine-mono)
 
-Thanks to everyone who sends logs and tries test versions, for 0.7 to 0.7.2 above all IIIap and Babizi Games.
+Thanks to everyone who sends logs and tries test versions, for 0.7 to 0.7.3 above all IIIap, Babizi Games, chryss, REF4IK and Rithy-T.
 
 The idea of giving frames straight to Android's display was first shown by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX); none of its code is used. The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 
