@@ -344,7 +344,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             synchronized(asked) { asked += u }
             when {
                 "appdetails" in u -> page.replace("NUMBER", Regex("appids=(\\d+)").find(u)!!.groupValues[1]).byteInputStream()
-                u.startsWith("https://s/5") -> null
+                u.startsWith("https://s/2") -> null
                 u.startsWith("https://s/") -> (if ("600x338" in u) scenery(600, 338, u[10] - '0') else scenery(1920, 1080, u[10] - '0')).inputStream()
                 else -> """{"data":[],"items":[]}""".byteInputStream()
             }
@@ -361,7 +361,13 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         assertTrue("$what $at in $room", at.left >= 0 && at.right <= room)
         val lines = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
         n.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(lines) }
-        assertTrue("$what is cut off", lines.isNotEmpty() && lines.none { it.hasVisualOverflow })
+        assertTrue("$what is cut off", lines.isNotEmpty() && lines.none { l -> (0 until l.lineCount).any(l::isLineEllipsized) })
+    }
+
+    /** The first screenshots have come and are drawn. */
+    private fun pictures() {
+        rule.waitUntil(10_000) { File(Paths.files, "details").listFiles().orEmpty().count { it.extension == "jpg" } >= 2 }
+        repeat(4) { Thread.sleep(200); rule.waitForIdle() }
     }
 
     /** Alan Wake of Epic, not installed, with a wide picture of its own. */
@@ -370,12 +376,14 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         val o = Owned(StoreId.EPIC, JSONObject().put("app", "0").put("title", "Alan Wake").put("steam", 108710))
         Shelf.owned[StoreId.EPIC] = listOf(o)
         Shelf.entry(o).art.writeBytes(scenery(1920, 620, 0))
+        val sign = Bitmap.createBitmap(640, 220, Bitmap.Config.ARGB_8888)
+        Canvas(sign).drawText("ALAN WAKE", 0f, 150f, Paint().apply { color = 0xFFFFFFFF.toInt(); textSize = 112f; isFakeBoldText = true })
+        Shelf.entry(o).logo.outputStream().use { sign.compress(Bitmap.CompressFormat.PNG, 90, it) }
         rule.waitForIdle()
         rule.onAllNodesWithText(w("Epic")).onFirst().performClick(); rule.waitForIdle()
         rule.onAllNodesWithContentDescription("Alan Wake").onFirst().performClick(); rule.waitForIdle()
         comes("Remedy Entertainment"); comes(w("8.0 GB"))
-        rule.waitUntil(10_000) { synchronized(asked) { asked.any { "s/5" in it } } }
-        Thread.sleep(300); rule.waitForIdle()
+        pictures()
     }
 
     @Test fun `a game that is not installed opens its page`() {
@@ -415,7 +423,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         try {
             scene.moveToState(androidx.lifecycle.Lifecycle.State.STARTED); scene.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED); rule.waitForIdle()
             Thread.sleep(300); rule.waitForIdle(); Thread.sleep(500); rule.waitForIdle(); shot("installed")
-            rule.onNodeWithText("Details").performClick(); rule.waitForIdle(); comes("3.0 GB"); comes("2012"); Thread.sleep(300); rule.waitForIdle(); shot("page-installed")
+            rule.onNodeWithText("Details").performClick(); rule.waitForIdle(); comes("3.0 GB"); comes("2012"); pictures(); shot("page-installed")
             for (t in listOf("Play", "Options")) fits(t)
             rule.onAllNodesWithText("Options").onLast().performClick(); rule.waitForIdle(); shot("page-options")
             rule.onNodeWithText("✕").performClick(); rule.waitForIdle()

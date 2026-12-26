@@ -133,18 +133,18 @@ fun DetailsPage(game: GameEntry, owned: Owned?, acts: List<PageButton>, onClose:
                 Column(Modifier.fillMaxWidth().safeDrawingPadding()) {
                     if (wide) {
                         Column(Modifier.fillMaxWidth(0.58f).heightIn(min = high * 0.67f).padding(start = side, top = 62.dp), Arrangement.spacedBy(12.dp, Alignment.Bottom)) {
-                            Title(game, true, (high * 0.19f).coerceIn(56.dp, 110.dp), "")
+                            Headline(game, (high * 0.19f).coerceIn(56.dp, 110.dp), 0.dp)
                             Chips(game, info)
                             info.text?.let { Name(it, color = PALE, style = MaterialTheme.typography.bodyMedium) }
                             Row(buttons, Arrangement.spacedBy(12.dp)) { acts.forEachIndexed { i, a -> PillButton(a.text, Modifier.widthIn(min = 116.dp), main = i == 0, focus = if (i == 0) main else null, sign = a.sign, onClick = a.run) } }
                         }
                         Row(Modifier.padding(start = side, end = side, top = 18.dp, bottom = 18.dp), Arrangement.spacedBy(20.dp)) {
-                            if (shots.isNotEmpty()) Shots(shots, 104.dp, 0.dp, last, back, Modifier.weight(1f), { lost = lost + it }) { last = it; large = it }
+                            if (shots.isNotEmpty()) Shots(shots, 99.dp, 0.dp, last, back, Modifier.weight(1f), { lost = lost + it }) { last = it; large = it }
                             Facts(facts, if (shots.isEmpty()) 4 else 2, Modifier.weight(1f))
                         }
                     } else {
                         Column(Modifier.fillMaxWidth().padding(start = side, end = side, top = if (file == null) 80.dp else maxOf(art - 128.dp, 60.dp)), Arrangement.spacedBy(14.dp)) {
-                            Title(game, true, 88.dp, "")
+                            Headline(game, 88.dp, 88.dp)
                             Chips(game, info)
                             Row(buttons.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { acts.forEachIndexed { i, a -> PillButton(a.text, Modifier.weight(1f), main = i == 0, focus = if (i == 0) main else null, sign = a.sign, onClick = a.run) } }
                             info.text?.let { Name(it, Modifier.padding(top = 2.dp), color = PALE, style = MaterialTheme.typography.bodyLarge) }
@@ -185,6 +185,14 @@ private fun Back(modifier: Modifier, onClick: () -> Unit) {
             for (y in listOf(0f, size.height)) drawLine(Color.White, Offset(from, y), Offset(to, size.height / 2), 2.4.dp.toPx(), StrokeCap.Round)
         }
     }
+}
+
+/** The game's logo in its [height], or its name, standing on the ground of [least]. */
+@Composable
+private fun Headline(game: GameEntry, height: Dp, least: Dp) {
+    Shelf.pictures
+    if (Settings.art != "off" && game.logo.isFile) Title(game, true, height, "")
+    else Box(Modifier.heightIn(min = least), contentAlignment = Alignment.BottomStart) { Name(game.name, color = Color.White, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
