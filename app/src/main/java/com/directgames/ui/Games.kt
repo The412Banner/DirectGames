@@ -460,7 +460,10 @@ internal fun ago(time: Long, now: Long = System.currentTimeMillis()): String? = 
         days < 730 -> past(days / 30, RelativeDateTimeFormatter.RelativeUnit.MONTHS)
         else -> past(days / 365, RelativeDateTimeFormatter.RelativeUnit.YEARS)
     }
-}.getOrNull()
+}.getOrNull()?.replaceFirstChar { it.uppercase() }
+
+/** Glass alone is lost on a bright picture. */
+private val DARK = Modifier.background(Night.copy(alpha = 0.42f), RoundedCornerShape(50))
 
 /** What can be done with the chosen game. [upright]: below each other; [few]: without the options, where there is little room. [up]: where the controller goes from here. */
 @Composable
@@ -477,8 +480,8 @@ private fun Buttons(g: Games, modifier: Modifier = Modifier, upright: Boolean = 
         PillButton("Details", each, main = first == null, sign = "Start".takeIf { !few }, focus = focus.takeIf { first == null }) { g.onDetails(front) }
     } else Row(keys, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (first != null) PillButton(first, main = true, focus = focus) { g.onPlay(front) }
-        if (front.here) PillButton("Options", sign = "X") { g.onOptions(front) }
-        PillButton("Details", main = first == null, sign = "Start", focus = focus.takeIf { first == null }) { g.onDetails(front) }
+        if (front.here) PillButton("Options", DARK, sign = "X") { g.onOptions(front) }
+        PillButton("Details", if (first == null) Modifier else DARK, main = first == null, sign = "Start", focus = focus.takeIf { first == null }) { g.onDetails(front) }
     }
 }
 
