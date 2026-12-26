@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -275,7 +274,7 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
         }
         if (buttons.isNotEmpty()) Row(
             Modifier.fillMaxWidth().height(BUTTON).drawBehind { drawLine(Color.White.copy(alpha = 0.14f), Offset(14.dp.toPx(), 0f), Offset(size.width - 14.dp.toPx(), 0f), 1f) }
-                .padding(horizontal = 14.dp).then(Quiet).horizontalScroll(rememberScrollState()),
+                .padding(horizontal = 14.dp).then(Quiet),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             buttons.forEachIndexed { i, (text, go) -> PillButton(text, Modifier.onFocusChanged { if (it.hasFocus) here = options.size + i }, main = i == buttons.size - 1, focus = rows[options.size + i]) { go() } }

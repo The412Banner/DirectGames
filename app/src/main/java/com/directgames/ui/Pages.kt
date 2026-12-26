@@ -266,7 +266,7 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
             val buttons = if (Knob.of(engine).isEmpty()) emptyList() else listOfNotNull<Pair<String, () -> Unit>>(
                 (now as? OwnPresets.Own)?.let { p -> "Edit" to { own = p } },
                 "Import" to { bring = true },
-                "Make your own" to { own = OwnPresets.begin(engine, Presets.of(engine, what.game), what.game?.name ?: "${Words.of("Preset")} ${OwnPresets.of(engine).size + 1}") },
+                "New" to { own = OwnPresets.begin(engine, Presets.of(engine, what.game), what.game?.name ?: "${Words.of("Preset")} ${OwnPresets.of(engine).size + 1}") },
             )
             Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id, if (it is OwnPresets.Own) "Yours" else null) }, now?.id, buttons = buttons) { what.setPreset(engine, it); changed() }
             // Others than ours cannot run a whole Wine on Android yet (native/box64).

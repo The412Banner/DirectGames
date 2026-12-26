@@ -335,7 +335,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
         rule.onNodeWithText("System").performClick(); rule.waitForIdle()
         far("PC code translator"); tap("Preset"); shot("preset-list")
-        tap("Make your own"); shot("preset-new")
+        tap("New"); shot("preset-new")
         rule.onAllNodesWithText("Remove").assertCountEquals(0)
         far("Strict memory order"); far("More"); far("Code that changes itself"); shot("preset-more")
         tap("Every time, slow")

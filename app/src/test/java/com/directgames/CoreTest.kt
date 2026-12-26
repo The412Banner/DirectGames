@@ -1307,7 +1307,7 @@ class CoreTest {
     @Test fun `every setting of a preset is explained in every language and knows our values`() {
         val all = words("en").keys
         assertEquals(emptyList<String>(), Knob.entries.flatMap { listOf(it.title, it.what) + it.names.values }.filter { Regex("[A-Za-z]{3}").containsMatchIn(it) && it !in all && it !in setOf("AVX", "AVX2") })
-        assertEquals(emptyList<String>(), listOf("Make your own", "Edit", "Yours").filter { it !in all })
+        assertEquals(emptyList<String>(), listOf("New", "Edit", "Yours").filter { it !in all })
         assertEquals(Knob.entries.size, Knob.entries.map { it.id }.toSet().size)
         for (e in Engine.entries) for (p in Presets.all(e)) for (k in Knob.of(e)) assertTrue("${p.id} ${k.id} ${k.of(p.environment)}", k.of(p.environment) in k.names.keys.ifEmpty { setOf("0", "1") })
         assertEquals(5 to 5, Knob.of(Engine.FEX).count { it.first } to Knob.of(Engine.BOX64).count { it.first }); assertEquals(0, Knob.of(Engine.CROSS86).size)
