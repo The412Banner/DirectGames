@@ -91,6 +91,9 @@ object GameNames {
         return d
     }
 
+    /** The folder that holds this game and nothing else, or null when it lies loose among other things. */
+    fun own(exe: File): File? = folder(exe)?.takeIf { it.name.lowercase() !in shelves && it.parentFile?.path != "/storage" && it.parentFile?.parentFile != null }
+
     private fun small(f: File) = runCatching { if (f.isFile && f.length() < 256 * 1024) f.readText().removePrefix("\uFEFF") else null }.getOrNull()
     private fun vdf(text: String, key: String) = Regex("\"$key\"\\s+\"([^\"]*)\"", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)
 

@@ -4,6 +4,10 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 8:10 PM EST: Joint branch feat/0.7.2: EA, one computer, Home button, Mali effects, a page for every game
+- feat/details-page (259c9eb1, all tests green in run 51874417699) and feat/ea joined. The page: art, name, store, genre, maker, year, a few lines, screenshots, size, free space, language, controller; Install turns into Play and Options. For all five stores and for games added by hand (looked up at Steam by name). core/Details.kt, ui/DetailsPage.kt.
+- In the library a game that is not installed now only offers Details, and its page Install (owner, 8:00 PM). Play stays one tap.
+
 ## 2026-12-25 8:15 PM EST: One computer for all games; Home button (feat/ea)
 - Owner, 7:58 PM: Need for Speed Most Wanted "launched fine" (Red Magic, aa4c0fd4): 274 s, 12324 pictures, "the game that was started", licence for 71530 of nine numbers. He asks whether it always is the same computer: EA and Denuvo allow a few a day, and DroidDeck ran into that on 2026-12-12.
 - Looked into. Same already: the number of Windows, name, serial numbers, disk. Two were not:

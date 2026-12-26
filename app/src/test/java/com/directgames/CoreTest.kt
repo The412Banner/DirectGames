@@ -1229,4 +1229,61 @@ class CoreTest {
         fun near(t: String) = Words.nearest(java.util.Locale.forLanguageTag(t))
         for ((a, b) in listOf("de-AT" to "de", "zh-Hant-TW" to "zh-TW", "zh-Hans-CN" to "zh-CN", "zh-Hant-HK" to "zh-HK", "zh" to "zh-CN", "pt-AO" to "pt-PT", "pt-BR" to "pt-BR", "es-MX" to "es-419", "es-ES" to "es", "nn-NO" to "nb", "id-ID" to "id", "in" to "id", "sr-RS" to "en", "en-GB" to "en")) assertEquals(a, b, near(a))
     }
+
+    // ---- a game's page
+
+    @Test fun `Steam's page of a game is read`() {
+        fun page(languages: String, more: String = "") = """{"7":{"success":true,"data":{"name":"Racer","short_description":"Fahre &amp; gewinne &quot;alles&quot;.<br>Jetzt!","supported_languages":"$languages<br><strong>*<\/strong>languages with full audio support","developers":["Playground Games","B"],
+            "genres":[{"id":"1","description":"Action"},{"id":"9","description":"Rennspiele"}],"categories":[{"id":2,"description":"x"},{"id":18,"description":"y"}],"release_date":{"coming_soon":false,"date":"8. Nov. 2021"}$more,
+            "screenshots":[{"id":0,"path_thumbnail":"https:\/\/s\/a.600x338.jpg?t=1","path_full":"http:\/\/s\/a.1920x1080.jpg?t=1"},{"id":1,"path_thumbnail":"","path_full":""}]}}}"""
+        val english = page("English<strong>*<\\/strong>, German<strong>*<\\/strong>, Portuguese - Brazil, Simplified Chinese")
+        val i = Details.steam(page("Englisch, Deutsch"), english, 7, "de")!!
+        assertEquals(Details.Info("Fahre & gewinne \"alles\". Jetzt!", "Rennspiele", "Playground Games", "2021", "de", "partly", listOf(Details.Shot("https://s/a.600x338.jpg?t=1", "https://s/a.1920x1080.jpg?t=1"))), i)
+        assertEquals("yes", Details.steam(page("", ",\"controller_support\":\"full\""), null, 7, "de")!!.controller)
+        // The nearest language, English when there is none.
+        assertEquals(listOf("pt-BR", "zh-CN", "en", "en"), listOf("pt-PT", "zh-CN", "zh-TW", "fi").map { Details.steam(english, english, 7, it)!!.language })
+        // What is missing stays out.
+        assertEquals(Details.Info(), Details.steam("""{"7":{"success":true,"data":{"name":"x","release_date":{"coming_soon":true,"date":"2030"}}}}""", null, 7, "en"))
+        assertEquals(null, Details.steam("""{"7":{"success":false}}""", null, 7, "en"))
+        assertEquals("Action", Details.steam("""{"7":{"success":true,"data":{"genres":[{"id":"23","description":"Indie"},{"id":"1","description":"Action"}]}}}""", null, 7, "en")!!.genre)
+        assertEquals("Indie", Details.steam("""{"7":{"success":true,"data":{"genres":[{"id":"23","description":"Indie"}]}}}""", null, 7, "en")!!.genre)
+    }
+
+    @Test fun `GOG's page of a game is read`() {
+        val page = """{"overview":"<h4>Buy the other one<\/h4><p>A long <b>tale<\/b>.<\/p>","_embedded":{"product":{"globalReleaseDate":"2007-10-26T00:00:00+02:00","gogReleaseDate":"2011-05-09T23:00:00+02:00"},"tags":[{"name":"Rollenspiel"},{"name":"Action"}],"developers":[{"name":"CD PROJEKT RED"}],
+            "features":[{"name":"x","id":"controller_support"}],"localizations":[{"_embedded":{"language":{"code":"cz","name":"Czech"},"localizationScope":{"type":"audio"}}},{"_embedded":{"language":{"code":"cn","name":"Chinese"}}},{"_embedded":{"language":{"code":"en","name":"English"}}},{"_embedded":{"language":{"code":"sb","name":"Serbian"}}}],
+            "screenshots":[{"_links":{"self":{"href":"https://i/a_{formatter}.jpg","templated":true}}}]}}"""
+        val list = """{"game":{"summary":{"*":"Star","en-US":"In English","de-DE":"Auf Deutsch"}}}"""
+        assertEquals(Details.Info("Auf Deutsch", "Rollenspiel", "CD PROJEKT RED", "2007", "en", "yes", listOf(Details.Shot("https://i/a_product_card_screenshot_748.jpg", "https://i/a_1600.jpg"))), Details.gog(page, list, "de"))
+        assertEquals("In English" to "cs", Details.gog(page, list, "cs")!!.let { it.text to it.language })
+        assertEquals("A long tale.", Details.gog(page, null, "de")!!.text)
+        assertEquals(Details.Info(), Details.gog("""{"_embedded":{}}""", "{}", "de")); assertEquals(null, Details.gog("{}", null, "de"))
+    }
+
+    @Test fun `Microsoft's page of a game is read`() {
+        fun picture(kind: String, uri: String) = """{"ImagePurpose":"$kind","Uri":"$uri"}"""
+        val page = """{"Products":[{"LocalizedProperties":[{"ShortDescription":"","ProductDescription":"Drive.\n\nFast.","DeveloperName":"Playground Games","Images":[${picture("Poster", "//i/p")},${picture("Screenshot", "//i/1")},${picture("Screenshot", "//i/1")},${picture("Screenshot", "//i/2")}]}],
+            "MarketProperties":[{"OriginalReleaseDate":"2021-11-09T00:00:00.0000000Z"}],"Properties":{"Category":"Racing & flying"},"DisplaySkuAvailabilities":[{"Sku":{"Properties":{"HardwareProperties":{"MinimumHardware":["kbd"],"RecommendedHardware":["xgp"]},
+            "Packages":[{"Languages":["fr-fr"],"PlatformDependencies":[{"PlatformName":"Windows.Xbox"}]},{"Languages":["en-au","de-at","sk"],"PlatformDependencies":[{"PlatformName":"Windows.Desktop"}]}]}}}]}]}"""
+        assertEquals(Details.Info("Drive. Fast.", "Racing & flying", "Playground Games", "2021", "de", "yes", listOf(Details.Shot("https://i/1?q=90&w=600", "https://i/1?q=90&w=1920"), Details.Shot("https://i/2?q=90&w=600", "https://i/2?q=90&w=1920"))), Details.xbox(page, "de"))
+        assertEquals("en", Details.xbox(page, "fr")!!.language)
+        assertEquals(null, Details.xbox("""{"Products":[]}""", "de")); assertEquals(Details.Info(), Details.xbox("""{"Products":[{"LocalizedProperties":[{"DeveloperName":null}]}]}""", "de"))
+    }
+
+    @Test fun `descriptions become short plain texts`() {
+        assertEquals("a < b & ü ’", Details.plain("<p>a &lt; b</p>\r\n<style>x{}</style>&#38; &#xFC;&nbsp;&rsquo;<img src=\"y\">")); assertEquals(null, Details.plain(" <br> ")); assertEquals("&what;", Details.plain("&what;"))
+        assertEquals("One two. Three four.", Details.short("One two. Three four. Five six seven eight.", 30)); assertEquals("One two three…", Details.short("One two three, four five", 16)); assertEquals("short", Details.short("short"))
+        assertEquals("一二三。", Details.short("一二三。四五六七八九", 8))
+        for (i in listOf(Details.Info(), Details.Info("a", "b", "c", "2001", "de", "yes", listOf(Details.Shot("https://a", "https://b"))))) assertEquals(i, Details.from(org.json.JSONObject(Details.toJson(i).toString())))
+    }
+
+    @Test fun `a game's size is that of its own folder and leaves out what links lead to`() {
+        val games = temp.newFolder("Games"); val other = temp.newFolder("photos").also { File(it, "big").writeBytes(ByteArray(5000)) }
+        val exe = File(games, "Racer/bin/racer.exe").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(10)) }
+        File(games, "Racer/data").writeBytes(ByteArray(100))
+        java.nio.file.Files.createSymbolicLink(File(games, "Racer/link").toPath(), other.toPath())
+        assertEquals(File(games, "Racer"), GameNames.own(exe)); assertEquals(110L, Details.bytes(GameNames.own(exe)!!))
+        // Loose in a folder of many things it has no size of its own.
+        assertEquals(null, GameNames.own(File(games, "racer.exe"))); assertEquals(null, GameNames.own(File("/storage/AAAA-BBBB/racer.exe"))); assertEquals(null, GameNames.own(File("/storage/emulated/0/racer.exe")))
+    }
 }

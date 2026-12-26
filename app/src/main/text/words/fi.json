@@ -763,5 +763,8 @@
 "EA refused the licence ({})": "EA hylkäsi lisenssin ({})",
 "Windows did not answer": "Windows ei vastannut",
 "Another app is in the way of EA's games": "Toinen sovellus on EA-pelien tiellä",
-"EA allows no more devices today. Try again tomorrow": "EA ei salli tänään enempää laitteita. Yritä huomenna uudelleen"
+"EA allows no more devices today. Try again tomorrow": "EA ei salli tänään enempää laitteita. Yritä huomenna uudelleen",
+"Yes": "Kyllä",
+"Partly": "Osittain",
+"Screenshot": "Kuvakaappaus"
 }

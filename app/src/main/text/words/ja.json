@@ -763,5 +763,8 @@
 "EA refused the licence ({})": "EAがライセンスを拒否しました ({})",
 "Windows did not answer": "Windowsが応答しませんでした",
 "Another app is in the way of EA's games": "別のアプリがEAのゲームを妨げています",
-"EA allows no more devices today. Try again tomorrow": "EAは本日これ以上のデバイスを許可しません。明日もう一度お試しください"
+"EA allows no more devices today. Try again tomorrow": "EAは本日これ以上のデバイスを許可しません。明日もう一度お試しください",
+"Yes": "対応",
+"Partly": "一部対応",
+"Screenshot": "スクリーンショット"
 }
