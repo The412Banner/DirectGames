@@ -2,6 +2,13 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-26 3:40 AM EST: Five layouts for the games (feat/layouts, being tested)
+- Why: owner: other ways to show the games than the one shelf, for landscape and portrait, and the page itself improved. He was shown mock-ups (layouts, chooser, A-Z switch) and said "all of it, on a new branch off main" (3:21 AM).
+- Shelf (as before, improved), Rows (played last, then a row for each store; for one store a row for each letter), Wall, List, Showcase: ui/Games.kt. Chosen with the button beside the search or Settings > Screen > Layout; landscape and portrait each keep their own (Settings.gameLayout). Letters to jump with in Shelf, Wall and List, each with its own switch; L2 and R2 go from letter to letter (core/GameLayout.kt, Letters).
+- For all of them: the stores are signs, only the chosen one says its name and how many games there are; sideways they stand beside the tabs. Games that can be streamed are no longer pale. A line of facts: store, cloud, Game Pass, where it lies, when it was played. The large picture of a game that is not installed is fetched when one stays with it.
+- Runs: 51921908046 (compiled; four tests were wrong or found the lost focus), 51922348713.
+- Open: owner tries it; main and release are his word.
+
 ## 2026-12-26 3:17 AM EST: Xbox streams get what games have (feat/stream-picture, on main)
 - Why: owner: streaming works, vibration too, but its menu had no HUD, no picture options and no frame generation, and "Connection" said 0 FPS; the streamer should look and feel like the rest; streamed games should stand with the installed ones.
 - Menu with the five tabs of a game. HUD with "Xbox · 12 ms". The pictures are counted where they are handed to the screen (play/FrameTimes.kt); WebRTC never sees them.
