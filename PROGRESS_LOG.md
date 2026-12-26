@@ -4,11 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 9:26 PM EST: Editions of Xbox games (fix/xbox-editions)
+## 2026-12-25 9:21 PM EST: Editions of Xbox games (fix/xbox-editions)
 - Owner, 9:16 and 9:18 PM: DirectGames 667 all / 62 owned / 605 Game Pass / 559 cloud, Even Better Xcloud with the same account 681 / 63 / 618 / 578; "add".
 - Compared with its own list (the products run through our catalog.rs): what streams is often an edition ("Forza Horizon 5 Standard Edition"), a bundle of the PC game. We dropped that, so 17 games had no Stream button (Forza Horizon 5, Halo Infinite, Age of Empires II, Avowed ...) and Black Ops 7 was missing. Now an edition gives its game the button and its owner; a game of its own that only comes with a PC program stays one.
 - After: 666 of the 681 cards, 577 cloud. The other 15 are the same game shown twice there. Nothing is missing.
 - The lists of the stores are read anew after an update of the app.
+- Build bf3ce743 (app run 51883240113), installed on both 9:26 PM. On the Odin 668 / 62 / 606 / 577, Forza Horizon 5 and Halo Infinite with Stream and Install, sign-ins kept. Owner, 9:30 PM: "add to main only". Not released.
 
 ## 2026-12-25 9:03 PM EST: 0.7.2 (owner, 9:01 PM: "release 0.7.2")
 - Everything since 0.7.1: Xbox streaming (owner: "stream worked"), the whole Xbox library, own frame limit (owner: "fps custom works"), EA without the EA app, details page, one computer, Home button, Mali effects, half a Windows made again.
