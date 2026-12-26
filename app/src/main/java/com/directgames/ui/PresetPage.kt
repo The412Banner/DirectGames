@@ -1,5 +1,6 @@
 package com.directgames.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -10,15 +11,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.directgames.core.Knob
+import com.directgames.core.Logs
 import com.directgames.core.OwnPresets
+import com.directgames.core.PresetFiles
 import com.directgames.core.Presets
 import com.directgames.core.Words
 
 /** One of the user's own presets. Nothing counts before it is saved. [kept]: it was saved before. */
 @Composable
 internal fun PresetSheet(start: OwnPresets.Own, kept: Boolean, onClose: () -> Unit, onRemove: () -> Unit, onSave: (OwnPresets.Own) -> Unit) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf(start.title) }
     var from by remember { mutableStateOf(start.from) }
     var values by remember { mutableStateOf(start.environment) }
@@ -36,6 +41,7 @@ internal fun PresetSheet(start: OwnPresets.Own, kept: Boolean, onClose: () -> Un
     @Composable fun line(k: Knob) = KnobLine(k, k.of(values), { asked = k }) { values = values + (k.id to it) }
     Sheet("Your preset", onClose, bottom = {
         if (kept) PillButton("Remove") { open = "remove" }
+        PillButton("Share") { share(context, OwnPresets.Own(start.id, name, values, start.engine, from)) }
         PillButton("Save", main = true) { onSave(OwnPresets.Own(start.id, name, values, start.engine, from)) }
     }) {
         Line("Name", name) { open = "name" }
@@ -44,6 +50,16 @@ internal fun PresetSheet(start: OwnPresets.Own, kept: Boolean, onClose: () -> Un
         for (k in knobs) if (k.first) line(k)
         Fold("More", "", inset = false) { for (k in knobs) if (!k.first) line(k) }
     }
+}
+
+/** As a file other apps read too; it also stays on the phone. */
+private fun share(c: Context, p: OwnPresets.Own) {
+    val ok = runCatching {
+        val file = PresetFiles.write(p)
+        Toast.makeText(c, "Saved in DirectGames/Presets", Toast.LENGTH_LONG).show()
+        Logs.share(c, Logs.lend(c, file), "Share")
+    }.isSuccess
+    if (!ok) Toast.makeText(c, "The file could not be written", Toast.LENGTH_LONG).show()
 }
 
 @Composable

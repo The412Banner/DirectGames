@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Az Ubisoft megváltoztatott valamit. Ehhez az alkalmazás újabb verziója kell",
 "Ubisoft allows no more devices today. Try again tomorrow": "Az Ubisoft ma nem enged több eszközt. Próbáld újra holnap",
 "Loading Ubisoft's files": "Az Ubisoft fájljainak betöltése",
-"Start this game online once first. After that it can also start offline": "Először indítsd el ezt a játékot egyszer online. Utána offline is elindítható"
+"Start this game online once first. After that it can also start offline": "Először indítsd el ezt a játékot egyszer online. Utána offline is elindítható",
+"Share": "Megosztás",
+"Preset file": "Előbeállításfájl",
+"This is no preset for FEX or Box64": "Ez nem FEX- vagy Box64-előbeállítás",
+"Saved in DirectGames/Presets": "Mentve ide: DirectGames/Presets"
 }

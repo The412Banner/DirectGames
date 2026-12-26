@@ -345,7 +345,9 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         tap("Save")
         assertEquals(listOf("DiRT Showdown", "0", "full", mine()?.id), listOf(mine()?.title, mine()?.environment?.get("FEX_TSOENABLED"), mine()?.environment?.get("FEX_SMCCHECKS"), of()))
         assertEquals("own", Presets.of(com.directgames.core.Engine.FEX, Library.load().first { it.id == "g1" }).id.take(3))
-        tap("Preset"); shot("preset-own"); tap("Edit"); shot("preset-edit")
+        tap("Preset"); shot("preset-own"); tap("Import"); shot("preset-import"); tap("✕")
+        tap("Preset"); tap("Edit"); shot("preset-edit"); tap("Share")
+        assertEquals("FEX_TSOENABLED=0" to true, File(android.os.Environment.getExternalStorageDirectory(), "DirectGames/Presets/fexcore_DiRT Showdown.wbp").readText().let { t -> t.substringAfter("EnvVars:").substringBefore(' ') to ("FEX_SMCCHECKS=full" in t) })
         // Another start brings its own values.
         far("Starts from"); far("Stability"); tap("Save")
         assertEquals(Presets.all(com.directgames.core.Engine.FEX).first { it.id == "STABILITY" }.environment, mine()?.environment)

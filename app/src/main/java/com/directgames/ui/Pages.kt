@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -240,8 +241,17 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
     var remove by remember { mutableStateOf<Part?>(null) }
     fun changed() { version++; onChange() }
     var own by remember { mutableStateOf<OwnPresets.Own?>(null) }
+    var bring by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     own?.let { p ->
         PresetSheet(p, OwnPresets.all().any { it.id == p.id }, { own = null }, { OwnPresets.drop(p.id); own = null; changed() }) { OwnPresets.keep(it); what.setPreset(it.engine, it.id); own = null; changed() }
+        return
+    }
+    if (bring) {
+        FilePicker("Preset file", { bring = false }, folder = false, accept = { it.extension.lowercase() in PresetFiles.kinds }) { f ->
+            // Shown first, kept with Save.
+            runCatching { PresetFiles.read(f) }.onSuccess { bring = false; own = it }.onFailure { Toast.makeText(context, PresetFiles.NONE, Toast.LENGTH_LONG).show() }
+        }
         return
     }
     remove?.let { p -> RemovePart(p, { remove = null }) { if (what.own(p.type) == p.name) what.set(p.type, null); remove = null; changed() }; return }
@@ -255,6 +265,7 @@ private fun TranslatorSheet(what: Translation, onClose: () -> Unit, onAdd: ((Par
             // Cross86 has nothing to set.
             val buttons = if (Knob.of(engine).isEmpty()) emptyList() else listOfNotNull<Pair<String, () -> Unit>>(
                 (now as? OwnPresets.Own)?.let { p -> "Edit" to { own = p } },
+                "Import" to { bring = true },
                 "Make your own" to { own = OwnPresets.begin(engine, Presets.of(engine, what.game), what.game?.name ?: "${Words.of("Preset")} ${OwnPresets.of(engine).size + 1}") },
             )
             Pick("Preset", listOf(recommended((if (what.game != null) Presets.of(engine, null) else Presets.usual(engine)).title)) + Presets.offered(engine, what.ownPreset(engine)).map { Option<String?>(it.title, it.id, if (it is OwnPresets.Own) "Yours" else null) }, now?.id, buttons = buttons) { what.setPreset(engine, it); changed() }

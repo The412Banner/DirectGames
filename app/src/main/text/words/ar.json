@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "غيّرت Ubisoft شيئًا. يتطلب هذا إصدارًا أحدث من التطبيق",
 "Ubisoft allows no more devices today. Try again tomorrow": "لا تسمح Ubisoft بمزيد من الأجهزة اليوم. حاول غدًا",
 "Loading Ubisoft's files": "جارٍ تحميل ملفات Ubisoft",
-"Start this game online once first. After that it can also start offline": "شغّل هذه اللعبة عبر الإنترنت مرة واحدة أولًا. بعد ذلك يمكن تشغيلها دون اتصال أيضًا"
+"Start this game online once first. After that it can also start offline": "شغّل هذه اللعبة عبر الإنترنت مرة واحدة أولًا. بعد ذلك يمكن تشغيلها دون اتصال أيضًا",
+"Share": "مشاركة",
+"Preset file": "ملف الإعداد المسبق",
+"This is no preset for FEX or Box64": "هذا ليس إعدادًا مسبقًا لـ FEX أو Box64",
+"Saved in DirectGames/Presets": "تم الحفظ في DirectGames/Presets"
 }

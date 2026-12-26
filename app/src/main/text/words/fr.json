@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft a changé quelque chose. Il faut une version plus récente de l'app",
 "Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft n'accepte plus d'appareils aujourd'hui. Réessayez demain",
 "Loading Ubisoft's files": "Chargement des fichiers d'Ubisoft",
-"Start this game online once first. After that it can also start offline": "Lancez d'abord ce jeu une fois en ligne. Ensuite, il pourra aussi démarrer hors ligne"
+"Start this game online once first. After that it can also start offline": "Lancez d'abord ce jeu une fois en ligne. Ensuite, il pourra aussi démarrer hors ligne",
+"Share": "Partager",
+"Preset file": "Fichier de préréglage",
+"This is no preset for FEX or Box64": "Ce n’est pas un préréglage pour FEX ou Box64",
+"Saved in DirectGames/Presets": "Enregistré dans DirectGames/Presets"
 }

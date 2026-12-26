@@ -166,11 +166,14 @@ object Logs {
     /** One small file instead, while nothing is recorded. */
     fun copy(context: Context, log: File): File = File(File(context.cacheDir, "logs").apply { mkdirs(); listFiles().orEmpty().forEach { it.delete() } }, "DirectGames log.txt").also { log.copyTo(it, overwrite = true); runCatching { com.directgames.stores.Shelf.run { open(); Scrub.learn(accounts.values) }; Scrub.learnAddresses(context) }; Scrub.file(it) }
 
-    fun share(context: Context, file: File) {
+    /** A copy of [file] where [share] may hand it out. */
+    fun lend(context: Context, file: File): File = File(File(context.cacheDir, "logs").apply { mkdirs(); listFiles().orEmpty().forEach { it.delete() } }, file.name).also { file.copyTo(it, overwrite = true) }
+
+    fun share(context: Context, file: File, title: String = "Share logs") {
         val uri = Uri.parse("content://${context.packageName}.logs/${Uri.encode(file.name)}")
         val send = Intent(Intent.ACTION_SEND).setType(if (file.extension == "zip") "application/zip" else "text/plain").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = android.content.ClipData.newRawUri(file.name, uri)
-        context.startActivity(Intent.createChooser(send, "Share logs"))
+        context.startActivity(Intent.createChooser(send, title))
     }
 }
 

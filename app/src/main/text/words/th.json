@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft ได้เปลี่ยนแปลงบางอย่าง ต้องใช้แอปเวอร์ชันใหม่กว่านี้",
 "Ubisoft allows no more devices today. Try again tomorrow": "วันนี้ Ubisoft ไม่อนุญาตอุปกรณ์เพิ่มแล้ว ลองใหม่พรุ่งนี้",
 "Loading Ubisoft's files": "กำลังโหลดไฟล์ของ Ubisoft",
-"Start this game online once first. After that it can also start offline": "เริ่มเกมนี้แบบออนไลน์หนึ่งครั้งก่อน หลังจากนั้นจะเริ่มแบบออฟไลน์ได้ด้วย"
+"Start this game online once first. After that it can also start offline": "เริ่มเกมนี้แบบออนไลน์หนึ่งครั้งก่อน หลังจากนั้นจะเริ่มแบบออฟไลน์ได้ด้วย",
+"Share": "แชร์",
+"Preset file": "ไฟล์พรีเซ็ต",
+"This is no preset for FEX or Box64": "นี่ไม่ใช่พรีเซ็ตสำหรับ FEX หรือ Box64",
+"Saved in DirectGames/Presets": "บันทึกไว้ใน DirectGames/Presets แล้ว"
 }

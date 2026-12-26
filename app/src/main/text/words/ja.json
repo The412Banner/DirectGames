@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft側で変更がありました。新しいバージョンのアプリが必要です",
 "Ubisoft allows no more devices today. Try again tomorrow": "Ubisoftは本日これ以上のデバイスを許可しません。明日もう一度お試しください",
 "Loading Ubisoft's files": "Ubisoftのファイルを読み込み中",
-"Start this game online once first. After that it can also start offline": "まずこのゲームを一度オンラインで起動してください。その後はオフラインでも起動できます"
+"Start this game online once first. After that it can also start offline": "まずこのゲームを一度オンラインで起動してください。その後はオフラインでも起動できます",
+"Share": "共有",
+"Preset file": "プリセットファイル",
+"This is no preset for FEX or Box64": "これは FEX や Box64 のプリセットではありません",
+"Saved in DirectGames/Presets": "DirectGames/Presets に保存しました"
 }

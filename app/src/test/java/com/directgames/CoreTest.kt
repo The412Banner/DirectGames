@@ -1261,6 +1261,24 @@ class CoreTest {
         assertEquals("0–3, 6, 7", Cores.says(listOf(0, 1, 2, 3, 6, 7))); assertEquals("0, 1, 5–7", Cores.says(listOf(0, 1, 5, 6, 7)))
     }
 
+    @Test fun `presets go to other apps and come from them`() {
+        val own = OwnPresets.Own("own-1", "Crysis: 3, fast|x", mapOf("FEX_TSOENABLED" to "0", "FEX_SMCCHECKS" to "full"), Engine.FEX, "STABILITY")
+        assertEquals("ID:CUSTOM-1\nName:Crysis 3 fast x\nEnvVars:FEX_TSOENABLED=0 FEX_SMCCHECKS=full\n", PresetFiles.text(own))
+        val file = PresetFiles.write(own, temp.newFolder("presets"))
+        assertEquals("fexcore_Crysis 3 fast x.wbp", file.name)
+        val back = PresetFiles.read(file)
+        assertEquals(listOf("Crysis 3 fast x", own.environment, Engine.FEX), listOf(back.title, back.environment, back.engine)); assertNotEquals(own.id, back.id)
+        // As Bannerlator writes Box64's, with what must not come along and a value that does not work here.
+        val box = PresetFiles.read("box64_Fast", "ID:CUSTOM-4\r\nName:Fast\r\nEnvVars:BOX64_DYNAREC_BIGBLOCK=3 BOX64_DYNAREC_CALLRET=2 BOX64_AVX=2 BOX64_LD_PRELOAD=evil.so BOX64_PATH=/x BOX64_LOG=1 PATH=/y WINEDEBUG=1\r\n")
+        assertEquals(listOf("Fast", mapOf("BOX64_DYNAREC_BIGBLOCK" to "3", "BOX64_DYNAREC_CALLRET" to "1", "BOX64_AVX" to "2"), Engine.BOX64), listOf(box.title, box.environment, box.engine))
+        // Whole ones of ours are known again.
+        for (e in listOf(Engine.FEX, Engine.BOX64)) for (p in Presets.all(e)) PresetFiles.read("x", PresetFiles.text(OwnPresets.begin(e, p, p.title))).let { r -> assertEquals(p.title, listOf(e, p.id), listOf(r.engine, r.from)); assertEquals(p.environment, r.environment) }
+        val mice = PresetFiles.read("Box64-My", "box64Preset\n[\"My\",\"true\",\"2\",\":\",\"3\",\"1\",\"2\",\"0\",\"false\"]")
+        assertEquals("My" to mapOf("BOX64_MMAP32" to "1", "BOX64_AVX" to "2", "BOX64_DYNAREC_BIGBLOCK" to "3", "BOX64_DYNAREC_STRONGMEM" to "1", "BOX64_DYNAREC_WEAKBARRIER" to "2", "BOX64_DYNAREC_PAUSE" to "0", "BOX64_DYNAREC_X87DOUBLE" to "0"), mice.title to mice.environment)
+        assertEquals("tip" to mapOf("FEX_MULTIBLOCK" to "1", "FEX_TSOENABLED" to "0"), PresetFiles.read("tip", "try this:\n{\"FEX_MULTIBLOCK\": \"1\", \"FEX_TSOENABLED\": 0}").let { it.title to it.environment })
+        for (t in listOf("", "hello", "Name:x\nEnvVars:", "box64Preset", "box64Preset\nx", "EnvVars:FEX_ROOTFS=/x FEX_OUTPUTLOG=stderr")) assertThrows(t, java.io.IOException::class.java) { PresetFiles.read("x", t) }
+    }
+
     @Test fun `own presets are kept, and code translated with other values is not used again`() {
         val usual = Presets.usual(Engine.FEX)
         val made = OwnPresets.begin(Engine.FEX, usual, "Crysis 3")

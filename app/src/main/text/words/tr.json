@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft bir şeyi değiştirdi. Bunun için uygulamanın daha yeni bir sürümü gerekiyor",
 "Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft bugün daha fazla cihaza izin vermiyor. Yarın tekrar dene",
 "Loading Ubisoft's files": "Ubisoft dosyaları yükleniyor",
-"Start this game online once first. After that it can also start offline": "Önce bu oyunu bir kez çevrimiçi başlat. Sonrasında çevrimdışı da başlatılabilir"
+"Start this game online once first. After that it can also start offline": "Önce bu oyunu bir kez çevrimiçi başlat. Sonrasında çevrimdışı da başlatılabilir",
+"Share": "Paylaş",
+"Preset file": "Ön ayar dosyası",
+"This is no preset for FEX or Box64": "Bu, FEX veya Box64 için bir ön ayar değil",
+"Saved in DirectGames/Presets": "DirectGames/Presets klasörüne kaydedildi"
 }

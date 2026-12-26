@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft on muuttanut jotain. Tähän tarvitaan sovelluksen uudempi versio",
 "Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft ei salli tänään enempää laitteita. Yritä huomenna uudelleen",
 "Loading Ubisoft's files": "Ladataan Ubisoftin tiedostoja",
-"Start this game online once first. After that it can also start offline": "Käynnistä peli ensin kerran verkossa. Sen jälkeen se käynnistyy myös offline-tilassa"
+"Start this game online once first. After that it can also start offline": "Käynnistä peli ensin kerran verkossa. Sen jälkeen se käynnistyy myös offline-tilassa",
+"Share": "Jaa",
+"Preset file": "Esiasetustiedosto",
+"This is no preset for FEX or Box64": "Tämä ei ole FEXin tai Box64:n esiasetus",
+"Saved in DirectGames/Presets": "Tallennettu: DirectGames/Presets"
 }

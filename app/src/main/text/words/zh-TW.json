@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft 做了變更，需要較新版本的應用程式",
 "Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft 今天不再允許更多裝置。請明天再試",
 "Loading Ubisoft's files": "正在載入 Ubisoft 的檔案",
-"Start this game online once first. After that it can also start offline": "請先連線啟動一次此遊戲。之後也可以離線啟動"
+"Start this game online once first. After that it can also start offline": "請先連線啟動一次此遊戲。之後也可以離線啟動",
+"Share": "分享",
+"Preset file": "預設集檔案",
+"This is no preset for FEX or Box64": "這不是 FEX 或 Box64 的預設集",
+"Saved in DirectGames/Presets": "已儲存至 DirectGames/Presets"
 }

@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft что-то изменила. Нужна более новая версия приложения",
 "Ubisoft allows no more devices today. Try again tomorrow": "Сегодня Ubisoft больше не принимает устройства. Попробуйте завтра",
 "Loading Ubisoft's files": "Загрузка файлов Ubisoft",
-"Start this game online once first. After that it can also start offline": "Сначала запустите эту игру один раз онлайн. После этого она сможет запускаться и офлайн"
+"Start this game online once first. After that it can also start offline": "Сначала запустите эту игру один раз онлайн. После этого она сможет запускаться и офлайн",
+"Share": "Поделиться",
+"Preset file": "Файл пресета",
+"This is no preset for FEX or Box64": "Это не пресет для FEX или Box64",
+"Saved in DirectGames/Presets": "Сохранено в DirectGames/Presets"
 }

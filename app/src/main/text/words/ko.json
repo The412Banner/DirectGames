@@ -864,5 +864,9 @@
 "Ubisoft has changed something. This needs a newer version of the app": "Ubisoft에서 무언가를 변경했습니다. 최신 버전의 앱이 필요합니다",
 "Ubisoft allows no more devices today. Try again tomorrow": "Ubisoft에서 오늘은 더 이상 기기를 허용하지 않습니다. 내일 다시 시도하세요",
 "Loading Ubisoft's files": "Ubisoft 파일 불러오는 중",
-"Start this game online once first. After that it can also start offline": "먼저 이 게임을 온라인으로 한 번 시작하세요. 그다음부터는 오프라인으로도 시작할 수 있습니다"
+"Start this game online once first. After that it can also start offline": "먼저 이 게임을 온라인으로 한 번 시작하세요. 그다음부터는 오프라인으로도 시작할 수 있습니다",
+"Share": "공유",
+"Preset file": "프리셋 파일",
+"This is no preset for FEX or Box64": "FEX 또는 Box64용 프리셋이 아닙니다",
+"Saved in DirectGames/Presets": "DirectGames/Presets에 저장됨"
 }
