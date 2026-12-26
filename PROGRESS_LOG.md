@@ -4,6 +4,14 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 — Game fixes from DroidDeck, FEX for older processors (feat/game-fixes, not merged)
+10:18 PM EST. Why: the user picked DroidDeck's ready-made game fixes; chryss (Adreno 610) gets "Windows could not be set up".
+- Built (e2ece8e1, c2941f41): core/FileFixes.kt, rules by a game's own files; FEX values only while the usual preset is in use, with a code folder of their own; the user's arguments and variables count more. Left out: what is for gamescope, Proton's scripts or special FEX builds.
+- FEX: ours was built with TUNE_CPU=native and has ARMv8.1 atomics without a check; processors like Cortex-A73/A53 stop there. The PPA build of the same version has none; pack/part.py puts it in (parts.yml input `part`). First setup: "Share log" when it fails.
+- CI run 51887838223: all five jobs green. Odin (c2941f41, installed): AIO DX11 6102/6200 against 6073 before, DX9 7651 against 7632; Windows made anew with this FEX in 9 s; DiRT Showdown (32 bit) runs; a rule's values reach the game.
+- NOT proven: the single games of the rules (none here), an ARMv8.0 phone (chryss).
+- Open: draft parts with this FEX before a release (parts.yml, part "FEX 2612"), PhysX as a Windows part (Mirror's Edge, REF4IK), the same FEX flag in Nightlies.
+
 ## 2026-12-25 9:52 PM EST: Presets of one's own (feat/own-presets, on main)
 - Asked for by Rithy-T (Telegram), who knows it from Bannerlator. Owner, 9:36 PM: simple for advanced users, no crowded menus; looks approved 9:40 PM; "looks good. when done yes add to main" 9:52 PM.
 - PC code translator > Preset: below the list a button "Make your own", and "Edit" while one's own is chosen. The page starts as a copy of one of ours: name, start, five settings, the rest under More, each with its technical name and a "?". For FEX and Box64 (Cross86 has nothing to set). Own ones stand on top of the list, for every game and as the general choice; files/presets.json.
