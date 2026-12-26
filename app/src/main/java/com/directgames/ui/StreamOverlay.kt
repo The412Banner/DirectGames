@@ -48,12 +48,18 @@ fun StreamOverlay(a: StreamActivity) = AppTheme {
         if (a.menu) {
             Box(Modifier.fillMaxSize().background(Color(0x88000000)))
             DisposableEffect(Unit) { a.menuInFront(true); onDispose { a.menuInFront(false) } }
-            var tab by remember { mutableIntStateOf(0) }
+            val names = listOf("Game", "Frames", "Picture", "HUD", "Controls")
+            var tab by remember { mutableIntStateOf(Settings.menuTab.coerceIn(names.indices)) }
+            fun go(to: Int) { tab = to; Settings.menuTab = to; a.picks.open = null }
+            // As in GameOverlay.
+            var version by remember { mutableIntStateOf(0) }
             val list = remember { FocusRequester() }
-            FocusFirst(list, tab to a.lost)
+            var picking by remember { mutableStateOf(false) }
+            if (picking) LosslessPicker({ picking = false }) { f -> picking = false; a.lossless(f) { it?.let { w -> Toast.makeText(a, w, Toast.LENGTH_LONG).show() } } }
+            FocusFirst(list, tab to a.lost, a.lines[tab].focus)
             Column(
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 470.dp).fillMaxWidth()
-                    .onPreviewKeyEvent { e -> val step = shoulder(e); if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) { tab = (tab + step + 2) % 2; a.picks.open = null }; step != 0 }
+                    .onPreviewKeyEvent { e -> val step = shoulder(e); if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) go((tab + step + names.size) % names.size); step != 0 }
                     .onFocusChanged { a.selected = it.hasFocus }
                     .background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -62,18 +68,23 @@ fun StreamOverlay(a: StreamActivity) = AppTheme {
                     Text(game.name, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(Modifier.size(48.dp).choice(RoundedCornerShape(50)) { a.close() }, contentAlignment = Alignment.Center) { Text("✕", color = Color.White) }
                 }
-                TabRow(listOf("Game", "Controls"), tab, keys = 1) { tab = it; a.picks.open = null }
+                TabRow(names, tab, keys = 1) { go(it) }
                 key(tab) {
-                    CompositionLocalProvider(LocalPicks provides a.picks) {
-                        Lines(remember { ListPlace() }, Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup()) {
-                            if (tab == 0) {
-                                Line("Resume") { a.close() }
-                                Line("Xbox button") { a.guide() }
-                                Line("Connection", a.facts.ifEmpty { "…" }) {}
-                                Line("Quit game", warn = true) { a.quit() }
-                            } else {
-                                var version by remember { mutableIntStateOf(0) }
-                                version.let { PadLines(Handling.now, { version++ }) { a.redrawButtons() } }
+                    CompositionLocalProvider(LocalPicks provides a.picks, LocalLines provides a.lines[tab]) {
+                        Lines(a.places[tab], Modifier.weight(1f, fill = false).focusRequester(list).focusRestorer().focusGroup()) {
+                            version.let {
+                                when (tab) {
+                                    0 -> {
+                                        Line("Resume") { a.close() }
+                                        Line("Xbox button") { a.guide() }
+                                        Line("Connection", a.facts.ifEmpty { "…" }) {}
+                                        Line("Quit game", warn = true) { a.quit() }
+                                    }
+                                    1 -> MadeLines(a.look, a.adding, { picking = true }, a.multipliers) { a.look(it) }
+                                    2 -> PictureLines(null, a.look, {}) { a.look(it) }
+                                    3 -> HudLines(a.hudSize, { a.chooseHud(it) }) { a.redrawHud(); version++ }
+                                    else -> PadLines(Handling.now, { version++ }) { a.redrawButtons() }
+                                }
                             }
                         }
                     }

@@ -869,5 +869,7 @@
 "Preset file": "Αρχείο προρρύθμισης",
 "This is no preset for FEX or Box64": "Αυτό δεν είναι προρρύθμιση για FEX ή Box64",
 "Saved in DirectGames/Presets": "Αποθηκεύτηκε στο DirectGames/Presets",
-"This game uses EA's anti-cheat, which does not work here": "Αυτό το παιχνίδι χρησιμοποιεί το anti-cheat της EA, που δεν λειτουργεί εδώ"
+"This game uses EA's anti-cheat, which does not work here": "Αυτό το παιχνίδι χρησιμοποιεί το anti-cheat της EA, που δεν λειτουργεί εδώ",
+"Pin": "Καρφίτσωμα",
+"Unpin": "Ξεκαρφίτσωμα"
 }

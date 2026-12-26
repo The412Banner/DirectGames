@@ -1214,7 +1214,8 @@ impl Chain {
     fn release(&mut self, buffer: usize, fence: Option<OwnedFd>, limit: Option<Duration>) {
         self.held.retain(|&h| h != buffer);
         let now = Instant::now();
-        let due = match limit {
+        // A stream comes as fast as it comes.
+        let due = match limit.filter(|_| self.window != crate::video::WINDOW) {
             Some(p) => { let d = self.next_back.max(now); self.next_back = d + p; d }
             None => now,
         };

@@ -869,5 +869,7 @@
 "Preset file": "Forvalgsfil",
 "This is no preset for FEX or Box64": "Dette er ikke et forvalg for FEX eller Box64",
 "Saved in DirectGames/Presets": "Lagret i DirectGames/Presets",
-"This game uses EA's anti-cheat, which does not work here": "Dette spillet bruker EAs anti-cheat, som ikke virker her"
+"This game uses EA's anti-cheat, which does not work here": "Dette spillet bruker EAs anti-cheat, som ikke virker her",
+"Pin": "Fest",
+"Unpin": "Løsne"
 }

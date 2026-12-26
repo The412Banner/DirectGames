@@ -1261,6 +1261,25 @@ class CoreTest {
         assertEquals("0–3, 6, 7", Cores.says(listOf(0, 1, 2, 3, 6, 7))); assertEquals("0, 1, 5–7", Cores.says(listOf(0, 1, 5, 6, 7)))
     }
 
+    @Test fun `a stream's pictures are counted`() {
+        val t = com.directgames.play.FrameTimes(); val ms = 1_000_000L
+        assertEquals(0f, t.stats(0).fps)
+        for (i in 0 until 600) t.add(5_000 * ms + i * 1_000 * ms / 60)
+        val end = 5_000 * ms + 599L * 1_000 * ms / 60
+        t.stats(end, 1920, 1080).let { assertEquals(60f, it.fps, 0.2f); assertEquals(listOf(600L, 1920L, 1080L), listOf(it.frames, it.width.toLong(), it.height.toLong())); assertEquals(16.7f, it.slowMs, 0.1f); assertEquals(false, it.made) }
+        // It stood still for three seconds: no picture is no speed, and the pause is no slow picture.
+        assertEquals(0f, t.stats(end + 2_000 * ms).fps)
+        t.add(end + 3_000 * ms); t.add(end + 3_050 * ms)
+        t.stats(end + 3_050 * ms).let { assertEquals(20f, it.fps, 0.1f); assertEquals(50f, it.slow001Ms, 0.1f) }
+        for (i in 0 until 20_000) t.add(end + 4_000 * ms + i * 8 * ms)
+        assertEquals(125f, t.stats(end + 4_000 * ms + 19_999L * 8 * ms).fps, 0.5f)
+    }
+
+    @Test fun `a picture is only worked on when there is something to do`() {
+        assertTrue(Look().idle); assertTrue(Look(sharpness = 80, times = 3, detail = 50, model = 2).idle)
+        for (l in listOf(Look(made = Look.WFG), Look(scaling = 3), Look(sharpen = 25), Look(deband = 50), Look(crt = true), Look(gamma = 90), Look(saturation = 120))) assertFalse("$l", l.idle)
+    }
+
     @Test fun `why a game did not start`() {
         val up = "esync: up and running.\n"; val deaf = "0104:err:direct:unix_init the DirectGames app does not answer\n"; val usual = "The game ended before it showed a picture"
         val ea = temp.newFolder("bf1").also { File(it, "EAAntiCheat.GameServiceLauncher.exe").writeText("x") }

@@ -32,6 +32,10 @@ object Screen {
     /** The display's refresh rate, and how many pictures a second will be shown (0 = any number). */
     @JvmStatic external fun refresh(hz: Float, shown: Float)
     @JvmStatic external fun stats(out: FloatArray)
+    /** A stream takes a game's place in the engine that was started as [socket]: the surface its pictures are to be drawn into; null where that cannot be. */
+    @JvmStatic external fun video(socket: String, width: Int, height: Int): Surface?
+    /** Nothing draws into that surface any more. */
+    @JvmStatic external fun endVideo()
 
     /** Windows' own numbers for mouse and keyboard events. */
     const val MOVE = 0x1

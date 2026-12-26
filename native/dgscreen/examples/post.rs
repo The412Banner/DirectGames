@@ -49,4 +49,22 @@ fn main() {
         std::thread::sleep(Duration::from_millis(16).saturating_sub(t.elapsed()));
     }
     if let Some(e) = post::problem() { println!("problem: {e}"); }
+    // The end frees the device; DG_AGAIN = number of further starts to see that nothing piles up.
+    drop(p);
+    let mapped = || std::fs::read_to_string("/proc/self/statm").unwrap().split(' ').nth(1).unwrap().parse::<i64>().unwrap() * 4 / 1024;
+    std::thread::sleep(Duration::from_millis(700));
+    println!("after the end: {} MB", mapped());
+    for _ in 0..std::env::var("DG_AGAIN").ok().and_then(|v| v.parse().ok()).unwrap_or(0) {
+        let (send, results) = mpsc::channel();
+        let p = Post::start(std::env::var("DG_POST_DRIVER").ok(), move |m| { let _ = send.send(m); }).unwrap();
+        for f in 0..3usize {
+            p.work(Work::Frame(Job { chain: 1, epoch: 0, index: f, buffer: buffers[f].clone(), ready: None, shown, last_vsync: post::now(), period }));
+            let Ok(Some(m)) = results.recv_timeout(Duration::from_secs(20)) else { println!("no answer"); return };
+            if m.failed { println!("FAILED"); }
+        }
+        drop(p);
+        while results.recv().is_ok_and(|m| m.is_some()) {}
+        std::thread::sleep(Duration::from_millis(100));
+        println!("again: {} MB", mapped());
+    }
 }

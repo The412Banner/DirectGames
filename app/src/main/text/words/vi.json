@@ -869,5 +869,7 @@
 "Preset file": "Tệp preset",
 "This is no preset for FEX or Box64": "Đây không phải preset cho FEX hoặc Box64",
 "Saved in DirectGames/Presets": "Đã lưu trong DirectGames/Presets",
-"This game uses EA's anti-cheat, which does not work here": "Trò chơi này dùng hệ thống chống gian lận của EA, không hoạt động ở đây"
+"This game uses EA's anti-cheat, which does not work here": "Trò chơi này dùng hệ thống chống gian lận của EA, không hoạt động ở đây",
+"Pin": "Ghim",
+"Unpin": "Bỏ ghim"
 }

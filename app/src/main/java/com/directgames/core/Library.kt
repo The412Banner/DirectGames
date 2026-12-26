@@ -78,6 +78,9 @@ data class GameEntry(
         else -> copy(look = l)
     }
 
+    /** Not installed, but kept beside the installed ones because it is streamed (Settings.streams). */
+    val streamed get() = exe.isEmpty() && app == null && lastPlayed > 0
+
     fun picture(): File? = listOf(cover, icon).firstOrNull { it.isFile }
 
     companion object {

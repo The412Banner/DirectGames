@@ -48,7 +48,9 @@ class Stream(private val context: Context, private val told: Told) : Pads.Way {
     }
 
     private val egl = EglBase.create()
-    private val picture = ScreenDecoders(egl.eglBaseContext) { w, h -> told.size(w, h) }
+    /** When its pictures came: they go past WebRTC, which therefore knows nothing of them. */
+    val times = FrameTimes()
+    private val picture = ScreenDecoders(egl.eglBaseContext, { w, h -> told.size(w, h) }, times::add)
     private var sound: JavaAudioDeviceModule? = null
     private var factory: PeerConnectionFactory? = null
     @Volatile private var peer: PeerConnection? = null
@@ -124,15 +126,13 @@ class Stream(private val context: Context, private val told: Told) : Pads.Way {
         override fun onRenegotiationNeeded() {}
     }
 
-    /** "1920 × 1080 · 60 FPS · 24 ms", since this was last asked. */
-    fun facts(say: (String) -> Unit) {
+    /** The way there and back in milliseconds. */
+    fun delay(say: (Int) -> Unit) {
         val p = peer ?: return
         if (closed) return
         p.getStats { r ->
-            val video = r.statsMap.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "video" }?.members ?: return@getStats
             val pair = r.statsMap.values.filter { it.type == "candidate-pair" && it.members["currentRoundTripTime"] != null }.maxByOrNull { (it.members["lastPacketReceivedTimestamp"] as? Number)?.toDouble() ?: 0.0 }
-            fun n(k: String) = (video[k] as? Number)?.toInt() ?: 0
-            say(listOfNotNull("${n("frameWidth")} × ${n("frameHeight")}".takeIf { n("frameWidth") > 0 }, "${n("framesPerSecond")} FPS", (pair?.members?.get("currentRoundTripTime") as? Number)?.let { "${(it.toDouble() * 1000).toInt()} ms" }).joinToString(" · "))
+            (pair?.members?.get("currentRoundTripTime") as? Number)?.let { say((it.toDouble() * 1000).toInt()) }
         }
     }
 

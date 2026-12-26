@@ -156,13 +156,7 @@ fun GameOverlay(a: GameActivity) = AppTheme {
                                     2 -> PictureLines(game?.shape ?: 0, look, { a.shape(it) }) { a.look(it) }
                                     3 -> {
                                         fun changed() { a.redrawHud(); version++ }
-                                        Pick("Style", Hud.sizes.map { Option(Hud.name(it), it) }, a.hudSize) { a.chooseHud(it) }
-                                        if (a.hudSize != Hud.OFF) {
-                                            PickSome("Shows", Hud.items.keys.map { Option(it, it) }, Hud.items.keys - Settings.hudHidden) { item -> Settings.hudHidden = Settings.hudHidden.let { if (item in it) it - item else it + item }; changed() }
-                                            Pick("Size", percents(60, 80, 100, 120, 140), Settings.hudScale) { Settings.hudScale = it; changed() }
-                                            Pick("Opacity", percents(20, 40, 60, 80, 100), Settings.hudOpacity) { Settings.hudOpacity = it; changed() }
-                                            Line("Locked in place", onOff(Settings.hudLocked)) { Settings.hudLocked = !Settings.hudLocked; changed() }
-                                        }
+                                        HudLines(a.hudSize, { a.chooseHud(it) }, ::changed)
                                         if (a.openGl) Line("OpenGL FPS graph", onOff(game?.graph == true)) { a.graph(game?.graph != true) }
                                     }
                                     4 -> {

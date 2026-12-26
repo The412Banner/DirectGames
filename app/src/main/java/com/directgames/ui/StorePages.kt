@@ -65,6 +65,7 @@ fun Tags(game: GameEntry, modifier: Modifier = Modifier) {
         game.origin?.let { tag(it.store.tag, it.store.picture) }
         if (game.app != null) tag("ANDROID", null)
         if (card) tag("SD", null)
+        if (game.streamed) tag("STREAM", null)
     }
 }
 

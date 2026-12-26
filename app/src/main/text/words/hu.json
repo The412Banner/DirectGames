@@ -869,5 +869,7 @@
 "Preset file": "Előbeállításfájl",
 "This is no preset for FEX or Box64": "Ez nem FEX- vagy Box64-előbeállítás",
 "Saved in DirectGames/Presets": "Mentve ide: DirectGames/Presets",
-"This game uses EA's anti-cheat, which does not work here": "Ez a játék az EA csalásgátlóját használja, amely itt nem működik"
+"This game uses EA's anti-cheat, which does not work here": "Ez a játék az EA csalásgátlóját használja, amely itt nem működik",
+"Pin": "Kitűzés",
+"Unpin": "Levétel"
 }

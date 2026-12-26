@@ -65,7 +65,7 @@ private const val ANDROID = "Android"
 
 /** The Xbox games, by how one has them. */
 internal val XBOX: Map<String, (GameEntry, Owned?) -> Boolean> = linkedMapOf(
-    ALL to { _, _ -> true }, "Owned" to { _, o -> o?.access == "owned" }, "Game Pass" to { _, o -> o?.access == "gamepass" }, INSTALLED to { g, _ -> g.exe.isNotEmpty() }, "Cloud" to { _, o -> o?.cloud != null },
+    ALL to { _, _ -> true }, "Owned" to { _, o -> o?.access == "owned" }, "Game Pass" to { _, o -> o?.access == "gamepass" }, INSTALLED to { g, _ -> g.exe.isNotEmpty() || g.streamed }, "Cloud" to { _, o -> o?.cloud != null },
 )
 
 @Composable
@@ -90,6 +90,13 @@ fun Home(activity: MainActivity) {
     var search by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     val owned = StoreId.entries.map { Shelf.owned[it] }
+    // Streamed games stand with the installed ones, so that nobody has to look for them again.
+    var pins by remember { mutableIntStateOf(0) }
+    val mine = remember(games, owned, visits, pins) {
+        val (kept, here) = Settings.streams to games.map { it.id }.toSet()
+        (games + owned[StoreId.XBOX.ordinal].orEmpty().filter { it.cloud != null && Shelf.id(it) in kept && Shelf.id(it) !in here }.distinctBy(Shelf::id).map { o -> Shelf.entry(o).let { it.copy(lastPlayed = kept.getValue(it.id)) } })
+            .sortedWith(compareByDescending<GameEntry> { it.lastPlayed }.thenBy { it.name.lowercase() })
+    }
     val filters = remember(games, owned) {
         listOf(ALL) + (if (owned.any { !it.isNullOrEmpty() }) listOf(INSTALLED) else emptyList()) +
             StoreId.entries.filter { s -> !owned[s.ordinal].isNullOrEmpty() || games.any { it.origin?.store == s } }.map { it.name } + if (games.any { it.app != null } && games.any { it.app == null }) listOf(ANDROID) else emptyList()
@@ -97,17 +104,17 @@ fun Home(activity: MainActivity) {
     if (filter !in filters) filter = ALL
     fun filter(to: String) { filter = to; Settings.filter = to; shown = null }
     var kind by remember { mutableStateOf(Settings.xbox) }
-    val xbox = remember(games, owned) {
-        val mine = owned[StoreId.XBOX.ordinal].orEmpty()
-        val by = mine.associateBy { it.app }
-        val here = games.filter { it.origin?.store == StoreId.XBOX }
+    val xbox = remember(mine, owned) {
+        val all = owned[StoreId.XBOX.ordinal].orEmpty()
+        val by = all.associateBy { it.app }
+        val here = mine.filter { it.origin?.store == StoreId.XBOX }
         val ids = here.map { it.id }.toSet()
-        (here + mine.map(Shelf::entry).filter { it.id !in ids }).map { it to by[it.origin!!.app] }
+        (here + all.map(Shelf::entry).filter { it.id !in ids }).map { it to by[it.origin!!.app] }
     }
     val kinds = remember(xbox) { XBOX.map { (name, has) -> name to xbox.filter { (g, o) -> has(g, o) }.map { it.first.id }.toSet() }.toMap() }
-    val list = remember(games, owned, filter, search, if (filter == StoreId.XBOX.name) kind else "") {
-        val here = games.map { it.id }.toSet()
-        val all = games + if (filter == INSTALLED || filter == ANDROID) emptyList() else owned.filterNotNull().flatten().map(Shelf::entry).filter { it.id !in here }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
+    val list = remember(mine, owned, filter, search, if (filter == StoreId.XBOX.name) kind else "") {
+        val here = mine.map { it.id }.toSet()
+        val all = mine + if (filter == INSTALLED || filter == ANDROID) emptyList() else owned.filterNotNull().flatten().map(Shelf::entry).filter { it.id !in here }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
         all.filter { g -> (when (filter) { ALL, INSTALLED -> true; ANDROID -> g.app != null; else -> g.origin?.store?.name == filter && (filter != StoreId.XBOX.name || g.id in kinds[kind].orEmpty()) }) && (search.isBlank() || g.name.contains(search.trim(), true)) }
     }
     val cycle by activity.cycle
@@ -188,12 +195,13 @@ fun Home(activity: MainActivity) {
     if (adding) AddGame({ adding = false }) { reload() }
     details?.let { id ->
         val o = owned.filterNotNull().flatten().firstOrNull { Shelf.id(it) == id }
-        val g = games.firstOrNull { it.id == id } ?: o?.let(Shelf::entry)
+        val g = mine.firstOrNull { it.id == id } ?: o?.let(Shelf::entry)
         // It has been taken out of the library meanwhile.
         if (g == null) SideEffect { details = null }
         else DetailsPage(g, o, listOfNotNull(
             PageButton(g.main) { play(g) }, PageButton("Stream") { stream(g) }.takeIf { g.main != "Stream" && o?.cloud != null },
-            PageButton("Install") { install(g) }.takeIf { g.main == "Stream" && o?.installs == true }, PageButton("Options", "X") { options = g }.takeIf { g.here },
+            PageButton("Install") { install(g) }.takeIf { g.main == "Stream" && o?.installs == true },
+            PageButton(if (g.streamed) "Unpin" else "Pin") { Settings.streams = Settings.streams.let { if (g.streamed) it - g.id else it + (g.id to System.currentTimeMillis()) }; pins++ }.takeIf { !g.here && o?.cloud != null }, PageButton("Options", "X") { options = g }.takeIf { g.here },
         )) { details = null }
     }
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) { files(it) } }
@@ -283,7 +291,7 @@ private fun Cover(game: GameEntry, side: Int, modifier: Modifier, focus: FocusRe
             .choice(shape, 1.05f, focus, onFocus, onLong, onClick = onClick).glass(shape),
         contentAlignment = Alignment.Center,
     ) {
-        if (picture != null && game.cover.isFile) Image(picture, game.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (game.here) 1f else 0.45f)
+        if (picture != null && game.cover.isFile) Image(picture, game.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (game.here || game.streamed) 1f else 0.45f)
         else Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             if (picture != null) Image(picture, null, Modifier.fillMaxWidth(0.55f).aspectRatio(1f))
             Text(game.name, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)

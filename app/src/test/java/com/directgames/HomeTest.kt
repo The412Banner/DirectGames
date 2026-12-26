@@ -130,6 +130,16 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         chip(); rule.onNode(hasText("Game Pass") and hasText("2")).performClick(); rule.waitForIdle()
         page("Balatro", "Install")
         assertEquals("Game Pass", Settings.xbox)
+        // A stream can be kept with the installed games.
+        chip(); rule.onNode(hasText("Cloud") and hasText("2")).performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Halo 5").run { performScrollTo(); performClick() }; rule.waitForIdle()
+        rule.onNodeWithText("Details").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Pin").performClick(); rule.waitForIdle(); shot("xbox-pinned")
+        rule.onNodeWithText("Unpin").assertExists(); assertEquals(1, Settings.streams.size)
+        press(android.view.KeyEvent.KEYCODE_BACK)
+        rule.onAllNodesWithText("Installed").onFirst().performClick(); rule.waitForIdle(); shot("xbox-kept")
+        rule.onNodeWithContentDescription("Halo 5").assertExists(); rule.onNodeWithContentDescription("Forza Horizon 5").assertDoesNotExist()
+        Settings.streams = emptyMap()
     }
 
     private fun speaks(l: String) { com.directgames.core.Words.take(l, File("src/main/text/words/$l.json").readText()); rule.waitForIdle() }

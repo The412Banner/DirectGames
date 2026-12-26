@@ -16,6 +16,8 @@ import com.directgames.core.GameEntry
 import com.directgames.core.Look
 import com.directgames.core.Lossless
 import com.directgames.core.Pace
+import com.directgames.core.Settings
+import com.directgames.play.Hud
 import kotlin.math.roundToInt
 
 internal fun percents(vararg v: Int, off: Boolean = false) = v.map { Option(if (off && it == 0) "Off" else "$it %", it) }
@@ -42,13 +44,13 @@ fun LosslessPicker(onClose: () -> Unit, onPick: (java.io.File) -> Unit) {
 
 /** Frame generation. Only LSFG needs the user's file; [lossless] asks for it, [adding] = it is being taken in. */
 @Composable
-fun MadeLines(look: Look, adding: Boolean, lossless: () -> Unit, set: (Look) -> Unit) {
+fun MadeLines(look: Look, adding: Boolean, lossless: () -> Unit, multipliers: List<Int> = listOf(2, 3, 4), set: (Look) -> Unit) {
     Pick("Frame generation", named(Look.MADE), look.made) { v ->
         set(look.copy(made = v))
         if (v == Look.LSFG && !Lossless.there && !adding) lossless()
     }
     if (look.made == Look.LSFG) Line("Lossless.dll", if (adding) "Adding…" else if (Lossless.there) "Added" else "Choose") { if (!adding) lossless() }
-    if (look.made != 0) Pick("Multiplier", listOf(2, 3, 4).map { Option("×$it", it) }, look.times) { set(look.copy(times = it)) }
+    if (look.made != 0) Pick("Multiplier", (multipliers + look.times).distinct().sorted().map { Option("×$it", it) }, look.times) { set(look.copy(times = it)) }
     if (look.made == Look.LSFG) Pick("LSFG version", named(Look.MODELS), look.model) { set(look.copy(model = it)) }
     if (look.made != 0) Pick("Motion detail", percents(25, 50, 80, 100), look.detail) { set(look.copy(detail = it)) }
 }
@@ -77,13 +79,24 @@ fun RefreshPick(hz: Int, rates: List<Float>, set: (Int) -> Unit) {
     if (all.size > 1) Pick("Refresh rate", listOf(Option("Matches the game", 0)) + all.map { Option("$it Hz", it) }, hz) { set(it) }
 }
 
+/** The HUD, the same one over games and streams. */
+@Composable
+fun HudLines(size: String, choose: (String) -> Unit, changed: () -> Unit) {
+    Pick("Style", Hud.sizes.map { Option(Hud.name(it), it) }, size) { choose(it) }
+    if (size == Hud.OFF) return
+    PickSome("Shows", Hud.items.keys.map { Option(it, it) }, Hud.items.keys - Settings.hudHidden) { item -> Settings.hudHidden = Settings.hudHidden.let { if (item in it) it - item else it + item }; changed() }
+    Pick("Size", percents(60, 80, 100, 120, 140), Settings.hudScale) { Settings.hudScale = it; changed() }
+    Pick("Opacity", percents(20, 40, 60, 80, 100), Settings.hudOpacity) { Settings.hudOpacity = it; changed() }
+    Line("Locked in place", onOff(Settings.hudLocked)) { Settings.hudLocked = !Settings.hudLocked; changed() }
+}
+
 @Composable
 fun VsyncPick(v: Int, set: (Int) -> Unit) = Pick("Vsync", named(GameEntry.VSYNC), v) { set(it) }
 
-/** Shape, enlargement, screen effects and colours. */
+/** Shape (null: it cannot be chosen), enlargement, screen effects and colours. */
 @Composable
-fun PictureLines(shape: Int, look: Look, setShape: (Int) -> Unit, set: (Look) -> Unit) {
-    Pick("Shape", named(GameEntry.SHAPES), shape) { setShape(it) }
+fun PictureLines(shape: Int?, look: Look, setShape: (Int) -> Unit, set: (Look) -> Unit) {
+    if (shape != null) Pick("Shape", named(GameEntry.SHAPES), shape) { setShape(it) }
     Pick("Upscaling", Look.SCALING.map { (id, name) -> Option(name, id) }, look.scaling) { set(look.copy(scaling = it)) }
     if (look.scaling in Look.SHARPENING) Pick("Sharpness", percents(0, 25, 50, 75, 100), look.sharpness) { set(look.copy(sharpness = it)) }
     PickSome("Screen effects", Look.EFFECTS.map { Option(it, it) }, look.effects) { set(look.switch(it)) }

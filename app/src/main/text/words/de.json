@@ -869,5 +869,7 @@
 "Preset file": "Preset-Datei",
 "This is no preset for FEX or Box64": "Das ist kein Preset für FEX oder Box64",
 "Saved in DirectGames/Presets": "In DirectGames/Presets gespeichert",
-"This game uses EA's anti-cheat, which does not work here": "Dieses Spiel nutzt EAs Anti-Cheat, das hier nicht funktioniert"
+"This game uses EA's anti-cheat, which does not work here": "Dieses Spiel nutzt EAs Anti-Cheat, das hier nicht funktioniert",
+"Pin": "Anheften",
+"Unpin": "Lösen"
 }

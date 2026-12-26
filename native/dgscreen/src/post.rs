@@ -12,6 +12,7 @@ use bwl_framegen::{Consumer, FrameGen, RunInput, VsyncSlot, VsyncTimeline};
 use bwl_fx::{EffectsChain, EffectsControl, FxDevice, FxInput, FxOrder};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::CStr;
+use std::mem::ManuallyDrop;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -155,8 +156,10 @@ struct Gpu {
     out_size: (u32, u32),
     /// Buffers of an earlier size that are still on the display: numbers below this are old.
     first_out: usize,
-    fx: EffectsChain,
-    fg: FrameGen,
+    /// Both must be gone before the device is.
+    fx: ManuallyDrop<EffectsChain>,
+    fg: ManuallyDrop<FrameGen>,
+    pool: vk::CommandPool,
     since: Instant,
     done_frames: u32,
     /// Display buffers in plain rows, see dgdriver::plain.
@@ -259,7 +262,7 @@ impl Gpu {
             buffers: ash::android::external_memory_android_hardware_buffer::Device::new(&instance, &dev),
             fds: ash::khr::external_semaphore_fd::Device::new(&instance, &dev),
             _entry: entry, instance, dev, queue, family, foreign, slots, serial: 0, games: HashMap::new(), outs: Vec::new(), out_size: (0, 0), first_out: 0,
-            fx, fg, since: Instant::now(), done_frames: 0, plain,
+            fx: ManuallyDrop::new(fx), fg: ManuallyDrop::new(fg), pool, since: Instant::now(), done_frames: 0, plain,
         })
     }
 
@@ -469,10 +472,21 @@ impl Gpu {
 
 impl Drop for Gpu {
     fn drop(&mut self) {
-        // The process ends with the game; the device is only left idle.
-        // SAFETY: valid device.
-        unsafe { let _ = self.dev.device_wait_idle(); }
-        let _ = &self.instance;
+        // SAFETY: nothing uses the device any more once it is idle, and everything made on it goes before it.
+        unsafe {
+            let _ = self.dev.device_wait_idle();
+            ManuallyDrop::drop(&mut self.fg);
+            ManuallyDrop::drop(&mut self.fx);
+            for i in self.games.drain().map(|(_, i)| i).chain(self.outs.drain(..).map(|o| o.image)).collect::<Vec<_>>() { self.destroy(i); }
+            for s in self.slots.drain(..) {
+                if let Some((image, memory, _)) = s.scene { self.dev.destroy_image(image, None); self.dev.free_memory(memory, None); }
+                for x in s.waits.into_iter().chain([s.finished]) { self.dev.destroy_semaphore(x, None); }
+                self.dev.destroy_fence(s.done, None);
+            }
+            self.dev.destroy_command_pool(self.pool, None);
+            self.dev.destroy_device(None);
+            self.instance.destroy_instance(None);
+        }
     }
 }
 

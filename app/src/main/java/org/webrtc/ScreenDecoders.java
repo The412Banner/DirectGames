@@ -26,6 +26,8 @@ import java.util.HashMap;
  */
 public class ScreenDecoders implements VideoDecoderFactory {
     public interface Size { void is(int width, int height); }
+    /** A picture was handed over to be shown, at this time (nanoseconds). */
+    public interface Shown { void at(long time); }
 
     private final HardwareVideoDecoderFactory usual;
     private final EglBase.Context egl;
@@ -40,9 +42,10 @@ public class ScreenDecoders implements VideoDecoderFactory {
     private final HashMap<Long, Long> since = new HashMap<>();
     private double spent;
     private int decoded;
-    private volatile long shown;
+    private final Shown shown;
 
-    public ScreenDecoders(EglBase.Context egl, Size size) {
+    public ScreenDecoders(EglBase.Context egl, Size size, Shown shown) {
+        this.shown = shown;
         this.usual = new HardwareVideoDecoderFactory(egl);
         this.egl = egl;
         this.size = size;
@@ -69,9 +72,6 @@ public class ScreenDecoders implements VideoDecoderFactory {
         }
         return nowhere.getSurface();
     }
-
-    /** How many pictures have been shown. */
-    public long shown() { return shown; }
 
     /** Milliseconds one picture took to decode since this was last asked; -1: there was none. */
     public double decoding() {
@@ -129,7 +129,7 @@ public class ScreenDecoders implements VideoDecoderFactory {
         }
 
         // WebRTC lets one picture into its texture and drops all others until that one comes back, which it never does.
-        @Override public void releaseOutputBuffer(int index, boolean render) { raw.releaseOutputBuffer(index, true); shown++; }
+        @Override public void releaseOutputBuffer(int index, boolean render) { raw.releaseOutputBuffer(index, true); shown.at(System.nanoTime()); }
 
         @Override
         public void queueInputBuffer(int index, int offset, int length, long time, int flags) {

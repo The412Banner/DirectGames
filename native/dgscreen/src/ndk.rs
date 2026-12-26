@@ -166,6 +166,12 @@ impl Buffer {
 
     pub fn raw(&self) -> *mut c_void { self.0 }
 
+    /// One more owner for a buffer of somebody else.
+    ///
+    /// # Safety
+    /// `b` must be a valid buffer.
+    pub unsafe fn share(b: *mut c_void) -> Self { AHardwareBuffer_acquire(b); Buffer(b) }
+
     /// Width, height and Android's format.
     pub fn kind(&self) -> (u32, u32, u32) {
         let mut d = BufferDesc::default();

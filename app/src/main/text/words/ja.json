@@ -869,5 +869,7 @@
 "Preset file": "プリセットファイル",
 "This is no preset for FEX or Box64": "これは FEX や Box64 のプリセットではありません",
 "Saved in DirectGames/Presets": "DirectGames/Presets に保存しました",
-"This game uses EA's anti-cheat, which does not work here": "このゲームは EA のアンチチートを使用しており、ここでは動作しません"
+"This game uses EA's anti-cheat, which does not work here": "このゲームは EA のアンチチートを使用しており、ここでは動作しません",
+"Pin": "ピン留め",
+"Unpin": "ピン留め解除"
 }

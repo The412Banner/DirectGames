@@ -4,6 +4,7 @@ mod desktop;
 pub mod engine;
 pub mod ndk;
 pub mod post;
+pub mod video;
 
 use dglink::{kind, Message};
 use engine::{Event, Handle};
@@ -15,7 +16,13 @@ use std::sync::Mutex;
 
 static ENGINE: Mutex<Option<Handle>> = Mutex::new(None);
 
-extern "C" { fn ANativeWindow_fromSurface(env: *mut RawEnv, surface: jobject) -> *mut c_void; }
+/// A stream's pictures on their way to the engine, and the name that one listens at.
+static VIDEO: Mutex<Option<video::Video>> = Mutex::new(None);
+
+extern "C" {
+    fn ANativeWindow_fromSurface(env: *mut RawEnv, surface: jobject) -> *mut c_void;
+    fn ANativeWindow_toSurface(env: *mut RawEnv, window: *mut c_void) -> jobject;
+}
 
 fn post(e: Event) {
     if let Some(h) = ENGINE.lock().unwrap().as_ref() { h.post(e); }
@@ -34,6 +41,21 @@ pub extern "system" fn Java_com_directgames_play_Screen_start(mut env: JNIEnv, _
         Err(e) => { ndk::log(&format!("screen does not start: {e}")); 0 }
     }
 }
+
+/// Starts taking a video in for the engine that runs, and gives the surface to draw it into; null when that cannot be.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_video(mut env: JNIEnv, _: JClass, name: JString, w: jint, h: jint) -> jobject {
+    let Ok(name) = env.get_string(&name).map(String::from) else { return std::ptr::null_mut() };
+    let mut slot = VIDEO.lock().unwrap();
+    *slot = None;
+    *slot = video::Video::start(&name, w, h);
+    // SAFETY: a window that lives as long as the video.
+    slot.as_ref().map_or(std::ptr::null_mut(), |v| unsafe { ANativeWindow_toSurface(env.get_raw(), v.window()) })
+}
+
+/// Nobody draws into that surface any more.
+#[no_mangle]
+pub extern "system" fn Java_com_directgames_play_Screen_endVideo(_: JNIEnv, _: JClass) { *VIDEO.lock().unwrap() = None; }
 
 /// The file the engine writes its messages to.
 #[no_mangle]

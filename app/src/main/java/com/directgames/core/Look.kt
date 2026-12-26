@@ -47,6 +47,9 @@ data class Look(
     /** Pictures really are made: LSFG waits for the user's file. */
     val making get() = made != 0 && (made != LSFG || Lossless.there)
 
+    /** There is nothing to do; what only counts together with something else does not matter. */
+    val idle get() = !making && copy(made = 0, times = 2, detail = 80, model = 0, sharpness = 50) == Look()
+
     /** The screen effects that are on, by name. */
     val effects get() = EFFECTS.filterIndexed { i, _ -> listOf(fxaa, hdr, crt, ntsc, toon)[i] }.toSet()
 

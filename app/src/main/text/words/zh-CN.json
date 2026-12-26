@@ -869,5 +869,7 @@
 "Preset file": "预设文件",
 "This is no preset for FEX or Box64": "这不是 FEX 或 Box64 的预设",
 "Saved in DirectGames/Presets": "已保存到 DirectGames/Presets",
-"This game uses EA's anti-cheat, which does not work here": "这款游戏使用 EA 反作弊，在此无法运行"
+"This game uses EA's anti-cheat, which does not work here": "这款游戏使用 EA 反作弊，在此无法运行",
+"Pin": "固定",
+"Unpin": "取消固定"
 }

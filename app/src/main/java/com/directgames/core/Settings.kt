@@ -165,6 +165,14 @@ object Settings {
         get() = if (data.has("hudX")) data.optDouble("hudX").toFloat() to data.optDouble("hudY").toFloat() else null
         set(v) { set("hudX", v?.first?.toDouble()); set("hudY", v?.second?.toDouble()) }
 
+    /** What is done with the picture of streams, and the streamed games kept with the installed ones: when each was played or added. */
+    var streamLook: Look
+        get() = Look.from(data.optJSONObject("streamLook"))
+        set(v) = set("streamLook", v.takeIf { it != Look() }?.toJson())
+    var streams: Map<String, Long>
+        get() = data.optJSONObject("streams")?.let { o -> o.keys().asSequence().associateWith { o.optLong(it) } } ?: emptyMap()
+        set(v) = set("streams", v.takeIf { it.isNotEmpty() }?.let { JSONObject(it) })
+
     /** Where the in-game menu was left: its tab, and the line used last in each tab. */
     var menuTab: Int
         get() = data.optInt("menuTab")
