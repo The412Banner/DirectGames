@@ -1072,6 +1072,19 @@ class CoreTest {
         assertNotEquals(of("FEX_A" to "1"), of("FEX_A" to "0"))
     }
 
+    @Test fun `half a Windows is no pattern`() {
+        val d = kotlin.io.path.createTempDirectory("whole").toFile()
+        val wine = Part(PartType.WINE, "w", File(d, "wine"), true, false)
+        fun fill(f: String) = File(d, "p/drive_c/windows/$f").apply { mkdirs() }.let { for (i in 0..100) File(it, "$i.dll").writeText("x") }
+        File(d, "p").mkdirs(); for (r in listOf("system.reg", "user.reg")) File(d, "p/$r").writeText("x")
+        fill("system32")
+        assertFalse(WindowsFolder.whole(File(d, "p"), wine))
+        fill("syswow64")
+        assertTrue(WindowsFolder.whole(File(d, "p"), wine))
+        File(d, "p/user.reg").delete()
+        assertFalse(WindowsFolder.whole(File(d, "p"), wine))
+    }
+
     @Test fun `every game's Windows is the same computer`() {
         val before = Identity.phone
         try {
