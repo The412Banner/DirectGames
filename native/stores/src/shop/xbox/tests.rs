@@ -43,10 +43,10 @@ fn product(id: &str, title: &str, packages: Value, bundled: Value) -> Value {
 }
 fn pc(content: &str, build: &str, bytes: u64) -> Value { json!({ "ContentId": content, "PackageId": format!("{build:0>8}-c744-4629-90d4-eace69b563cd"), "PackageFormat": "MSIXVC", "MaxDownloadSizeInBytes": bytes, "PlatformDependencies": [{ "PlatformName": "Windows.Desktop" }] }) }
 
-struct Set { x: Xbox, dir: PathBuf, vault: Arc<Kept>, told: Arc<Mutex<Vec<Value>>> }
+pub struct Set { pub x: Xbox, pub dir: PathBuf, vault: Arc<Kept>, told: Arc<Mutex<Vec<Value>>> }
 
 /// A store with a package whose programs are the given scripts.
-fn set(name: &str, cli: &str, service: &str, products: Vec<Value>) -> Set {
+pub fn set(name: &str, cli: &str, service: &str, products: Vec<Value>) -> Set {
     let dir = folder(name);
     let package = dir.join("parts").join(PACKAGE.0);
     for d in ["bin", "windows"] { std::fs::create_dir_all(package.join(d)).unwrap(); }
@@ -59,7 +59,7 @@ fn set(name: &str, cli: &str, service: &str, products: Vec<Value>) -> Set {
     let x = Xbox::at(vault.clone(), dir.join("xbox"), dir.join("parts"), &catalog_server(products), Box::new(move |_, d| t.lock().unwrap().push(d.clone())));
     Set { x, dir, vault, told }
 }
-fn signed_in(s: &Set) { s.vault.write(&json!({ "slots": { "k": [1] }, "user": "someone@example.test", "name": "Player One" })); }
+pub fn signed_in(s: &Set) { s.vault.write(&json!({ "slots": { "k": [1] }, "user": "someone@example.test", "name": "Player One" })); }
 
 #[test]
 fn only_the_backend_gets_the_secrets() {

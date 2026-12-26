@@ -22,6 +22,7 @@ mod backend;
 mod catalog;
 mod launch;
 mod manifest;
+mod stream;
 
 use super::{door, http, says, Installed, Offer, Owned, Res, Shop, SignIn, Start, Task, Vault, Wish, Wrong};
 use backend::{Backend, Slots};
@@ -55,6 +56,9 @@ pub struct Xbox {
     tell: Tell,
     page: Mutex<Option<Sender<(u64, String)>>>,
     game: Mutex<Option<launch::Running>>,
+    /// The right to stream, and the console a streamed game runs on.
+    pass: Mutex<Option<stream::Pass>>,
+    stream: Mutex<Option<stream::Console>>,
 }
 
 impl Xbox {
@@ -64,7 +68,7 @@ impl Xbox {
     }
 
     fn at(vault: Arc<dyn Vault>, home: PathBuf, parts: PathBuf, catalog: &str, tell: Tell) -> Self {
-        Xbox { slots: Arc::new(Slots::new(vault)), home, parts: Mutex::new(parts), catalog: catalog.into(), tell, page: Mutex::new(None), game: Mutex::new(None) }
+        Xbox { slots: Arc::new(Slots::new(vault)), home, parts: Mutex::new(parts), catalog: catalog.into(), tell, page: Mutex::new(None), game: Mutex::new(None), pass: Mutex::new(None), stream: Mutex::new(None) }
     }
 
     fn package(&self) -> PathBuf { self.parts.lock().unwrap().join(PACKAGE.0) }
@@ -228,7 +232,7 @@ impl Shop for Xbox {
     }
 
     fn sign_in(&self) -> SignIn { SignIn::Pages }
-    fn sign_out(&self) { drop(self.game.lock().unwrap().take()); self.slots.clear(); }
+    fn sign_out(&self) { drop(self.game.lock().unwrap().take()); self.forget_stream(); self.slots.clear(); }
 
     fn owned(&self) -> Res<Vec<Owned>> {
         let (language, market) = locale();
@@ -298,6 +302,7 @@ impl Shop for Xbox {
                 json!({ "left": game.map_or(Ok(0), |g| g.finish(args, task))? })
             }
             "ended" => { drop(self.game.lock().unwrap().take()); Value::Null }
+            w if w.starts_with("stream_") => self.stream(w, args, task)?,
             _ => return Err(says("This store does not have that")),
         })
     }
