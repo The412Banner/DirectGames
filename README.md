@@ -23,7 +23,7 @@ Some phones give full speed only to games and test programs they know by name. T
 ## Highlights
 
 - **No X11 and no Wayland.** Similar apps run a display server between Wine and the screen. DirectGames has its own display driver for Wine, [WineDirect](docs/WINEDIRECT.md), which talks to the app directly. The app hands each finished frame to Android without copying it.
-- **Little lost on the way to the display.** From 0.7 on, the display chip of Snapdragon phones can show a game's pictures by itself, and the graphics chip is left to the game: 1.4 to 3.3 times as many frames as 0.6 in a test cube, see [Speed](#speed).
+- **Little lost on the way to the display.** The display chip of Snapdragon phones can show a game's pictures by itself, and the graphics chip is left to the game, see [Speed](#speed).
 - **GOG games online without GOG Galaxy.** A small helper answers the game in Galaxy's place, with the sign-in you already have in the app. In DOOM + DOOM II it took 26 MB of memory, against about 2.8 GB for the Galaxy client.
 - **No containers to manage.** Pick a game and play. Every game gets its own small Windows folder by itself, about 5 MB, because Wine and the other large files are stored once and shared.
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
@@ -31,7 +31,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - **EA games without the EA app.** DirectGames answers a game in the place of EA's 2.5 GB program, with your own EA account.
 - **33 languages**, chosen at the first start.
 - **Updates inside the app**, with a few lines about what is new, read from this page's releases.
-- **Set up by itself.** The app picks driver, DirectX parts and cores to suit the phone, and applies what single games are known to need. Everything can be changed, nothing has to be.
+- **Set up by itself.** The app picks driver, DirectX parts and cores to suit the phone, looks at a game's own files and applies what it is known to need. Everything can be changed, nothing has to be, and what you set yourself counts more.
 - **Logs without private data.** Before a log leaves the phone, sign-ins, account names and addresses are taken out; see [Logs](#logs).
 - **Mostly Rust.** The screen engine, the Vulkan layer and the store connections are written in Rust. The interface is Kotlin.
 
@@ -49,10 +49,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - A cog beside Steam: pick a server, see how fast each of 27 places answers, and test whether your network lets online games through
 - Cloud saves, automatic backups, and save backups brought over from Bannerlator
 - Installers, mod loaders beside a game, and a Windows desktop for when you need one
-- Microsoft's DirectX and Visual C++ files fetched by themselves when a game asks for them
-- Games made with .NET and XNA (from 0.7): the app sees that a game needs it and fetches it at the first start, once for all games
-- PhysX for older games, fetched from NVIDIA when a game needs it, once for all games
-- What many games are known to need is set by itself; what you set counts more
+- What a game expects to find in Windows is fetched by itself at its first start, once for all games: Microsoft's DirectX and Visual C++ files, .NET and XNA, and NVIDIA PhysX for older games. A game's options > Windows components shows them and switches them on or off
 
 **Picture**
 - DirectX 7 to 12, OpenGL and Vulkan games, with HDR10 on displays that have it
@@ -61,7 +58,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - Frame limit, the usual ones or any number, and refresh rate made to fit each other, and a HUD in several styles
 
 **Playing**
-- Controllers with vibration, mouse and keyboard, and touch layouts you can edit and share. From 0.7 on, L2 and R2 also count on controllers that only send presses for them, a setting Retroid handhelds have
+- Controllers with vibration, mouse and keyboard, and touch layouts you can edit and share. L2 and R2 also count on controllers that only send presses for them, a setting Retroid handhelds have. The Home button opens the menu
 - The app itself works with touch and with a controller, upright and sideways
 - Settings for all games, and for each game where it needs something else
 - A menu inside the game; most of what it changes counts at once
@@ -75,17 +72,18 @@ Some phones give full speed only to games and test programs they know by name. T
 - Sign-ins, settings and the links from a game to the phone's storage are not shown there, and deleting never follows a link out of the app
 
 **Under the hood, for those who want it**
-- ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets, or presets of your own
-- Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file. From 0.7 on, an Add button below these lists in a game's options does it on the spot: the new part is there for every game, and only that game changes to it
-- Fixes for 125 known games apply by themselves, by Steam number or name; the list comes from Valve's Proton
+- ARM or x86-64 Wine for each game, and FEX, Box64EC, Cross86 or Box64 with ready presets
+- **Presets of your own:** a copy of a ready one with a name you give it, for all games. Each setting is explained in plain words behind a ?
+- Own choice of graphics driver, DXVK and VKD3D-Proton, from community lists or from a file. An Add button below these lists in a game's options does it on the spot: the new part is there for every game, and only that game changes to it
+- Fixes apply by themselves: for 125 games by Steam number or name, from the list of Valve's Proton, and for more by what their files show, with rules from DroidDeck, such as Final Fantasy VII Rebirth, Kingdom Come: Deliverance II, Batman: Arkham City and Dragon's Dogma 2. The game's log names what was set
 - Environment variables for each game or for all: 19 to choose from with a ? that explains each in plain words, or write your own
 - Settings > Device shows chip, graphics, processor, memory, screen, battery, driver and installed parts on one page, ready to copy
 
 ## Speed
 
-AIO Graphics Test's cube at 1280x720 on an AYN Odin 3 Portal, frames a second, the same driver and DirectX parts in both versions:
+AIO Graphics Test's cube at 1280x720 on an AYN Odin 3 Portal, frames a second, the same driver and DirectX parts in both versions. The way to the display is the same from 0.7 to 0.7.3:
 
-| | 0.6 | 0.7 |
+| | 0.6 | 0.7 and later |
 |---|---|---|
 | Vulkan | 3144 | 4306 |
 | OpenGL | 4297 | 10208 |
@@ -120,7 +118,7 @@ What is only for Mali is not shown on other phones.
 | OnePlus 13 (Snapdragon), from a tester | Shadow of the Tomb Raider ran |
 | Retroid Pocket Duo (Snapdragon), from a tester | Brutal Legend ran |
 | Mali, from testers' logs | Mali-G720: Bleak Sword DX at 71 to 96 pictures a second, FlatOut: Ultimate Carnage at 54 to 57. Mali-G57: Black (PC recompilation) at 30 to 45, Tomb Raider in DirectX 11 at 44 to 56, Crysis 2 ran. Mali-G68: Assassin's Creed Brotherhood ran |
-| Stores | signing in and the game lists work for all five. Installing and playing is confirmed for Steam and GOG; for Epic, Amazon and Xbox it is still to be confirmed |
+| Stores | signing in and the game lists work for all five. Installing and playing is confirmed for Steam and GOG, streaming for Xbox; installing from Epic, Amazon and Xbox is still to be confirmed |
 | Steam online | Brawlhalla signed in; Left 4 Dead 2 on a server with VAC on; Counter-Strike: Source for half an hour on a server |
 | GOG online | DOOM + DOOM II: co-op and deathmatch played. Saints Row: The Third Remastered: reaches GOG's matchmaking |
 | x86-64 Wine | works with test programs; few games tried |
@@ -130,7 +128,7 @@ What is only for Mali is not shown on other phones.
 
 Logs are on by default and stay on the device, under Documents > DirectGames, until you share them yourself. The app sends nothing on its own. Settings > Logs switches them off or moves them. The last five starts of each game are kept.
 
-One tap packs them for a bug report: the device's details, the game's choices, and what Wine, the graphics parts and the game were doing.
+One tap packs them for a bug report: the device's details, the game's choices, and what Wine, the graphics parts and the game were doing. If the very first setup fails, its own screen has a Share log button.
 
 **They are cleaned before you can share them.** Every file goes through a scrubber first, with the same rules as in Bannerlator. It puts a mark such as `<redacted:token>` in place of:
 
@@ -150,6 +148,7 @@ File paths, times, game numbers and error codes stay, because they are what a lo
 | Installed app with everything it needs | about 810 MB, of which Wine is 460 MB | once |
 | x86-64 Wine, if you want it | about 360 MB | once |
 | .NET, for games that need it | 38 MB to download, about 234 MB unpacked | once, with the first such game |
+| Microsoft's DirectX files, for games that need them | 30 MB to download, about 220 MB unpacked | once, with the first such game |
 | PhysX, for older games that need it | 27 MB to download, 54 MB unpacked | once, with the first such game |
 | GOG's own files for online games | about 100 MB | once, with the first GOG game |
 | A game's Windows folder | about 5 MB; 10 to 40 MB for store games | per game |
