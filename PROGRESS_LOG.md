@@ -4,6 +4,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 8:35 PM EST: "symlink failed: ENOENT" at the start (chryss, no log; branch fix/windows-setup)
+- A folder of the game's Windows was missing when a link was to be put into it. That happens when the pattern all games are copied from is only half there: Wine can give up while it sets one up, and nobody looked at the result. His phone and Wine are not known, so this is what the code allows, not what was seen.
+- Now a pattern only counts when both halves of Windows are full, and is made again otherwise; missing folders of a game are made. A start that fails before the game's log begins leaves one, too, with what Wine said while it set up Windows, and the screen says so in plain words.
+- Forza Horizon 5 (GosuC4tch3r, OnePlus 13, five starts with FEX and Box64EC): it ends by itself after 35 to 47 s without an error, right after it has seen the graphics card. The same in Bannerlator on 2026-10-23: its protection against changes ends it. Nothing to mend here.
+
 ## 2026-12-25 8:20 PM EST: On main (owner, 8:19 PM: "put on main, then Xbox streaming"), no release yet
 - Proven by the owner on the Red Magic with 8a697763: details page, Home button (GameSir), Need for Speed Most Wanted started twice. Both starts are the same computer: ea-machine.json was made once and used again, the day of C: is 2024-09-28 21:53:05 after both, a licence for 71530 both times. The game reaches us after 7 s (11 s before).
 - Babizi (Mali-G57), test build 339c2036: "Now it fixed" (Crysis 2); his logs are to come.

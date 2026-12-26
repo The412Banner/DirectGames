@@ -23,7 +23,7 @@ object WindowsFolder {
         val dir = template(wine)
         // Another build of the same Wine needs a new pattern.
         val mark = wine.dir.name + " " + File(wine.unix, "ntdll.so").length() + " " + File(wine.unix, "win32u.so").length() + " " + VIDEO
-        if (File(dir, "ready").takeIf { it.isFile }?.readText() == mark) return
+        if (File(dir, "ready").takeIf { it.isFile }?.readText() == mark && whole(dir, wine)) return
         Wipe.folder(dir)
         val windows = File(dir, "drive_c/windows")
         File(windows, "system32").mkdirs()
@@ -48,8 +48,13 @@ object WindowsFolder {
             "\n[Software\\\\Wine\\\\Drivers]\n\"Graphics\"=\"direct\"\n\"Audio\"=\"directaudio\"\n" +
                 READ_VIDEOS + "\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n"
         )
+        // Wine may give up halfway and say nothing; every new game would then be made from a broken pattern.
+        if (!whole(dir, wine)) { Wipe.folder(dir); throw java.io.IOException("Windows could not be set up") }
         File(dir, "ready").writeText(mark)
     }
+
+    /** Both halves of Windows are there, with their files. */
+    internal fun whole(dir: File, wine: Part) = listOf("system.reg", "user.reg").all { File(dir, it).isFile } && wine.folders.all { (folder, _) -> (File(dir, "drive_c/windows/$folder").list()?.size ?: 0) > 100 }
 
     private fun share(copies: File, originals: File) {
         for (f in copies.listFiles().orEmpty()) {
@@ -89,7 +94,7 @@ object WindowsFolder {
         usedWine.writeText(now)
         dropPatterns()
         for ((folder, builtin) in wine.folders) {
-            val d = File(dir, "drive_c/windows/$folder")
+            val d = File(dir, "drive_c/windows/$folder").apply { mkdirs() }
             Sharing.mend(d, File(pattern, "drive_c/windows/$folder"))
             for (name in directX) {
                 val part = if (name.startsWith("d3d12")) vkd3d else dxvk

@@ -63,6 +63,15 @@ object Logs {
         return Run(f, f, null, began)
     }
 
+    /** A start that failed before the game's own log began: what went wrong, and what Wine said while Windows was set up. */
+    fun failed(context: Context, game: GameEntry, e: Throwable) {
+        val run = begin(context, game, "It did not come to a start.\n")
+        runCatching {
+            run.wine.appendText(android.util.Log.getStackTraceString(e) + "\n" + File(Paths.run, "template.log").let { if (it.isFile) "== Setting up Windows\n" + it.readText().takeLast(60_000) else "" })
+            end(context, run, game, 0, e.message ?: e.javaClass.simpleName)
+        }
+    }
+
     private fun device(context: Context, dir: File) = File(dir, "device.txt").writeText(DeviceInfo.text(DeviceInfo.collect(context)))
 
     /** Only folders this app has named are ever removed, with the plain files in them. */

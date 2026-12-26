@@ -278,7 +278,10 @@ class GameActivity : ComponentActivity() {
             android.util.Log.e("DirectGames", "start", e)
             if (Ea.on(entry)) Ea.ended()
             if (entry.origin != null && entry.origin.store in setOf(StoreId.STEAM, StoreId.XBOX, StoreId.GOG)) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
-            ui.post { if (ending) finish() else { problem = e.message ?: "The game did not start"; loading = false } }
+            if (runner == null && !ending) Logs.failed(this, entry, e)
+            // What Android says about files ("symlink failed: ENOENT") helps nobody; it stands in the log.
+            val said = e.message?.takeIf { e is java.io.IOException && e !is java.nio.file.FileSystemException } ?: if (runner == null) "Windows could not be set up" else "The game did not start"
+            ui.post { if (ending) finish() else { problem = said; loading = false } }
         }
     }
 
