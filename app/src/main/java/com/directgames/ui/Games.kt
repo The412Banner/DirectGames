@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.DragInteraction
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -363,7 +365,19 @@ private fun ShowcaseView(g: Games, aim: Aim, width: Dp, height: Dp) {
             },
             contentAlignment = Alignment.Center,
         ) {
-            HorizontalPager(pager, Modifier.fillMaxWidth().height(tall + 20.dp), contentPadding = PaddingValues(horizontal = ((width - card) / 2).coerceAtLeast(0.dp)), pageSize = PageSize.Fixed(card), beyondViewportPageCount = 1, key = { g.all.getOrNull(it)?.id ?: "add" }, verticalAlignment = Alignment.CenterVertically) { page ->
+            // The controller stays on the middle of the page while the games pass by; a page of its own would lose it with every step.
+            val middle = g.all.getOrNull(at)
+            Box(
+                Modifier.fillMaxWidth().height(tall + 20.dp).focusRequester(aim.focus).focusProperties { if (middle != null) down = buttons }
+                    .onPreviewKeyEvent { e ->
+                        val step = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 } * turned.toInt()
+                        val chosen = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                        if (step != 0 && e.type == KeyEventType.KeyDown) go(pager.targetPage + step)
+                        if (chosen && e.type == KeyEventType.KeyUp) { if (middle == null) g.onAdd() else if (middle.here) g.onPlay(middle) else g.onDetails(middle) }
+                        step != 0 || chosen
+                    }.semantics { contentDescription = middle?.name ?: Words.of("Add game") }.focusable(),
+            ) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = ((width - card) / 2).coerceAtLeast(0.dp)), pageSize = PageSize.Fixed(card), beyondViewportPageCount = 1, key = { g.all.getOrNull(it)?.id ?: "add" }, verticalAlignment = Alignment.CenterVertically) { page ->
                 val x = g.all.getOrNull(page)
                 Box(
                     // The neighbours stand behind, turned a little towards the middle one.
@@ -374,23 +388,19 @@ private fun ShowcaseView(g: Games, aim: Aim, width: Dp, height: Dp) {
                         translationX = off * turned * size.width * if (g.wide) 0.3f else 0.02f
                         rotationY = off * turned * 22f
                         cameraDistance = 12f * density
-                    }.focusProperties { canFocus = page == at; if (at < g.all.size) down = buttons }
-                        .onPreviewKeyEvent { e ->
-                            val step = when (e.key) { Key.DirectionLeft -> -1; Key.DirectionRight -> 1; else -> 0 } * turned.toInt()
-                            if (step != 0 && e.type == KeyEventType.KeyDown) go(pager.targetPage + step)
-                            step != 0
-                        }
-                        .choice(shape, 1.01f, if (page == at) aim.focus else null, onLong = { x?.let(g::hold) }) { if (page != at) go(page) else if (x == null) g.onAdd() else if (x.here) g.onPlay(x) else g.onDetails(x) }
+                    }.focusProperties { canFocus = false }
+                        .choice(shape, 1.01f, onLong = { x?.let(g::hold) }) { if (page != at) go(page) else if (x == null) g.onAdd() else if (x.here) g.onPlay(x) else g.onDetails(x) }
                         .background(PLAIN).then(if (page == at) Modifier.border(2.5.dp, Brush.linearGradient(listOf(Cyan, Indigo)), shape) else Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), shape)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (x == null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("+", style = MaterialTheme.typography.displayMedium, color = Cyan)
                         Text("Add game", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    } else Picture(g, x, Modifier.fillMaxSize(), upright = !g.wide, trailer = page == at, named = true)
+                    } else Picture(g, x, Modifier.fillMaxSize(), upright = !g.wide, trailer = page == at, named = page != at)
                     if (page != at) Box(Modifier.fillMaxSize().background(Night.copy(alpha = 0.45f)))
                     else if (g.wide && x != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.4f to Color.Transparent, 1f to Night.copy(alpha = 0.9f))))
                 }
+            }
             }
             if (g.wide && at < g.all.size && g.front != null) Row(Modifier.width(card).height(tall).padding(horizontal = 24.dp, vertical = 20.dp), Arrangement.spacedBy(16.dp), Alignment.Bottom) {
                 Box(Modifier.weight(1f)) { Title(g.front, true, (tall * 0.24f).coerceIn(40.dp, 84.dp), "") }

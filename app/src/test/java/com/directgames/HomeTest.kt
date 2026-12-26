@@ -219,6 +219,17 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             press(android.view.KeyEvent.KEYCODE_DPAD_UP); on("Streets of Rage Remake")
             press(android.view.KeyEvent.KEYCODE_DPAD_LEFT); settle(); on("DiRT Showdown")
             press(android.view.KeyEvent.KEYCODE_DPAD_LEFT); settle(); on("DiRT Showdown")
+            press(android.view.KeyEvent.KEYCODE_DPAD_CENTER); rule.onNodeWithText("SteamLite").assertExists(); press(android.view.KeyEvent.KEYCODE_BACK)
+            // The others keep it, too, when they change and when a letter is jumped to.
+            for (l in listOf(GameLayout.WALL, GameLayout.LIST, GameLayout.ROWS, GameLayout.SHELF)) {
+                layout(l.title); val name = if (l == GameLayout.LIST) hasText("DiRT Showdown") else hasContentDescription("DiRT Showdown")
+                runCatching { rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and name).fetchSemanticsNodes().isNotEmpty() } }.onFailure { throw AssertionError("$l: the focus is on ${where()}") }
+                if (!l.letters) continue
+                scene.onActivity { it.turn.intValue++ }; rule.waitForIdle(); settle()
+                val first = if (l == GameLayout.LIST) hasText("33 Immortals") else hasContentDescription("33 Immortals")
+                runCatching { rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and first).fetchSemanticsNodes().isNotEmpty() } }.onFailure { throw AssertionError("$l, next letter: the focus is on ${where()}") }
+                scene.onActivity { it.turn.intValue-- }; rule.waitForIdle(); settle()
+            }
         } finally { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true); for (w in listOf(true, false)) Settings.setGameLayout(w, GameLayout.SHELF) }
     }
 
