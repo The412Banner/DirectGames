@@ -7,7 +7,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Shelf (as before, improved), Rows (played last, then a row for each store; for one store a row for each letter), Wall, List, Showcase: ui/Games.kt. Chosen with the button beside the search or Settings > Screen > Layout; landscape and portrait each keep their own (Settings.gameLayout). Letters to jump with in Shelf, Wall and List, each with its own switch; L2 and R2 go from letter to letter (core/GameLayout.kt, Letters).
 - For all of them: the stores are signs, only the chosen one says its name and how many games there are; sideways they stand beside the tabs. Games that can be streamed are no longer pale. A line of facts: store, cloud, Game Pass, where it lies, when it was played. The large picture of a game that is not installed is fetched when one stays with it.
 - Runs: 51921908046, 51922348713 and 51922846261 (tests wrong, and one right: the Showcase lost the controller with every step, fixed in 0d330578), 51923510528 five jobs green.
-- 0d330578 installed on the Odin and the Red Magic 3:48 AM. Looked at on the Red Magic with 927 real games: all five layouts, both ways round, the chooser; no crash. After that: "Yesterday" with a capital, buttons darker on bright pictures.
+- 0d330578 installed on the Odin and the Red Magic 3:48 AM. Looked at on the Red Magic with 927 real games: all five layouts, both ways round, the chooser; no crash. After that: "Yesterday" with a capital, buttons darker on bright pictures: fc1e3894, run 51924321434 five jobs green, on the Red Magic 3:55 AM.
 - Open: owner tries it; main and release are his word.
 
 ## 2026-12-26 3:17 AM EST: Xbox streams get what games have (feat/stream-picture, on main)
