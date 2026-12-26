@@ -214,7 +214,7 @@ class Stream(private val context: Context, private val told: Told) : Pads.Way {
             say(control, JSONObject().put("message", "authorizationRequest").put("accessKey", "4BDB3609-C1F1-4195-9B37-FEFF45DA8B8E"))
             // As Greenlight does it: the first one comes, goes, and comes again once the rest is settled.
             pad(0, true); pad(0, false)
-            send(packet(8, 1).put(1).flip())
+            send(packet(8, 1).put(1).apply { flip() })
             fun tell(path: String, o: JSONObject) = say(message, JSONObject().put("type", "Message").put("content", o.toString()).put("id", UUID.randomUUID().toString()).put("target", path).put("cv", ""))
             tell("/streaming/systemUi/configuration", JSONObject().put("version", JSONArray(listOf(0, 2, 0))).put("systemUis", JSONArray()))
             tell("/streaming/properties/clientappinstallidchanged", JSONObject().put("clientAppInstallId", "c97d7ee0-73b2-4239-bf1d-9d805a338429"))

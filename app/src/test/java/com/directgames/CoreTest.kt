@@ -1303,4 +1303,24 @@ class CoreTest {
         // Loose in a folder of many things it has no size of its own.
         assertEquals(null, GameNames.own(File(games, "racer.exe"))); assertEquals(null, GameNames.own(File("/storage/AAAA-BBBB/racer.exe"))); assertEquals(null, GameNames.own(File("/storage/emulated/0/racer.exe")))
     }
+
+    @Test fun `what is said to a console`() {
+        val S = com.directgames.play.Stream
+        // A and Start, up and left; a stick up; a trigger half.
+        val b = S.buttons(1 or (1 shl 7), 1 or 8)
+        assertEquals(16 or 4 or 256 or 1024, b)
+        val p = S.put(S.head(2, 7, 1.5, 1 + 23), listOf(0 to com.directgames.play.Stream.Pad(b, 0f, -1f, 0.5f, 0f, 0f, 1f)))
+        assertEquals(14 + 1 + 23, p.remaining())
+        assertEquals(listOf(2, 7), listOf(p.getShort(0).toInt(), p.getInt(2)))
+        assertEquals(listOf(1, 0), listOf(p.get(14).toInt(), p.get(15).toInt()))
+        assertEquals(listOf(b, 0, 32767, 16383, 0, 0, -1), (0 until 7).map { p.getShort(16 + it * 2).toInt() })
+        assertEquals(listOf<Byte>(1, 0, 0, 0, 0, 0, 0, 1), (30 until 38).map { p.get(it) })
+        val r = java.nio.ByteBuffer.wrap(byteArrayOf(128.toByte(), 0, 0, 1, 100, 50, 0, 0, 0xF4.toByte(), 1, 0, 0, 0))
+        assertEquals(listOf(1, 65535, 32767, 500), S.rumble(r)!!.toList())
+        assertEquals(null, S.rumble(java.nio.ByteBuffer.wrap(ByteArray(13))))
+        val offer = S.offer("m=audio 9 X 111\r\na=fmtp:111 minptime=10;useinbandfec=1\r\nm=video 9 X 96 98 100\r\na=fmtp:98 level-asymmetry-allowed=1;profile-level-id=42e01f\r\na=fmtp:100 packetization-mode=1;profile-level-id=4d001f\r\n")
+        assertTrue("useinbandfec=1; stereo=1" in offer && "m=video 9 X 100 96 98\r\n" in offer)
+        val still = com.directgames.play.Stream.Pad(lx = 0.05f)
+        assertTrue(still.news(null) && !still.news(still) && !still.copy(lx = 0.1f).news(still) && still.copy(buttons = 1).news(still) && still.copy(lx = 0.5f).news(still.copy(lx = 0.5f)))
+    }
 }

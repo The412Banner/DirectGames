@@ -158,6 +158,32 @@ class MenuTest {
         assertEquals(0, place.scroll.value)
     }
 
+    @Test fun `the frame limit goes up and down one by one`() {
+        var limit by mutableStateOf<Int?>(0)
+        open { LimitPick(limit, null, Look(), 0, listOf(60f, 120f)) { limit = it }; Line("Other") {} }
+        press(Key.Enter); title("Off"); shot("limit")
+        press(Key.DirectionUp); title("Custom"); tidy("custom")
+        press(Key.DirectionLeft, 3); assertEquals(57, limit)
+        press(Key.DirectionRight, 4); assertEquals(61, limit)
+        // Past a usual one it stays the custom one.
+        press(Key.DirectionLeft); assertEquals(60, limit); title("Custom"); assertEquals("Frame limit", picks.open); shot("limit-custom")
+        press(Key.DirectionLeft, 60); assertEquals(20, limit)
+        press(Key.Enter); assertEquals(null, picks.open); title("Frame limit"); title("20 FPS")
+        // What is chosen from the list is no custom one.
+        press(Key.Enter); press(Key.DirectionDown, 2); title("30 FPS"); press(Key.Enter); assertEquals(30, limit)
+        press(Key.Enter); title("30 FPS"); press(Key.DirectionUp, 5); press(Key.Enter); assertEquals(30, limit)
+    }
+
+    @Test fun `the frame limit by touch`() {
+        var limit by mutableStateOf<Int?>(0)
+        open { LimitPick(limit, null, Look(), 0, listOf(60f, 120f)) { limit = it } }
+        press(Key.Enter); press(Key.DirectionUp)
+        rule.onNodeWithText("›").performTouchInput { down(center); up() }; rule.waitForIdle()
+        assertEquals(61, limit); assertEquals("Frame limit", picks.open)
+        rule.onNodeWithText("‹").performTouchInput { down(center); advanceEventTime(1000); up() }; rule.waitForIdle()
+        assertTrue("held: $limit", limit!! < 60)
+    }
+
     @Test fun `choosing changes the line and closes the list`() {
         picture()
         press(Key.DirectionDown); press(Key.Enter); press(Key.DirectionDown); press(Key.Enter)

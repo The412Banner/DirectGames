@@ -65,7 +65,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         app.applicationInfo.nativeLibraryDir = "/tmp"
         Paths.init(app)
         Settings.art = "flat"
-        Settings.filter = "All"
+        Settings.filter = "All"; Settings.xbox = "All"
         Components.pretend = true
         Artwork.pretend = { throw java.io.IOException("no net") }
         Details.offer = { _, _ -> throw java.io.IOException("no store") }
@@ -77,7 +77,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             // Read a moment ago, so that nobody is asked.
             File(Paths.files, "stores/${s.name.lowercase()}-games.json").apply { parentFile!!.mkdirs(); writeText("[]") }
             Shelf.accounts[s] = "player"; Shelf.owned[s] = t.mapIndexed { i, n -> Owned(s, JSONObject().put("app", "$i").put("title", n)) } }
-        own(StoreId.STEAM, "Half-Life", "Portal 2", "Brawlhalla"); own(StoreId.EPIC, "Alan Wake"); own(StoreId.GOG, "Citadel", "ELDERBORN"); own(StoreId.XBOX, "Balatro")
+        own(StoreId.STEAM, "Half-Life", "Portal 2", "Brawlhalla"); own(StoreId.EPIC, "Alan Wake"); own(StoreId.GOG, "Citadel", "ELDERBORN"); own(StoreId.XBOX, "Balatro", "Forza Horizon 5", "Halo 5")
+        Shelf.owned[StoreId.XBOX] = Shelf.owned[StoreId.XBOX]!!.zip(listOf("""{"content":"x","access":"gamepass","cloud":null}""", """{"content":"y","access":"owned","cloud":"C5"}""", """{"access":"gamepass","cloud":"H5"}""")) { o, d -> Owned(StoreId.XBOX, o.json.put("data", JSONObject(d))) }
         for (l in Shelf.owned.values) for ((i, o) in l.withIndex()) art(Shelf.entry(o).cover, 200, 300, 0xFF4C1D95.toInt() + i * 0x2000, 0xFF111827.toInt())
         Shelf.pretend("online")
         Downloads.items.clear()
@@ -107,6 +108,28 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onAllNodesWithText("Stores").onFirst().performClick(); rule.waitForIdle(); shot("stores")
         rule.onNodeWithText("Steam").performClick(); rule.waitForIdle(); shot("stores-steam")
         rule.onNodeWithText("Friends").assertExists()
+    }
+
+    @Test fun `Xbox drops down its kinds, and a game says how it is played`() {
+        fun chip() = rule.onNode(hasText("Xbox", substring = true) and hasText("▾", substring = true)).performClick().also { rule.waitForIdle() }
+        fun page(game: String, vararg has: String) {
+            rule.onNodeWithContentDescription(game).run { performScrollTo(); performClick() }; rule.waitForIdle()
+            rule.onNodeWithText("Details").performClick(); rule.waitForIdle()
+            for (b in listOf("Stream", "Install", "Play")) rule.onAllNodesWithText(b).filter(hasClickAction()).run { val n = fetchSemanticsNodes().size; assertEquals("$game: $b", b in has, n > 0) }
+            shot("xbox-" + game.substringBefore(' ').lowercase())
+            press(android.view.KeyEvent.KEYCODE_BACK)
+        }
+        chip()
+        shot("xbox-kinds")
+        for ((k, n) in listOf("Owned" to 1, "Game Pass" to 2, "Installed" to 0, "Cloud" to 2)) rule.onNode(hasText(k) and hasText("$n") and hasClickAction()).assertExists()
+        rule.onNode(hasText("Cloud") and hasText("2")).performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Xbox: Cloud", substring = true).assertExists()
+        rule.onNodeWithContentDescription("Balatro").assertDoesNotExist()
+        page("Forza Horizon 5", "Stream", "Install")
+        page("Halo 5", "Stream")
+        chip(); rule.onNode(hasText("Game Pass") and hasText("2")).performClick(); rule.waitForIdle()
+        page("Balatro", "Install")
+        assertEquals("Game Pass", Settings.xbox)
     }
 
     private fun speaks(l: String) { com.directgames.core.Words.take(l, File("src/main/text/words/$l.json").readText()); rule.waitForIdle() }

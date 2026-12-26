@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 8:52 PM EST: Xbox streaming, the whole Xbox library, own frame limit (feat/xbox-stream, being built, nothing tried on a phone)
+- Owner: "put on main, then Xbox streaming"; looks approved at 8:34 PM (Download/DirectGames-mockups). The library must be as complete as Bannerlator's, DroidDeck's and Even Better Xcloud's; Xbox drops down All, Owned, Game Pass, Installed, Cloud; a custom frame limit at the top of the list, left and right one by one.
+- Engine: catalog.rs has what only streams (two public lists of Microsoft's), what was bought on a console (only in the list of what may be streamed) and joins the PC and console editions of a game. stream.rs gets the console.
+- App: play/StreamActivity, play/Stream (the connection), org/webrtc/ScreenDecoders (each picture straight onto the screen), ui/StreamOverlay. Pads can now send elsewhere than to Windows. The large part of WebRTC (11 MB) is not in the APK.
+- Next: tests green, one test build with fix/windows-setup, then the owner's account on the Red Magic.
+
 ## 2026-12-25 8:35 PM EST: "symlink failed: ENOENT" at the start (chryss, no log; branch fix/windows-setup)
 - A folder of the game's Windows was missing when a link was to be put into it. That happens when the pattern all games are copied from is only half there: Wine can give up while it sets one up, and nobody looked at the result. His phone and Wine are not known, so this is what the code allows, not what was seen.
 - Now a pattern only counts when both halves of Windows are full, and is made again otherwise; missing folders of a game are made. A start that fails before the game's log begins leaves one, too, with what Wine said while it set up Windows, and the screen says so in plain words.

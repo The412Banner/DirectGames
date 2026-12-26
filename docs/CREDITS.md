@@ -19,6 +19,7 @@ What single games need ([fixes.txt](../app/src/main/text/fixes.txt)) is from the
 | GOG | [heroic-gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) (GPL-3.0) |
 | Amazon | [nile](https://github.com/imLinguin/nile) (GPL-3.0) and the work of the [GameNative](https://github.com/utkarshdalal/GameNative) team |
 | Xbox | [Xodus](https://github.com/xodus-gaming/xodus) (GPL-3.0) with the changes of [Nexus](https://github.com/domsvoboda/nexus-backend), loaded on first use |
+| Xbox Cloud Gaming | [Even Better Xcloud](https://github.com/The412Banner/BannerCloud) (GPL-3.0); how it is spoken to is known from [Greenlight and xbox-xcloud-player](https://github.com/unknownskl/greenlight) by unknownskl (MIT) and [Better xCloud](https://github.com/redphx/better-xcloud) by redphx (MIT). The connection itself is Google's [WebRTC](https://webrtc.org) (BSD-3-Clause) in the build of [webrtc-sdk](https://github.com/webrtc-sdk/android), its larger part loaded on first use |
 | Playing Steam games off line | [gbe_fork](https://github.com/Detanup01/gbe_fork) (LGPL-3.0), loaded when it is chosen |
 
 ## Parts taken from Bannerlator
