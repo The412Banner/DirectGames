@@ -6,6 +6,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 ## 2026-12-25 9:03 PM EST: 0.7.2 (owner, 9:01 PM: "release 0.7.2")
 - Everything since 0.7.1: Xbox streaming (owner: "stream worked"), the whole Xbox library, own frame limit (owner: "fps custom works"), EA without the EA app, details page, one computer, Home button, Mali effects, half a Windows made again.
+- Published 9:06 PM (app run 51881124738, release run 51881478403, tag on 23bb6dda, seven files, latest). Installed on the Red Magic and the Odin 3 Portal 9:07 PM. The work goes on on the Odin.
 - Same app as test build 4a0d4aa1 on the Red Magic but for the version. Main before streaming: refs/backup/20261225/main-before-xbox-stream. versionCode 32.
 - Not confirmed yet: the counts of the Xbox library against Even Better Xcloud, vibration in a stream, chryss's start.
 
