@@ -29,6 +29,7 @@ pub mod pb;
 pub mod proto_envelope;
 pub mod proto_wire;
 pub mod rsa_password;
+pub mod seven;
 pub mod shop;
 pub mod steam_directory;
 pub mod store_dl;

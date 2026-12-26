@@ -7,7 +7,7 @@ import java.io.IOException
  * Microsoft's own versions of Windows parts some games insist on. Wine has its own version of nearly
  * all of them, so they are off until a game needs one, and downloaded only then.
  */
-/** All are Microsoft's but [DOTNET]: Wine Mono, the free .NET Framework of the Wine project, with XNA inside. [sha256]: the pack's sum, or for what comes from Microsoft's installers the library that is taken out. */
+/** All are Microsoft's but [DOTNET]: Wine Mono, the free .NET Framework of the Wine project, with XNA inside; and [PHYSX], NVIDIA's. [sha256]: the pack's sum, or for what comes from Microsoft's installers the library that is taken out. */
 enum class WindowsPart(val title: String, val id: String, val bytes: Long, val sha256: String) {
     DIRECT3D("DirectX helpers", "direct3d", 31207067L, "149d55436e050bfa3fe8caf650cb97ddb2bc9fa99cd96869bd2bc4977b708fb5"),
     XAUDIO("XAudio and XACT", "xaudio", 2329991L, "2f80fd6242136b543ee2e1c8fb7daa9c0bcd0c318886ca502f84f456c83bbc43"),
@@ -21,7 +21,9 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     VCRUN2013("Visual C++ 2013", "vcrun2013", 13710880L, "mfc120"),
     VCRUN2022("Visual C++ 2015-2022", "vcrun2022", 39589160L, "mfc140"),
     // The version our Wine asks for (dlls/mscoree/metahost.c).
-    DOTNET(".NET, XNA", "dotnet", 39590692L, "a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb");
+    DOTNET(".NET, XNA", "dotnet", 39590692L, "a16606ef0724202e6a6848ece6e0cbba64d11e2f11aefe744af1d93c6d9f99bb"),
+    // NVIDIA's own installer. Older games bring only the part that looks for the rest.
+    PHYSX("PhysX", "physx", 27152680L, "26d62c5c347c15cb27c3be92bf10706113511b48b28aecc09f61ee58b3b62778");
 
     /** One of Microsoft's own installers: the system folder its files are for, its address and sum. */
     private class Installer(val folder: String, val url: String, val sha256: String)
@@ -42,7 +44,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
     val installed get() = File(dir, "ready").isFile
 
     /** Where the finished pack is kept. */
-    private val address get() = if (this == DOTNET) "https://github.com/wine-mono/wine-mono/releases/download/$MONO/$MONO-x86.tar.xz" else "$SOURCE/$id.tzst"
+    private val address get() = if (this == PHYSX) "https://us.download.nvidia.com/Windows/9.21.0713/PhysX_9.21.0713_SystemSoftware.exe" else if (this == DOTNET) "https://github.com/wine-mono/wine-mono/releases/download/$MONO/$MONO-x86.tar.xz" else "$SOURCE/$id.tzst"
 
     /** File names in one of the two system folders. */
     fun files(folder: String): List<File> = File(dir, folder).listFiles().orEmpty().filter { it.isFile }
@@ -76,7 +78,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
             if (installers.isEmpty()) {
                 get(address, sha256)
                 Wipe.folder(dir)
-                file.inputStream().use { Archive.unpack(it, dir) }
+                if (this == PHYSX) physX(file) else file.inputStream().use { Archive.unpack(it, dir) }
             } else {
                 Wipe.folder(dir)
                 for (i in installers) { get(i.url, i.sha256); take(file.readBytes(), sha256, File(dir, i.folder)) }
@@ -85,7 +87,22 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
         } finally { file.delete() }
     }
 
+    /** Every version old games ask for, and what looks for them. What only works on an NVIDIA card stays out. */
+    private fun physX(installer: File) {
+        dir.mkdirs()
+        Seven.unpack(installer.path, "PhysX/files/", "Common/\nEngine/v", dir.path)
+        for (f in File(dir, "Common").listFiles().orEmpty()) File(dir, if ("64" in f.name) "system32" else "syswow64").let { it.mkdirs(); if (!f.renameTo(File(it, f.name))) throw IOException("Not enough space") }
+        // The installer gives this one another name.
+        for (v in File(dir, "Engine").listFiles().orEmpty()) File(v, "NxCooking.dll").takeIf { it.isFile }?.renameTo(File(v, "PhysXCooking.dll"))
+        if (!File(dir, "syswow64/PhysXLoader.dll").isFile || !File(dir, "Engine/v2.8.1/PhysXCore.dll").isFile) throw IOException("The installer holds something else")
+    }
+
     companion object {
+        /** Where its versions lie; one copy for all games. */
+        val physX get() = File(PHYSX.dir, "Engine")
+        /** A game that brings PhysX's loader but not the rest needs it from Windows. */
+        internal fun asksPhysX(there: Set<String>) = listOf("", "64").any { "physxloader$it.dll" in there && "physxcore$it.dll" !in there }
+
         private const val MONO = "wine-mono-10.4.1"
 
         /** One copy for all games; each game's Windows is told where it lies. */
@@ -102,7 +119,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
             val beside = programs.mapNotNull { it.parentFile }.distinct().flatMap { d -> d.listFiles().orEmpty().filter { it.isFile && it.extension.equals("dll", true) } }
             val there = beside.map { it.name.lowercase() }.toSet()
             return (beside.take(120) + programs).flatMap { ExeInfo.imports(it) }.toSet().filter { it !in there }
-                .mapNotNull { n -> bringing(n)?.takeIf { it == DIRECT3D || !has(n) } }.toSet() + if (ExeInfo.isDotNet(exe)) setOf(DOTNET) else emptySet()
+                .mapNotNull { n -> bringing(n)?.takeIf { it == DIRECT3D || !has(n) } }.toSet() + setOfNotNull(DOTNET.takeIf { ExeInfo.isDotNet(exe) }, PHYSX.takeIf { asksPhysX(there) })
         }
 
         /** A fixed state of the list, so that the checks above always match. */
@@ -130,6 +147,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
                 n in setOf("mfc120.dll", "mfc120u.dll") -> VCRUN2013
                 n in setOf("mfc140.dll", "mfc140u.dll") -> VCRUN2022
                 n.startsWith("dpl") || n.startsWith("dpn") -> DIRECTPLAY
+                n.startsWith("physxloader") -> PHYSX
                 n.startsWith("dm") || n == "dswave.dll" -> DIRECTMUSIC
                 else -> null
             }

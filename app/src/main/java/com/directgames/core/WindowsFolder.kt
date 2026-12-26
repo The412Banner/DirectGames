@@ -150,6 +150,7 @@ object WindowsFolder {
         if ("\"DoubleClickSpeed\"=\"$DOUBLE_CLICK\"" !in registry.readText()) Registry(registry).set("Control Panel\\Mouse", "DoubleClickSpeed", DOUBLE_CLICK).save()
         videos(game, dir, wine)
         if (WindowsPart.DOTNET in windowsParts) dotNet(dir, wine)
+        if (WindowsPart.PHYSX in windowsParts) physX(File(dir, "system.reg"))
         return dir
     }
 
@@ -197,6 +198,15 @@ object WindowsFolder {
         Runner.server(env, wine, "-k").waitFor(5, TimeUnit.SECONDS)
         Runner.server(env, wine, "-w").waitFor(10, TimeUnit.SECONDS)
         done.writeText(VIDEO)
+    }
+
+    /** Tells this Windows where PhysX lies, as NVIDIA's installer does. */
+    internal fun physX(registry: File, at: String = path(WindowsPart.physX)) {
+        if ("\"PhysXCore Path\"=\"${at.replace("\\", "\\\\")}\"" in registry.readText(Charsets.ISO_8859_1)) return
+        val r = Registry(registry)
+        for (key in listOf("Software\\Wow6432Node\\AGEIA Technologies", "Software\\AGEIA Technologies"))
+            r.set(key, "PhysXCore Path", at).set(key, "HwSelection", "GPU").raw(key, "PhysX Version", "dword:%08x".format(9210713))
+        r.save()
     }
 
     /** Tells this Windows where .NET lies, and once has its own installer enter what programs look for. */

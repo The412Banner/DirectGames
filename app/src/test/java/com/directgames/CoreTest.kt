@@ -1217,6 +1217,18 @@ class CoreTest {
         assertEquals("code-FEX-2612", plain); assertTrue(told.startsWith("code-FEX-2612-game-"))
     }
 
+    @Test fun `PhysX comes where a game has only its loader`() {
+        assertTrue(WindowsPart.asksPhysX(setOf("physxloader.dll", "nxcooking.dll"))); assertFalse(WindowsPart.asksPhysX(setOf("physxloader.dll", "physxcore.dll")))
+        assertTrue(WindowsPart.asksPhysX(setOf("physxloader64.dll", "physxcore.dll"))); assertFalse(WindowsPart.asksPhysX(setOf("a.dll")))
+        assertEquals(WindowsPart.PHYSX, WindowsPart.bringing("PhysXLoader.dll"))
+        val r = temp.newFile("physx.reg").apply { writeText("WINE REGISTRY Version 2\n\n[Software\\\\Wine] 1\n\"a\"=\"b\"\n") }
+        WindowsFolder.physX(r, "Z:\\data\\physx\\Engine")
+        val once = r.readText()
+        assertEquals(2, Regex(Regex.escape("\"PhysXCore Path\"=\"Z:\\\\data\\\\physx\\\\Engine\"")).findAll(once).count())
+        assertTrue("[Software\\\\Wow6432Node\\\\AGEIA Technologies]" in once); assertTrue("\"PhysX Version\"=dword:008c8b59" in once); assertTrue("\"a\"=\"b\"" in once)
+        WindowsFolder.physX(r, "Z:\\data\\physx\\Engine"); assertEquals(once, r.readText())
+    }
+
     @Test fun `cores are chosen by what they can do`() {
         fun cores(vararg mhz: Int) = mhz.mapIndexed { i, m -> CpuCores.Core(i, maxKhz = m * 1000L) }
         val odin = cores(3533, 3533, 3533, 3533, 3533, 3533, 4320, 4320)
