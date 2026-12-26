@@ -9,6 +9,7 @@ DirectGames is under the [GPL-3.0](../LICENSE). It uses the following work of ot
 The idea of handing a game's buffers straight to Android's display was first shown for Winlator by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX). None of its code is used here.
 
 What single games need ([fixes.txt](../app/src/main/text/fixes.txt)) is from the start script of Valve's [Proton](https://github.com/ValveSoftware/Proton/blob/HEAD/proton), Copyright (c) 2018-2022, Valve Corporation, BSD-3-Clause.
+What a game's own files tell about it ([FileFixes.kt](../app/src/main/java/com/directgames/core/FileFixes.kt)) is from [DroidDeck](https://github.com/Droid-Deck/DroidDeck)'s game rules (droiddeck-game-env), GPL-3.0, by its team.
 
 ## Stores
 

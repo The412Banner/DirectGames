@@ -294,10 +294,15 @@ class Runner private constructor(private val process: Process, private val env: 
             if (own32) env["HODLL"] = "wowbox64.dll"
             // FEX's settings always: it helps out where Box64EC has nothing for 32-bit programs.
             for (e in if (pc) setOf(Engine.BOX64) else setOf(Engine.FEX, fex.engine) + if (own32) setOf(Engine.BOX64) else emptySet()) env += Presets.of(e, game).environment
+            // What the game's own files tell. A preset the user picked counts more.
+            val seen = if (desktop) emptyList() else if (program != null) FileFix.ofInstaller(program) else FileFix.of(store?.exe ?: exe, game, store?.arguments ?: startOptions(game.arguments).second)
+            val shown = FileFix.environment(seen)
+            val told = if (!pc && preset === Presets.usual(Engine.FEX)) shown.filterKeys { it.startsWith("FEX_") } else emptyMap()
+            env += told
             // Translated program code, too; it fits only the translator that made it, and how it was told to.
             if (!pc) {
             env["FEX_DISKCACHE"] = "1"
-            env["FEX_DISKCACHEPATH"] = WindowsFolder.path(codeFolder(caches, fex, preset)) + "\\"
+            env["FEX_DISKCACHEPATH"] = WindowsFolder.path(codeFolder(caches, fex, preset, told = told)) + "\\"
             env["FEX_DISKCACHEMAXFILESIZE"] = "1073741824"
             }
             env["DXVK_STATE_CACHE_PATH"] = WindowsFolder.path(caches)
@@ -334,13 +339,14 @@ class Runner private constructor(private val process: Process, private val env: 
             }
             // What is known about this game; the user's own word comes later and counts more.
             val fixes = Fixes.of(game)
-            val known = Fixes.variables(fixes)
+            val listed = Fixes.variables(fixes)
+            val known = shown.filterKeys { !it.startsWith("FEX_") } + listed + listOfNotNull(listOfNotNull(shown["WINEDLLOVERRIDES"], listed["WINEDLLOVERRIDES"]).joinToString(";").ifEmpty { null }?.let { "WINEDLLOVERRIDES" to it })
             env += known - "WINEDLLOVERRIDES"
             known["WINEDLLOVERRIDES"]?.let { env["WINEDLLOVERRIDES"] = "$it;" + env["WINEDLLOVERRIDES"] }
             val plan = Cores.plan(game)
             if (plan != null && plan.seen) env["WINE_CPU_TOPOLOGY"] = plan.topology
             val (typed, plain) = startOptions(game.arguments)
-            val arguments = store?.arguments ?: plain
+            val arguments = (store?.arguments ?: plain) + seen.flatMap { it.arguments }
             // The user's say about libraries comes on top of ours instead of in its place.
             val mine = variables(Settings.variables, game.variables) + typed
             env += mine - "WINEDLLOVERRIDES"
@@ -351,7 +357,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 context, game,
                 "DirectGames ${context.packageManager.getPackageInfo(context.packageName, 0).versionName}\n" +
                     "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}, ${Phone.current.gpu}\n" +
-                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${OwnPresets.says(Presets.of(Engine.BOX64, game))}" else "${fex.name}, ${OwnPresets.says(Presets.of(fex.engine, game))}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${OwnPresets.says(Presets.of(Engine.BOX64, game))}" else if (fex.engine == Engine.BOX64) "FEX, ${OwnPresets.says(preset)}" else "the same"}\nSync: ${sync.title}\nNetwork: ${if ("DG_GATEWAY" in env) "route known" else "route not known"}${if (env["DG_IPV4"] == "1") ", IPv4 only" else ""}\nCores: ${plan?.let { "${Cores.says(it.cores)}${if (it.seen) ", the only ones Windows sees" else ""}" } ?: "all"}\nKnown about the game: ${fixes.joinToString().ifEmpty { "nothing" }}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
+                    "Wine: ${wine.name}\nDriver: ${driver?.name ?: Components.PHONE_DRIVER}\nDXVK: ${dxvk?.name}\nVKD3D: ${if (no12) Components.NONE else vkd3d?.name}\nTranslator: ${if (pc) "${Box64.NAME}, ${OwnPresets.says(Presets.of(Engine.BOX64, game))}" else "${fex.name}, ${OwnPresets.says(Presets.of(fex.engine, game))}"}\n32-bit programs: ${if (pc) "the same" else if (own32) "${box64!!.name}, ${OwnPresets.says(Presets.of(Engine.BOX64, game))}" else if (fex.engine == Engine.BOX64) "FEX, ${OwnPresets.says(preset)}" else "the same"}\nSync: ${sync.title}\nNetwork: ${if ("DG_GATEWAY" in env) "route known" else "route not known"}${if (env["DG_IPV4"] == "1") ", IPv4 only" else ""}\nCores: ${plan?.let { "${Cores.says(it.cores)}${if (it.seen) ", the only ones Windows sees" else ""}" } ?: "all"}\nKnown about the game: ${(fixes + seen.map { if (it.translator.isNotEmpty() && told.isEmpty()) "${it.what} (not taken: the preset was picked)" else it.what }).joinToString().ifEmpty { "nothing" }}\nFrom the game's folder: ${beside.joinToString().ifEmpty { "nothing" }}\nDirectX: ${DirectX.entries.joinToString { "${it.title} ${it.name(it.of(game))}" }}\n${if (Mali.here) "Mali: ${Mali.entries.filter { it.of(game) != it.usual }.joinToString { "${it.title} ${it.of(game)}" }.ifEmpty { "as usual" }}\n" else ""}Windows components: ${windowsParts.joinToString { it.title }.ifEmpty { "Wine's own" }}\n" +
                     "Program: ${exe.path} ${if (program == null) game.arguments else ""}\nVariables: ${mine.entries.joinToString(" ")}\nSize: $size\n\n"
             )
             val log = record.wine
@@ -469,10 +475,10 @@ class Runner private constructor(private val process: Process, private val env: 
 
         fun caches(game: GameEntry) = File(game.folder, "cache")
 
-        /** Where translated code of this translator and preset is kept. A preset of the user's that was changed starts a new one, and the old goes. */
-        internal fun codeFolder(caches: File, fex: Part, preset: Preset, inside: File = Paths.files): File {
+        /** Where translated code of this translator and preset is kept; [told]: what a game needs besides it. A preset of the user's that was changed starts a new one, and the old goes. */
+        internal fun codeFolder(caches: File, fex: Part, preset: Preset, inside: File = Paths.files, told: Map<String, String> = emptyMap()): File {
             val start = "code-" + fex.dir.name
-            val dir = File(caches, start + if (preset === Presets.usual(Engine.FEX)) "" else "-" + OwnPresets.mark(preset))
+            val dir = File(caches, start + if (told.isNotEmpty()) "-game-" + OwnPresets.short(told) else if (preset === Presets.usual(Engine.FEX)) "" else "-" + OwnPresets.mark(preset))
             if (preset is OwnPresets.Own) caches.listFiles().orEmpty().filter { it.name.startsWith("$start-${preset.id}-") && it.name != dir.name }.forEach { Wipe.folder(it, inside) }
             return dir.apply { mkdirs() }
         }

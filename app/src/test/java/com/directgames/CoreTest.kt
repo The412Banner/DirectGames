@@ -1164,6 +1164,59 @@ class CoreTest {
         assertTrue(t.numbers.size > 110)
     }
 
+    @Test fun `a game's own files tell what it needs`() {
+        val root = temp.newFolder("games")
+        fun seen(exe: String, vararg files: String, steam: String? = null, title: String = "x", arguments: List<String> = emptyList()): List<FileFix> {
+            val dir = File(root, java.util.UUID.randomUUID().toString())
+            for (f in files.toList() + exe) File(dir, f).apply { parentFile!!.mkdirs(); writeText("x") }
+            return FileFix.of(FileFix.Seen(File(dir, exe), steam, title, arguments))
+        }
+        fun env(l: List<FileFix>) = FileFix.environment(l)
+        fun arguments(l: List<FileFix>) = l.flatMap { it.arguments }
+        assertEquals(emptyList<FileFix>(), seen("Game.exe", "data/a.pak", "steam_api64.dll"))
+        assertEquals("0", env(seen("Game.exe", "CoreCLR.dll"))["FEX_X87REDUCEDPRECISION"])
+        // A launcher with .NET in its own folder does not slow the game down.
+        assertEquals(emptyMap<String, String>(), env(seen("Cyberpunk2077.exe", "launcher/coreclr.dll")))
+        assertEquals("1", env(seen("Tower.exe", "Tower.pck", "data_tower/coreclr.dll"))["FEX_VECTORTSOENABLED"])
+        assertEquals(mapOf("WINEDLLOVERRIDES" to "d3dgear64=d"), env(seen("TheCrew2.exe", "d3dgear64.dll")))
+        assertEquals("libsentry.windows.release.x86_64=d", env(seen("A.exe", "A.pck", "libsentry.windows.release.x86_64.dll", "data_a/GodotSharp.dll"))["WINEDLLOVERRIDES"])
+        assertEquals(emptyMap<String, String>(), env(seen("A.exe", "A.pck", "libsentry.windows.release.x86_64.dll", "data_a/GodotSharp.dll", "data_a/Sentry.Godot.dll")))
+        assertEquals(mapOf("VKD3D_FEATURE_LEVEL" to "12_2"), env(seen("Hades2.exe")))
+        // Both parts of this series have the same program name.
+        assertEquals(emptyMap<String, String>(), env(seen("KingdomCome.exe", title = "Kingdom Come: Deliverance")))
+        assertEquals("6_9", env(seen("KingdomCome.exe", title = "Kingdom Come: Deliverance II"))["VKD3D_SHADER_MODEL"])
+        assertEquals("6_9", env(seen("KingdomCome.exe", steam = "1771300"))["VKD3D_SHADER_MODEL"])
+        assertEquals(mapOf("FEX_X87REDUCEDPRECISION" to "0"), env(seen("BmLauncher.exe", "BatmanAC.exe")))
+        assertEquals(mapOf("FEX_X87REDUCEDPRECISION" to "0"), env(seen("Ghost.exe", "Ghost/Binaries/Win64/PSPCSDKRuntimeInstaller.msi")))
+        // The player's own word stays the only one.
+        assertEquals(listOf("-d3d9"), arguments(seen("BatmanOrigins.exe"))); assertEquals(emptyList<String>(), arguments(seen("BatmanOrigins.exe", arguments = listOf("-D3D11"))))
+        assertEquals(listOf("/WineDetectionEnabled:False"), arguments(seen("DD2.exe", steam = "2054970"))); assertEquals(emptyList<String>(), arguments(seen("DD2.exe", steam = "2054970", arguments = listOf("/winedetectionenabled:true"))))
+        assertEquals(listOf("--accessibility", "disabled"), arguments(seen("SlayTheSpire2.exe"))); assertEquals(emptyList<String>(), arguments(seen("SlayTheSpire2.exe", arguments = listOf("--accessibility", "always"))))
+        assertEquals(emptyList<String>(), arguments(seen("Bomb Rush Cyberfunk.exe", arguments = listOf("-job-worker-count=2"))))
+
+        /** A program file with these sections and this content in the last one. */
+        fun program(name: String, machine: Int, sections: List<String>, content: ByteArray) = File(root, name).apply {
+            val b = java.nio.ByteBuffer.allocate(1024 + content.size).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            b.putShort(0, 0x5a4d); b.putInt(60, 64); b.putInt(64, 0x4550); b.putShort(68, machine.toShort()); b.putShort(70, sections.size.toShort())
+            val wide = machine == 0x8664; b.putShort(84, 240); b.putShort(88, (if (wide) 0x20b else 0x10b).toShort())
+            sections.forEachIndexed { i, s -> val at = 88 + 240 + 40 * i; s.toByteArray().forEachIndexed { k, c -> b.put(at + k, c) }; b.putInt(at + 16, content.size); b.putInt(at + 20, 1024) }
+            content.forEachIndexed { i, c -> b.put(1024 + i, c) }
+            writeBytes(b.array())
+        }
+        val disc = program("disc.exe", 0x14c, listOf(".text", ".cms_t"), ByteArray(8))
+        assertEquals(mapOf("FEX_JITFEATURES" to "enablex87fip"), env(FileFix.of(FileFix.Seen(disc, null, "x", emptyList()))))
+        val setup = program("setup.exe", 0x14c, listOf(".rsrc"), "....rDlPtS....".toByteArray())
+        assertEquals("0", env(FileFix.ofInstaller(setup))["FEX_MULTIBLOCK"]); assertEquals(emptyList<FileFix>(), FileFix.ofInstaller(disc))
+        // The text may lie across two pieces of the file.
+        fun ssl(v: String) = program("ssl.dll", 0x8664, listOf(".rdata"), ByteArray((1 shl 20) - 1034) + "OpenSSL $v  3 May 2016".toByteArray() + ByteArray(5000))
+        assertTrue(Programs.contains(ssl("1.0.2h"), FileFix.old)); assertFalse(Programs.contains(ssl("1.0.2q"), FileFix.old)); assertTrue(Programs.contains(ssl("1.0.2"), FileFix.old))
+
+        // Code translated with a game's own values does not mix with other code.
+        val usual = Presets.usual(Engine.FEX); val fex = Part(PartType.FEX, "FEX 2612", File("/c/FEX-2612"), true, false)
+        val plain = Runner.codeFolder(root, fex, usual, root).name; val told = Runner.codeFolder(root, fex, usual, root, mapOf("FEX_X87REDUCEDPRECISION" to "0")).name
+        assertEquals("code-FEX-2612", plain); assertTrue(told.startsWith("code-FEX-2612-game-"))
+    }
+
     @Test fun `cores are chosen by what they can do`() {
         fun cores(vararg mhz: Int) = mhz.mapIndexed { i, m -> CpuCores.Core(i, maxKhz = m * 1000L) }
         val odin = cores(3533, 3533, 3533, 3533, 3533, 3533, 4320, 4320)

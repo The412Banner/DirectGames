@@ -80,7 +80,8 @@ object OwnPresets {
     } }
 
     /** What tells translated code made with this preset from other code: changed values, other code. */
-    fun mark(p: Preset): String = if (p !is Own) p.id.lowercase() else "${p.id}-" + java.security.MessageDigest.getInstance("SHA-256").digest(p.environment.toSortedMap().toString().toByteArray()).take(4).joinToString("") { "%02x".format(it) }
+    fun mark(p: Preset): String = if (p !is Own) p.id.lowercase() else "${p.id}-${short(p.environment)}"
+    fun short(values: Map<String, String>) = java.security.MessageDigest.getInstance("SHA-256").digest(values.toSortedMap().toString().toByteArray()).take(4).joinToString("") { "%02x".format(it) }
 
     /** What the log tells about it. */
     fun says(p: Preset) = if (p !is Own) p.title else "${p.title} (own, from ${p.from}: ${Presets.all(p.engine).firstOrNull { it.id == p.from }.let { o -> p.environment.filter { (k, v) -> o?.environment?.get(k) != v } }.entries.joinToString(" ").ifEmpty { "unchanged" }})"
