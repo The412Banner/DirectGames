@@ -758,5 +758,9 @@
 "No answer": "Tiada jawapan",
 "Good for online games": "Sesuai untuk permainan dalam talian",
 "Too strict for some games": "Terlalu ketat untuk sesetengah permainan",
-"Blocks online games": "Menyekat permainan dalam talian"
+"Blocks online games": "Menyekat permainan dalam talian",
+"This EA account does not own the game": "Akaun EA ini tidak memiliki permainan ini",
+"EA refused the licence ({})": "EA menolak lesen ({})",
+"Windows did not answer": "Windows tidak menjawab",
+"Another app is in the way of EA's games": "Aplikasi lain menghalang permainan EA"
 }

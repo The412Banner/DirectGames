@@ -758,5 +758,9 @@
 "No answer": "응답 없음",
 "Good for online games": "온라인 게임에 적합",
 "Too strict for some games": "일부 게임에는 너무 엄격함",
-"Blocks online games": "온라인 게임을 차단함"
+"Blocks online games": "온라인 게임을 차단함",
+"This EA account does not own the game": "이 EA 계정에는 게임이 없습니다",
+"EA refused the licence ({})": "EA가 라이선스를 거부했습니다 ({})",
+"Windows did not answer": "Windows가 응답하지 않았습니다",
+"Another app is in the way of EA's games": "다른 앱이 EA 게임을 방해하고 있습니다"
 }

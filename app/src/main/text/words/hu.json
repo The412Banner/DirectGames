@@ -758,5 +758,9 @@
 "No answer": "Nincs válasz",
 "Good for online games": "Megfelel az online játékokhoz",
 "Too strict for some games": "Néhány játékhoz túl szigorú",
-"Blocks online games": "Letiltja az online játékokat"
+"Blocks online games": "Letiltja az online játékokat",
+"This EA account does not own the game": "Ennek az EA-fióknak nincs meg a játék",
+"EA refused the licence ({})": "Az EA elutasította a licencet ({})",
+"Windows did not answer": "A Windows nem válaszolt",
+"Another app is in the way of EA's games": "Egy másik alkalmazás akadályozza az EA-játékokat"
 }

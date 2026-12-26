@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 7:30 PM EST: EA's games without EA's program (feat/ea, in work, no game started yet)
+- Why: the owner's Need for Speed Most Wanted (2012, from Steam) stood still after 3 pictures. It needs EA's program, and nothing of that kind was set up. The owner wants no EA Desktop (2.5 GB, much memory) but a small stand-in, as with GOG.
+- How: the way of DroidDeck's EA store (Kurt Himebauch, GPL-3.0; it rests on Maxima by ArmchairDevelopers, GPL-3.0), written anew in Rust: native/stores/src/shop/ea. Signing in once on EA's page, a licence for this phone from EA, and an answering service on 127.0.0.1:3216 while the game runs. The licence counts what Windows says of the machine, so Windows is asked once in each game's folder (ea-machine.json).
+- App: a row "EA" under Stores; games with __Installer/installerdata.xml from Steam or added by hand start this way by themselves, without Steam's client; without an EA account the sign-in comes first. ea.log in the game's logs, without passes and names.
+- Tests: 19 in Rust with an EA server and a game played by the tests; checksums and helper programs byte for byte as in DroidDeck.
+- Open: cloud saves of EA, EA's own library as a store, copies from Epic, starting without a connection.
+
 ## 2026-12-25 5:30 PM EST: 0.7.1 (owner, 5:24 PM: put it on main and release); Brawlhalla online, Steam connection page, dead IPv6
 - **Brawlhalla solved**, owner on the Red Magic, 5:21 PM (c9afebc1, sha b25b60bc). It asks GetBestInterfaceEx, Wine's nsiproxy.sys reads /proc/net/route for that, and Android refuses the file: error 50, "Incorrect Version". ip.c now builds the routes from the addresses (UDP connect and getifaddrs, with DG_GATEWAY from the app). DroidDeck 0.8 shows the same on this phone; Bannerlator's Wine reads the same file. This corrects the entry below, which had ruled out everything on our side.
 - **Dead IPv6** (IIIap's logs): his network gives out IPv6 that leads nowhere, SteamLite's certificate check hung twice for 21 s and the list of servers failed after 23 s. The app asks two IPv6 addresses once for each network; if none answers, games look up names as IPv4 only (libdgnet4.so). Not proven on his device yet.

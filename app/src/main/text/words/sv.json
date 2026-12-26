@@ -758,5 +758,9 @@
 "No answer": "Inget svar",
 "Good for online games": "Bra för onlinespel",
 "Too strict for some games": "För strikt för vissa spel",
-"Blocks online games": "Blockerar onlinespel"
+"Blocks online games": "Blockerar onlinespel",
+"This EA account does not own the game": "Det här EA-kontot äger inte spelet",
+"EA refused the licence ({})": "EA nekade licensen ({})",
+"Windows did not answer": "Windows svarade inte",
+"Another app is in the way of EA's games": "En annan app är i vägen för EA-spel"
 }

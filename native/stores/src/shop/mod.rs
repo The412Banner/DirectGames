@@ -6,6 +6,7 @@
 pub mod amazon;
 pub mod disk;
 pub mod door;
+pub mod ea;
 pub mod epic;
 pub mod gog;
 mod gog_social;

@@ -32,6 +32,7 @@ import com.directgames.stores.Engine
 import com.directgames.stores.Launch
 import com.directgames.stores.Shelf
 import com.directgames.stores.Start
+import com.directgames.stores.Ea
 import com.directgames.stores.StoreId
 import com.directgames.ui.GameOverlay
 import com.directgames.ui.LineMemory
@@ -227,7 +228,7 @@ class GameActivity : ComponentActivity() {
             ui.post { bar = fresh; known = shaders; startedAt = began; fullAt = 0L; pictureAt = 0L; built = 0 }
             if (!desktop) Library.change(entry.id) { it.copy(lastPlayed = began) }
             val program = intent.getStringExtra("program")?.let { java.io.File(it) }
-            val r = Runner.start(this, entry, program, extra, desktop, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
+            val r = Runner.start(this, entry, program, extra, desktop, { t -> ui.post { step = t } }, if (entry.origin != null && program == null && !desktop) ({ ready(entry) }) else null)
             runner = r
             ui.post { coresUsed = r.plan?.cores }
             Screen.log(r.record.screen.path)
@@ -256,6 +257,7 @@ class GameActivity : ComponentActivity() {
             val missing = r.missing()
             r.stop()
             if (entry.origin?.store == StoreId.GOG) runCatching { Shelf.store(StoreId.GOG).ask("ended") }
+            if (Ea.on(entry)) Ea.ended()
             Logs.end(this, r.record, entry, frames, if (ending) ended else if (shown) "by itself" else why)
             // The log names a file we can bring: get it and try once more.
             if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
@@ -274,6 +276,7 @@ class GameActivity : ComponentActivity() {
             }
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)
+            if (Ea.on(entry)) Ea.ended()
             if (entry.origin != null && entry.origin.store in setOf(StoreId.STEAM, StoreId.XBOX, StoreId.GOG)) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
             ui.post { if (ending) finish() else { problem = e.message ?: "The game did not start"; loading = false } }
         }

@@ -758,5 +758,9 @@
 "No answer": "Geen antwoord",
 "Good for online games": "Goed voor online games",
 "Too strict for some games": "Te streng voor sommige games",
-"Blocks online games": "Blokkeert online games"
+"Blocks online games": "Blokkeert online games",
+"This EA account does not own the game": "Dit EA-account bezit het spel niet",
+"EA refused the licence ({})": "EA heeft de licentie geweigerd ({})",
+"Windows did not answer": "Windows gaf geen antwoord",
+"Another app is in the way of EA's games": "Een andere app zit EA-games in de weg"
 }

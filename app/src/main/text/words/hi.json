@@ -758,5 +758,9 @@
 "No answer": "कोई जवाब नहीं",
 "Good for online games": "ऑनलाइन गेम के लिए अच्छा",
 "Too strict for some games": "कुछ गेम के लिए बहुत सख्त",
-"Blocks online games": "ऑनलाइन गेम रोकता है"
+"Blocks online games": "ऑनलाइन गेम रोकता है",
+"This EA account does not own the game": "इस EA खाते में यह गेम नहीं है",
+"EA refused the licence ({})": "EA ने लाइसेंस देने से मना किया ({})",
+"Windows did not answer": "Windows ने जवाब नहीं दिया",
+"Another app is in the way of EA's games": "कोई दूसरा ऐप EA गेम में रुकावट डाल रहा है"
 }

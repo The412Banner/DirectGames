@@ -758,5 +758,9 @@
 "No answer": "Καμία απάντηση",
 "Good for online games": "Κατάλληλο για διαδικτυακά παιχνίδια",
 "Too strict for some games": "Πολύ αυστηρό για ορισμένα παιχνίδια",
-"Blocks online games": "Αποκλείει τα διαδικτυακά παιχνίδια"
+"Blocks online games": "Αποκλείει τα διαδικτυακά παιχνίδια",
+"This EA account does not own the game": "Αυτός ο λογαριασμός EA δεν έχει το παιχνίδι",
+"EA refused the licence ({})": "Η EA αρνήθηκε την άδεια ({})",
+"Windows did not answer": "Τα Windows δεν απάντησαν",
+"Another app is in the way of EA's games": "Μια άλλη εφαρμογή εμποδίζει τα παιχνίδια της EA"
 }

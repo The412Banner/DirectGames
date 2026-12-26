@@ -758,5 +758,9 @@
 "No answer": "Pas de réponse",
 "Good for online games": "Adapté au jeu en ligne",
 "Too strict for some games": "Trop strict pour certains jeux",
-"Blocks online games": "Bloque le jeu en ligne"
+"Blocks online games": "Bloque le jeu en ligne",
+"This EA account does not own the game": "Ce compte EA ne possède pas le jeu",
+"EA refused the licence ({})": "EA a refusé la licence ({})",
+"Windows did not answer": "Windows n'a pas répondu",
+"Another app is in the way of EA's games": "Une autre application gêne les jeux EA"
 }

@@ -1,6 +1,7 @@
 package com.directgames.core
 
 import android.content.Context
+import com.directgames.stores.Ea
 import com.directgames.stores.Galaxy
 import com.directgames.stores.Start
 import java.io.File
@@ -24,9 +25,7 @@ class Runner private constructor(private val process: Process, private val env: 
     val asksSteam get() = env["WN_STEAM_INPUT"] == "1"
 
     /** The names of all Windows programs that run in this Windows. */
-    private fun programs() = processes(env.getValue("WINEPREFIX")).map { pid ->
-        runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
-    }.filter { it.endsWith(".exe") }
+    private fun programs() = names(env.getValue("WINEPREFIX"))
 
     private var looked = 0L
     private var spent = emptyMap<Int, Long>()
@@ -174,6 +173,11 @@ class Runner private constructor(private val process: Process, private val env: 
 
     companion object {
         private const val SIGCONT = 18
+
+        private fun names(prefix: String) = processes(prefix).map { pid ->
+            runCatching { File("/proc/$pid/cmdline").readText().substringBefore('\u0000') }.getOrDefault("").replace('\\', '/').substringAfterLast('/').lowercase()
+        }.filter { it.endsWith(".exe") }
+
         private const val SIGSTOP = 19
         val SOCKET get() = Paths.name + ".screen"
 
@@ -259,7 +263,7 @@ class Runner private constructor(private val process: Process, private val env: 
         }
 
         /** Starts [game], or [program] (an installer the user picked) in the game's Windows, or only its [desktop]. */
-        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false, ready: (() -> Start)? = null): Runner {
+        fun start(context: Context, game: GameEntry, program: File? = null, extra: Set<WindowsPart> = emptySet(), desktop: Boolean = false, say: (String) -> Unit = {}, ready: (() -> Start)? = null): Runner {
             val exe = program ?: File(game.exe)
             if (!exe.isFile && !desktop) throw IOException("The game's file is gone. Is the SD card in?")
             fun part(t: PartType) = Components.chosen(t, game.parts[t])
@@ -371,8 +375,24 @@ class Runner private constructor(private val process: Process, private val env: 
                 val seen = own?.let { exe.path.removePrefix(it.path + "/") }?.takeIf { it != exe.path && exe.isFile }?.let { "G:\\" + it.replace('/', '\\') }
                 WindowsDesktop.prepare(prefix, File(Paths.files, "extras/windows"), game.name, seen, drives.map { it.name to "${it.letter.uppercase()}:\\" })
             }
+            val ea = Ea.on(game) && program == null && !desktop
+            if (ea) env += Ea.start(context, game, store?.exe ?: exe, prefix, Ea.machine(wine, fex, env), record.dir?.let { File(it, "ea.log") }) { questions ->
+                say("Preparing Windows")
+                guard(env, wine)
+                run(Ea.questions(questions), prefix, env, wine, log)
+                // It writes the registry when it ends, and what comes next is written there, too.
+                server(env, wine, "-k").waitFor(10, TimeUnit.SECONDS)
+                server(env, wine, "-w").waitFor(10, TimeUnit.SECONDS)
+            }
             guard(env, wine)
             store?.setup?.takeIf { it.isNotEmpty() }?.let { runOnce(File(game.folder, "setup.txt"), it, store.dir, env, wine, log) }
+            if (ea) {
+                val p = ProcessBuilder(wine.program("wine") + Ea.sleeper).directory(prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+                p.environment().apply { clear(); putAll(env - "DG_SOCKET") }
+                p.start()
+                val until = System.currentTimeMillis() + 15_000
+                while (System.currentTimeMillis() < until && names(prefix.path).none { it == "origin.exe" }) Thread.sleep(100)
+            }
             val b = ProcessBuilder(command).directory(store?.instead?.firstOrNull()?.takeIf { it.startsWith("C:\\") }?.let { File(prefix, "drive_c/" + it.substring(3).substringBeforeLast('\\').replace('\\', '/')) }?.takeIf { it.isDirectory } ?: (store?.dir ?: exe.parentFile)?.takeIf { it.isDirectory } ?: prefix).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             b.environment().apply { clear(); putAll(env) }
             val facts = listOfNotNull(
@@ -395,13 +415,17 @@ class Runner private constructor(private val process: Process, private val env: 
             val mark = all.toString().hashCode().toString(16)
             if (done.takeIf { it.isFile }?.readText() == mark) return
             for (c in all) {
-                val program = if (c[0].startsWith("/")) WindowsFolder.path(File(c[0])) else c[0]
-                val b = ProcessBuilder(wine.program("wine") + program + c.drop(1)).directory(dir).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
-                b.environment().apply { clear(); putAll(env - "DG_SOCKET") }
-                val p = b.start()
-                if (!p.waitFor(120, TimeUnit.SECONDS)) p.destroyForcibly()
+                run(listOf(if (c[0].startsWith("/")) WindowsFolder.path(File(c[0])) else c[0]) + c.drop(1), dir, env, wine, log)
             }
             done.writeText(mark)
+        }
+
+        /** Runs a Windows program out of sight until it ends. */
+        private fun run(what: List<String>, dir: File, env: Map<String, String>, wine: Part, log: File) {
+            val b = ProcessBuilder(wine.program("wine") + what).directory(dir).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(log))
+            b.environment().apply { clear(); putAll(env - "DG_SOCKET") }
+            val p = b.start()
+            if (!p.waitFor(120, TimeUnit.SECONDS)) p.destroyForcibly()
         }
 
         /** Sets up [game]'s Windows without starting anything. */
@@ -485,7 +509,7 @@ class Runner private constructor(private val process: Process, private val env: 
         /** Linux's numbers for calls that wait (arm64). */
         private val calls = mapOf(22 to "epoll", 72 to "pselect", 101 to "sleep", 115 to "sleep", 124 to "yield", 133 to "sigsuspend", 137 to "sigtimedwait", 260 to "wait", 95 to "wait")
 
-        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe", "galaxycommunication.exe")
+        private val helpers = setOf("explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "tabtip.exe", "wineboot.exe", "conhost.exe", "start.exe", "spoolsv.exe", "wineserver.exe", "stay.exe", "galaxycommunication.exe", "origin.exe")
 
         /** Every process of ours that works in [prefix]. */
         private fun processes(prefix: String): List<Int> {

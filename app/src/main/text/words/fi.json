@@ -758,5 +758,9 @@
 "No answer": "Ei vastausta",
 "Good for online games": "Sopii verkkopeleihin",
 "Too strict for some games": "Liian tiukka joillekin peleille",
-"Blocks online games": "Estää verkkopelit"
+"Blocks online games": "Estää verkkopelit",
+"This EA account does not own the game": "Tämä EA-tili ei omista peliä",
+"EA refused the licence ({})": "EA hylkäsi lisenssin ({})",
+"Windows did not answer": "Windows ei vastannut",
+"Another app is in the way of EA's games": "Toinen sovellus on EA-pelien tiellä"
 }

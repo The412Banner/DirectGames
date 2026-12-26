@@ -758,5 +758,9 @@
 "No answer": "Немає відповіді",
 "Good for online games": "Підходить для онлайн-ігор",
 "Too strict for some games": "Надто сувора для деяких ігор",
-"Blocks online games": "Блокує онлайн-ігри"
+"Blocks online games": "Блокує онлайн-ігри",
+"This EA account does not own the game": "Цей обліковий запис EA не має гри",
+"EA refused the licence ({})": "EA відмовила в ліцензії ({})",
+"Windows did not answer": "Windows не відповіла",
+"Another app is in the way of EA's games": "Інший застосунок заважає іграм EA"
 }

@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.SynchronousQueue
 
-val StoreId.picture get() = when (this) { StoreId.STEAM -> R.drawable.store_steam; StoreId.EPIC -> R.drawable.store_epic; StoreId.GOG -> R.drawable.store_gog; StoreId.AMAZON -> R.drawable.store_amazon; StoreId.XBOX -> R.drawable.store_xbox }
+val StoreId.picture get() = when (this) { StoreId.STEAM -> R.drawable.store_steam; StoreId.EPIC -> R.drawable.store_epic; StoreId.GOG -> R.drawable.store_gog; StoreId.AMAZON -> R.drawable.store_amazon; StoreId.XBOX -> R.drawable.store_xbox; StoreId.EA -> R.drawable.store_ea }
 
 fun size(bytes: Long) = when { bytes >= 10L shl 30 -> "${bytes / (1L shl 30)} GB"; bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toFloat()); else -> "${maxOf(1, bytes shr 20)} MB" }
 
@@ -87,7 +87,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
                 Image(painterResource(s.picture), null, Modifier.size(34.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    val line = when { account == null -> null; Shelf.reading[s] == true -> "Looking…"; Shelf.problems[s] != null -> Shelf.problems[s]; else -> (Shelf.owned[s]?.size ?: 0).let { if (it == 1) "1 game" else "$it games" } }
+                    val line = when { account == null || s == StoreId.EA -> Shelf.problems[s].takeIf { account != null }; Shelf.reading[s] == true -> "Looking…"; Shelf.problems[s] != null -> Shelf.problems[s]; else -> (Shelf.owned[s]?.size ?: 0).let { if (it == 1) "1 game" else "$it games" } }
                     if (line != null) Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (account == null) Text("Sign in", color = Cyan, fontWeight = FontWeight.SemiBold) else Text(account, Modifier.widthIn(max = 150.dp), color = Color(0xFF34D399), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -100,9 +100,9 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
     signing?.let { s -> SignInSheet(activity, s, { signing = null }) { signing = null; scope.launch(Dispatchers.IO) { Shelf.signedIn(s) } } }
     open?.let { s ->
         Sheet(s.title, { open = null }) {
-            Line("Games", "${Shelf.owned[s]?.size ?: 0}") { open = null; onGames(s) }
+            if (s != StoreId.EA) Line("Games", "${Shelf.owned[s]?.size ?: 0}") { open = null; onGames(s) }
             if (s == StoreId.STEAM || s == StoreId.GOG) Line("Friends") { open = null; friends = s }
-            Line("Refresh") { open = null; scope.launch(Dispatchers.IO) { Shelf.refresh(s) } }
+            if (s != StoreId.EA) Line("Refresh") { open = null; scope.launch(Dispatchers.IO) { Shelf.refresh(s) } }
             Line("Sign out", warn = true) { open = null; scope.launch(Dispatchers.IO) { Shelf.signOut(s) } }
         }
     }

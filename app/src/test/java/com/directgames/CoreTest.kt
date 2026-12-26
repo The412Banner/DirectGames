@@ -1063,10 +1063,26 @@ class CoreTest {
         assertEquals(Words.languages.keys, File("src/main/text/words").list()!!.map { it.removeSuffix(".json") }.toSet())
     }
 
+    @Test fun `games of EA are known by what EA puts beside them`() {
+        val d = kotlin.io.path.createTempDirectory("ea").toFile()
+        fun game(exe: String, store: com.directgames.stores.StoreId?) = GameEntry("g", "G", File(d, exe).path, origin = store?.let { com.directgames.stores.Origin(it, "1", options = mapOf("start" to "lite")) })
+        val steam = com.directgames.stores.StoreId.STEAM
+        assertFalse(com.directgames.stores.Ea.on(game("other/a.exe", steam)))
+        File(d, "nfs/__installer/Loc").mkdirs(); File(d, "nfs/__installer/InstallerData.xml").writeText("<game/>"); File(d, "nfs/bin").mkdirs()
+        assertTrue(com.directgames.stores.Ea.on(game("nfs/bin/a.exe", steam)) && com.directgames.stores.Ea.on(game("nfs/b.exe", null)))
+        assertFalse(com.directgames.stores.Ea.on(game("nfs/c.exe", com.directgames.stores.StoreId.EPIC)))
+        // No Steam client in between.
+        assertEquals("exe", com.directgames.stores.Ea.plain(game("nfs/b.exe", steam).origin!!).options["start"])
+        val part = { n: String -> Part(PartType.WINE, n, d, true, false) }
+        fun of(vararg e: Pair<String, String>) = com.directgames.stores.Ea.machine(part("w"), part("f"), mapOf(*e))
+        assertEquals(of("FEX_A" to "1"), of("FEX_A" to "1", "FEX_DISKCACHE" to "1", "HOME" to "x"))
+        assertNotEquals(of("FEX_A" to "1"), of("FEX_A" to "0"))
+    }
+
     /** What the pages show has to be in the list; a new text without translations is noticed here. */
     @Test fun `every text of the pages is in the list`() {
         val all = words("en").keys
-        val names = setOf("DirectGames", "Steam", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Steam Input", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
+        val names = setOf("DirectGames", "Steam", "EA", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Steam Input", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
         val call = Regex("(?:Line|Sheet|PillButton|Text|Pick|PickSome|Fold|Option|TextSheet|FilePicker|Heading)(?:<[^>]*>)?\\(\"((?:[^\"\\\\$]|\\\\.)*)\"")
         val missing = File("src/main/java/com/directgames/ui").listFiles()!!.filter { it.extension == "kt" }.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.filter { t -> Regex("[A-Za-z]{3}").containsMatchIn(t) && t !in all && t !in names }.map { "${f.name}: $it" } }
         assertEquals(emptyList<String>(), missing)

@@ -60,6 +60,7 @@ fn shop(store: &str) -> Option<Arc<dyn Shop>> {
         "GOG" => super::gog::Gog::new(vault),
         "AMAZON" => Arc::new(super::amazon::Amazon::new(vault)),
         "XBOX" => Arc::new(super::xbox::Xbox::new(vault)),
+        "EA" => Arc::new(super::ea::Ea::new(vault)),
         _ => return None,
     };
     all.insert(store.into(), s.clone());

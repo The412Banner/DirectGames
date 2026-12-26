@@ -758,5 +758,9 @@
 "No answer": "لا يوجد رد",
 "Good for online games": "مناسبة للألعاب عبر الإنترنت",
 "Too strict for some games": "صارمة جدًا لبعض الألعاب",
-"Blocks online games": "تحظر الألعاب عبر الإنترنت"
+"Blocks online games": "تحظر الألعاب عبر الإنترنت",
+"This EA account does not own the game": "حساب EA هذا لا يملك اللعبة",
+"EA refused the licence ({})": "رفضت EA الترخيص ({})",
+"Windows did not answer": "لم يستجب Windows",
+"Another app is in the way of EA's games": "تطبيق آخر يعيق ألعاب EA"
 }

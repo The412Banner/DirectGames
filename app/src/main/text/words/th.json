@@ -758,5 +758,9 @@
 "No answer": "ไม่มีการตอบกลับ",
 "Good for online games": "เหมาะกับเกมออนไลน์",
 "Too strict for some games": "เข้มงวดเกินไปสำหรับบางเกม",
-"Blocks online games": "บล็อกเกมออนไลน์"
+"Blocks online games": "บล็อกเกมออนไลน์",
+"This EA account does not own the game": "บัญชี EA นี้ไม่มีเกมนี้",
+"EA refused the licence ({})": "EA ปฏิเสธใบอนุญาต ({})",
+"Windows did not answer": "Windows ไม่ตอบสนอง",
+"Another app is in the way of EA's games": "แอปอื่นกำลังขวางเกมของ EA"
 }

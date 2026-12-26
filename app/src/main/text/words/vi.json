@@ -758,5 +758,9 @@
 "No answer": "Không có phản hồi",
 "Good for online games": "Tốt cho trò chơi trực tuyến",
 "Too strict for some games": "Quá nghiêm ngặt với một số trò chơi",
-"Blocks online games": "Chặn trò chơi trực tuyến"
+"Blocks online games": "Chặn trò chơi trực tuyến",
+"This EA account does not own the game": "Tài khoản EA này không sở hữu trò chơi",
+"EA refused the licence ({})": "EA từ chối giấy phép ({})",
+"Windows did not answer": "Windows không phản hồi",
+"Another app is in the way of EA's games": "Một ứng dụng khác đang cản trở trò chơi EA"
 }

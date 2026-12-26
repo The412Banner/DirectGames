@@ -758,5 +758,9 @@
 "No answer": "Нет ответа",
 "Good for online games": "Подходит для онлайн-игр",
 "Too strict for some games": "Слишком строгая для некоторых игр",
-"Blocks online games": "Блокирует онлайн-игры"
+"Blocks online games": "Блокирует онлайн-игры",
+"This EA account does not own the game": "У этой учётной записи EA нет игры",
+"EA refused the licence ({})": "EA отказала в лицензии ({})",
+"Windows did not answer": "Windows не ответила",
+"Another app is in the way of EA's games": "Играм EA мешает другое приложение"
 }

@@ -758,5 +758,9 @@
 "No answer": "无响应",
 "Good for online games": "适合在线游戏",
 "Too strict for some games": "对部分游戏过于严格",
-"Blocks online games": "会阻止在线游戏"
+"Blocks online games": "会阻止在线游戏",
+"This EA account does not own the game": "此 EA 帐户未拥有该游戏",
+"EA refused the licence ({})": "EA 拒绝了许可证 ({})",
+"Windows did not answer": "Windows 没有响应",
+"Another app is in the way of EA's games": "另一个应用妨碍了 EA 游戏"
 }

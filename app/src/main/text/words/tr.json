@@ -758,5 +758,9 @@
 "No answer": "Yanıt yok",
 "Good for online games": "Çevrimiçi oyunlar için uygun",
 "Too strict for some games": "Bazı oyunlar için fazla katı",
-"Blocks online games": "Çevrimiçi oyunları engelliyor"
+"Blocks online games": "Çevrimiçi oyunları engelliyor",
+"This EA account does not own the game": "Bu EA hesabında oyun yok",
+"EA refused the licence ({})": "EA lisansı reddetti ({})",
+"Windows did not answer": "Windows yanıt vermedi",
+"Another app is in the way of EA's games": "Başka bir uygulama EA oyunlarını engelliyor"
 }

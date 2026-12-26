@@ -758,5 +758,9 @@
 "No answer": "Niciun răspuns",
 "Good for online games": "Bună pentru jocuri online",
 "Too strict for some games": "Prea strictă pentru unele jocuri",
-"Blocks online games": "Blochează jocurile online"
+"Blocks online games": "Blochează jocurile online",
+"This EA account does not own the game": "Acest cont EA nu deține jocul",
+"EA refused the licence ({})": "EA a refuzat licența ({})",
+"Windows did not answer": "Windows nu a răspuns",
+"Another app is in the way of EA's games": "O altă aplicație blochează jocurile EA"
 }

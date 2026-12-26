@@ -758,5 +758,9 @@
 "No answer": "Bez odpovědi",
 "Good for online games": "Vhodná pro online hry",
 "Too strict for some games": "Pro některé hry příliš přísná",
-"Blocks online games": "Blokuje online hry"
+"Blocks online games": "Blokuje online hry",
+"This EA account does not own the game": "Tento účet EA hru nevlastní",
+"EA refused the licence ({})": "EA odmítla licenci ({})",
+"Windows did not answer": "Windows neodpověděl",
+"Another app is in the way of EA's games": "Hrám EA překáží jiná aplikace"
 }
