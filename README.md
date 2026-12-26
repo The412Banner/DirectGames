@@ -15,8 +15,9 @@ Some phones give full speed only to games and test programs they know by name. T
 | | |
 |---|---|
 | ![The library](docs/screenshots/library.jpg)<br>Library with games of all stores | ![A game's page](docs/screenshots/page.jpg)<br>A game's own page: Stream, Install or Play |
-| ![The Xbox list](docs/screenshots/xbox.jpg)<br>The whole Xbox library, also what is only streamed | ![Stores](docs/screenshots/stores.jpg)<br>Five stores, and the sign-ins of EA and Ubisoft (account names covered) |
+| ![The Xbox list](docs/screenshots/xbox.jpg)<br>The whole Xbox library, also what is only streamed | ![Stores](docs/screenshots/stores.jpg)<br>The stores (Steam stands above), with the sign-ins of EA and Ubisoft; account names covered |
 | ![System options](docs/screenshots/options.jpg)<br>Every game's own options | ![A preset of your own](docs/screenshots/presets.jpg)<br>A translator preset of your own |
+| ![Starting a Steam game](docs/screenshots/offline.jpg)<br>Ways to start a Steam game, also offline | ![Presets](docs/screenshots/import.jpg)<br>Presets: make a new one or bring one in |
 | ![Windows components](docs/screenshots/windows.jpg)<br>Windows components, fetched when a game needs them | ![Picture options](docs/screenshots/picture.jpg)<br>Upscaling, effects and colours |
 | ![Processor cores](docs/screenshots/cores.jpg)<br>Processor cores, also while playing | ![Task manager](docs/screenshots/tasks.jpg)<br>Task manager in the in-game menu |
 | ![Environment variables](docs/screenshots/variables.jpg)<br>Variables to choose from | ![An explanation](docs/screenshots/explained.jpg)<br>The ? says what each one does |

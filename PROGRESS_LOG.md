@@ -4,6 +4,8 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 ## 2026-12-26 — Release 0.7.4 (release/0.7.4)
 2:30 AM EST. Owner: "push a new release" (2:25 AM), "worst case we fix it if users report issues" (Dante has not answered about GTA 4's mods). versionCode 34. Same app as c092212c, which is installed on the Odin, but for the version; app run 51915284526, five jobs green. SteamLite v15, which Start offline needs, is out since 1:22 AM.
+- Published 2:31 AM: release run 51915758564, tag v0.7.4 on f2589549, seven files, latest; text the same; against the tested c092212c only the version and 4 bytes of build time in dgubi differ. Main before: refs/backup/20261226/main-before-0.7.4. Installed on the Odin (DiRT Showdown runs) and the Red Magic. README with three new pictures. Branches in main are gone (backups under refs/backup/20261226/branches).
+- Seen: after a short hiccup of Microsoft's sign-in the store page keeps saying "No connection to the store" for Xbox until the app is opened anew. To do: try again by itself.
 - IIIap: "castle crashers worked offline" (Retroid Pocket Duo, build 63d8a275).
 
 ## 2026-12-26 1:44 AM EST: Battlefield 1, and right words when a game does not start (on main, owner: yes, 1:52 AM; not released)
