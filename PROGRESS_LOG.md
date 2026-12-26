@@ -2,6 +2,15 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-26 3:17 AM EST: Xbox streams get what games have (feat/stream-picture, on main)
+- Why: owner: streaming works, vibration too, but its menu had no HUD, no picture options and no frame generation, and "Connection" said 0 FPS; the streamer should look and feel like the rest; streamed games should stand with the installed ones.
+- Menu with the five tabs of a game. HUD with "Xbox · 12 ms". The pictures are counted where they are handed to the screen (play/FrameTimes.kt); WebRTC never sees them.
+- While nothing is chosen the decoder draws straight onto the screen as before. With frame generation, upscaling or effects it draws into a surface of native/dgscreen/src/video.rs, which makes ordinary colours of it (OpenGL ES of the phone's driver) and logs in to the screen engine like a game. The choice counts for all streams (Settings.streamLook). Multipliers only as far as the display goes.
+- A game that was streamed, or pinned on its page, stands with the installed ones with a STREAM tag (Settings.streams).
+- The engine frees its graphics device when it ends (post.rs); before, that stayed until the app was closed. Eight starts in a row: memory stays the same.
+- Runs 51918163948 (one test looked for a button that was out of sight) and 51918830211 (five jobs green). Odin, 6b53ed91: owner tried it with Assassin's Creed Origins, "works great": menu, HUD, 60 FPS at 1920x1080, pin; then with LSFG on, no crash; "merge" 3:17 AM. How LSFG and the colours looked was not said, upscaling not seen.
+- Main before: refs/backup/20261226/main-before-stream-picture. Not released (next 0.7.5).
+
 ## 2026-12-26 — Release 0.7.4 (release/0.7.4)
 2:30 AM EST. Owner: "push a new release" (2:25 AM), "worst case we fix it if users report issues" (Dante has not answered about GTA 4's mods). versionCode 34. Same app as c092212c, which is installed on the Odin, but for the version; app run 51915284526, five jobs green. SteamLite v15, which Start offline needs, is out since 1:22 AM.
 - Published 2:31 AM: release run 51915758564, tag v0.7.4 on f2589549, seven files, latest; text the same; against the tested c092212c only the version and 4 bytes of build time in dgubi differ. Main before: refs/backup/20261226/main-before-0.7.4. Installed on the Odin (DiRT Showdown runs) and the Red Magic. README with three new pictures. Branches in main are gone (backups under refs/backup/20261226/branches).
