@@ -130,6 +130,19 @@ impl Cloud {
     fn streams(&self, id: &str, access: &str) -> bool { self.pass.contains(id) || access == "owned" && self.all.contains(id) }
 }
 
+fn join(g: &mut Owned, cloud: Option<&str>, access: &str) {
+    if g.data["cloud"].is_null() { g.data["cloud"] = json!(cloud); }
+    if access == "owned" { g.data["access"] = json!("owned"); }
+}
+
+/// "Gears 5 Game of the Year Edition" is Gears 5, but "Call of Duty: Black Ops 7" not the program "Call of Duty".
+fn same_game(a: &str, b: &str) -> bool {
+    let k = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let (a, b) = (k(a), k(b));
+    let rest = a.strip_prefix(b.as_str()).or(b.strip_prefix(a.as_str()));
+    rest.is_some_and(|r| r.is_empty() || ["edition", "basegame", "chapters", "gamepreview"].iter().any(|w| r.contains(w)))
+}
+
 /// All games of the account, one per package, and those that can only be streamed. `data`: `content` when it can
 /// be installed, `cloud` (the product that is streamed) when it can be streamed, `access` "owned" or "gamepass".
 pub fn games(base: &str, access: &BTreeMap<String, &'static str>, cloud: &Cloud, market: &str, language: &str) -> Res<Vec<Owned>> {
@@ -154,14 +167,23 @@ pub fn games(base: &str, access: &BTreeMap<String, &'static str>, cloud: &Cloud,
             let whole = &known[id];
             if package(whole).is_some() != direct { continue; }
             let games: Vec<&Value> = if direct { vec![whole] } else { bundled(whole).iter().filter_map(|i| known.get(i)).filter(|p| package(p).is_some()).collect() };
+            let mut left = true;
             for g in &games {
                 let Some(p) = package(g) else { continue };
                 let app = g["ProductId"].as_str().unwrap_or_default();
                 let cloud = [app, id.as_str()].into_iter().find(|i| cloud.streams(i, access[id]));
                 let shown = if games.len() == 1 { whole } else { *g };
-                if let Some(o) = entry(app, shown, json!({ "content": p.content, "market": market, "access": access[id], "cloud": cloud })) { out.entry(p.content).or_insert(o); }
+                // What is streamed or owned of a game that is here already may be an edition of it.
+                let edition = direct || games.len() == 1 && same_game(&title(whole).unwrap_or_default(), &title(g).unwrap_or_default());
+                let cloud = cloud.filter(|_| edition || cloud == Some(app));
+                if edition { left = false; }
+                match out.get_mut(&p.content) {
+                    Some(o) => join(o, cloud, if games.len() == 1 { access[id] } else { "" }),
+                    None => if let Some(o) = entry(app, if edition { shown } else { g }, json!({ "content": p.content, "market": market, "access": access[id], "cloud": cloud })) { out.insert(p.content, o); },
+                }
             }
-            if games.is_empty() && whole["ProductType"] == "Game" && cloud.streams(id, access[id]) { streamed.extend(entry(id, whole, json!({ "market": market, "access": access[id], "cloud": id }))); }
+            // Only for consoles, or something of its own that merely comes with a game for the PC.
+            if left && whole["ProductType"] == "Game" && cloud.streams(id, access[id]) { streamed.extend(entry(id, whole, json!({ "market": market, "access": access[id], "cloud": id }))); }
         }
     }
     let mut out: Vec<Owned> = out.into_values().collect();
@@ -176,8 +198,7 @@ pub fn games(base: &str, access: &BTreeMap<String, &'static str>, cloud: &Cloud,
             if key(&g.title) != k { continue; }
             found = true;
             if i >= here { continue; }
-            if g.data["cloud"].is_null() { g.data["cloud"] = s.data["cloud"].clone(); }
-            if s.data["access"] == "owned" { g.data["access"] = json!("owned"); }
+            join(g, s.data["cloud"].as_str(), s.data["access"].as_str().unwrap_or_default());
         }
         if !found { out.push(s); }
     }

@@ -415,3 +415,16 @@ fn live_catalog_knows_these_games() {
     assert_eq!(all.iter().map(|g| g.app.as_str()).collect::<Vec<_>>(), ["9P9VNSQK1W3K", "9NNX1VVR3KNQ"], "{all:?}");
     assert!(all.iter().all(|g| g.cover.is_some() && g.wide.is_some() && g.data["content"].as_str().unwrap().len() == 36));
 }
+
+/// LIST=<[{id, access}]> cargo test --lib what_a_list_becomes -- --ignored --nocapture
+#[test]
+#[ignore]
+fn what_a_list_becomes() {
+    let l: Value = serde_json::from_slice(&std::fs::read(std::env::var("LIST").unwrap()).unwrap()).unwrap();
+    let mut access = std::collections::BTreeMap::new();
+    for g in l["games"].as_array().unwrap() { for i in ["id", "cloudId"] { if let Some(i) = g[i].as_str() { access.entry(i.to_string()).or_insert(if g["access"] == "owned" { "owned" } else { "gamepass" }); } } }
+    let cloud = catalog::Cloud::load(catalog::LISTS, "US").unwrap();
+    println!("lists {} {}", cloud.pass.len(), cloud.all.len());
+    let all = catalog::games(catalog::CATALOG, &access, &cloud, "US", "en-US").unwrap();
+    std::fs::write(std::env::var("OUT").unwrap(), json!(all.iter().map(|g| json!({ "app": g.app, "title": g.title, "data": g.data })).collect::<Vec<_>>()).to_string()).unwrap();
+}

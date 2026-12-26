@@ -113,14 +113,17 @@ fn the_library_has_what_can_only_be_streamed() {
     let row = |id: &str, by: Value| json!({ "productId": id, "status": "Active", "isTrial": false, "special": false, "sharingSource": "None", "endDate": "9999-12-31T23:59:59Z", "satisfiedByProductId": by });
     // A PC game of Game Pass whose console edition was bought, one only for the PC, and three only for consoles.
     let (pc_game, console, only_pc, pass, bought, twice) = ("9A0000000000", "9B0000000000", "9C0000000000", "9D0000000000", "9E0000000000", "9F0000000000");
+    // Two that bring the PC game Zeta: an edition of it, and a game of its own.
+    let (edition, another) = ("9G0000000000", "9H0000000000");
     let plan = "CFQ7TTC0KHS0";
-    let library = json!({ "schema": 1, "entitlements": [row(pc_game, json!(plan)), row(console, Value::Null), row(only_pc, Value::Null), row(pass, json!(plan))], "subscriptions": [{ "productId": plan, "status": "Active", "endDate": "9999-12-31T23:59:59Z" }] });
+    let library = json!({ "schema": 1, "entitlements": [row(pc_game, json!(plan)), row(console, Value::Null), row(only_pc, Value::Null), row(pass, json!(plan)), row(edition, json!(plan)), row(another, json!(plan))], "subscriptions": [{ "productId": plan, "status": "Active", "endDate": "9999-12-31T23:59:59Z" }] });
     let at = serve(move |r| {
-        if r.path.starts_with("products/lists") { return Answer::json(if r.path.contains("29a81209") { json!([{ "siglId": "x" }, { "id": pass }]) } else { json!([{ "id": console }, { "id": bought }, { "id": twice }]) }); }
+        if r.path.starts_with("products/lists") { return Answer::json(if r.path.contains("29a81209") { json!([{ "siglId": "x" }, { "id": pass }, { "id": edition }, { "id": another }]) } else { json!([{ "id": console }, { "id": bought }, { "id": twice }]) }); }
         if r.path == "v2/titles" { return Answer::json(json!({ "results": ([bought, twice].map(|p| json!({ "titleId": p, "details": { "productId": p, "hasEntitlement": true } }))) })); }
         let game = |id: &str, title: &str, own: Value| product(id, title, own, Value::Null);
         let all = [game(pc_game, "Halo: One", json!([pc("22222222-1111-4111-8111-111111111111", "bb", 20)])), game(console, "Halo One", json!([])), game(only_pc, "Zeta", json!([pc("33333333-1111-4111-8111-111111111111", "cc", 5)])),
-            game(pass, "Pass", json!([])), game(bought, "Bought", json!([])), game(twice, "BOUGHT!", json!([]))];
+            game(pass, "Pass", json!([])), game(bought, "Bought", json!([])), game(twice, "BOUGHT!", json!([])),
+            product(edition, "Zeta Standard Edition", json!([]), json!([{ "BigId": only_pc }])), product(another, "Zeta: The Second", json!([]), json!([{ "BigId": only_pc }]))];
         Answer::json(json!({ "Products": all.iter().filter(|p| r.path.contains(p["ProductId"].as_str().unwrap())).collect::<Vec<_>>() }))
     });
     let token = json!({ "gsToken": "gs", "userToken": "user", "durationInSeconds": 14400, "regions": [{ "baseUri": at, "isDefault": true }] });
@@ -129,6 +132,7 @@ fn the_library_has_what_can_only_be_streamed() {
     signed_in(&s);
     let all = s.x.owned().unwrap();
     let short: Vec<_> = all.iter().map(|g| (g.app.as_str(), g.data["access"].as_str().unwrap(), g.data["cloud"].as_str().unwrap_or("-"), g.data["content"].is_string())).collect();
-    assert_eq!(short, [(bought, "owned", bought, false), (pc_game, "owned", console, true), (pass, "gamepass", pass, false), (only_pc, "owned", "-", true)]);
+    assert_eq!(short, [(bought, "owned", bought, false), (pc_game, "owned", console, true), (pass, "gamepass", pass, false), (only_pc, "owned", edition, true), (another, "gamepass", another, false)]);
+    assert_eq!(all[3].title, "Zeta");
     assert_eq!(s.x.offer(&all[0], None), Err(says("This game can only be streamed")));
 }
