@@ -4,6 +4,13 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 9:52 PM EST: Presets of one's own (feat/own-presets, on main)
+- Asked for by Rithy-T (Telegram), who knows it from Bannerlator. Owner, 9:36 PM: simple for advanced users, no crowded menus; looks approved 9:40 PM; "looks good. when done yes add to main" 9:52 PM.
+- PC code translator > Preset: below the list a button "Make your own", and "Edit" while one's own is chosen. The page starts as a copy of one of ours: name, start, five settings, the rest under More, each with its technical name and a "?". For FEX and Box64 (Cross86 has nothing to set). Own ones stand on top of the list, for every game and as the general choice; files/presets.json.
+- What a setting does is from the manuals of FEX 2612 and Box64 0.4.4 (core/OwnPresets.kt, Knob). 66 new texts in 33 languages.
+- Translated code is kept apart by the values of an own preset (Runner.codeFolder), so a changed preset never runs old code; the old folder goes. A removed preset sends its games back to the general choice. The log names what was changed.
+- App run 51886293112 (71f38fb9) green, pictures looked at. On the Odin a game started with an own preset: its values in the log, its own code folder, no crash (6d1d7de3, the same but for the indent under More). Backup refs/backup/20261225/main-before-own-presets. Not released.
+
 ## 2026-12-25 9:21 PM EST: Editions of Xbox games (fix/xbox-editions)
 - Owner, 9:16 and 9:18 PM: DirectGames 667 all / 62 owned / 605 Game Pass / 559 cloud, Even Better Xcloud with the same account 681 / 63 / 618 / 578; "add".
 - Compared with its own list (the products run through our catalog.rs): what streams is often an edition ("Forza Horizon 5 Standard Edition"), a bundle of the PC game. We dropped that, so 17 games had no Stream button (Forza Horizon 5, Halo Infinite, Age of Empires II, Avowed ...) and Black Ops 7 was missing. Now an edition gives its game the button and its owner; a game of its own that only comes with a PC program stays one.
