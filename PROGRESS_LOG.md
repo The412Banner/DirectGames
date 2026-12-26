@@ -8,7 +8,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - Owner: "put on main, then Xbox streaming"; looks approved at 8:34 PM (Download/DirectGames-mockups). The library must be as complete as Bannerlator's, DroidDeck's and Even Better Xcloud's; Xbox drops down All, Owned, Game Pass, Installed, Cloud; a custom frame limit at the top of the list, left and right one by one.
 - Engine: catalog.rs has what only streams (two public lists of Microsoft's), what was bought on a console (only in the list of what may be streamed) and joins the PC and console editions of a game. stream.rs gets the console.
 - App: play/StreamActivity, play/Stream (the connection), org/webrtc/ScreenDecoders (each picture straight onto the screen), ui/StreamOverlay. Pads can now send elsewhere than to Windows. The large part of WebRTC (11 MB) is not in the APK.
-- Next: tests green, one test build with fix/windows-setup, then the owner's account on the Red Magic.
+- Build 4a0d4aa1 (app run 51879730890, all green), installed on the Red Magic 8:51 PM. Owner, 8:56 PM: "stream worked, fps custom works". Not yet confirmed: the counts of the library, vibration, what happens when the app is left.
 
 ## 2026-12-25 8:35 PM EST: "symlink failed: ENOENT" at the start (chryss, no log; branch fix/windows-setup)
 - A folder of the game's Windows was missing when a link was to be put into it. That happens when the pattern all games are copied from is only half there: Wine can give up while it sets one up, and nobody looked at the result. His phone and Wine are not known, so this is what the code allows, not what was seen.
