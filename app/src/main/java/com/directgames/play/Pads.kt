@@ -21,10 +21,24 @@ import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /**
- * Controllers through our Direct controller: each pad's state lies in a file the game's XInput and
- * DirectInput read straight from memory. Vibration comes back as small local messages.
+ * Controllers. To a game they go through our Direct controller: each pad's state lies in a file the game's
+ * XInput and DirectInput read straight from memory; vibration comes back as small local messages. To a game
+ * that is streamed they go another [Way].
  */
-class Pads(private val context: Context) {
+class Pads(private val context: Context, private val way: Way = Direct) {
+    /** Where the controllers' states go. Directions: 1 up, 2 right, 4 down, 8 left; a stick goes to the right and down. */
+    interface Way {
+        fun open(n: Int)
+        fun tell(n: Int, buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float, directions: Int)
+        fun close(n: Int, opened: Boolean)
+    }
+
+    private object Direct : Way {
+        override fun open(n: Int) { BannerinWriter.nativeOpen(n, folder.path) }
+        override fun tell(n: Int, buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float, directions: Int) { BannerinWriter.nativePublish(n, buttons, lx, ly, rx, ry, l2, r2, directions) }
+        override fun close(n: Int, opened: Boolean) { if (opened) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
+    }
+
     companion object {
         const val PLACES = 4
         private const val PORT = 7957
@@ -61,8 +75,8 @@ class Pads(private val context: Context) {
     /** The buttons on the screen; they play together with the first controller. */
     private var screen: PadState? = null
 
-    private fun open(n: Int) { if (!opened[n]) { opened[n] = true; BannerinWriter.nativeOpen(n, folder.path) } }
-    private val socket = runCatching { DatagramSocket(PORT, InetAddress.getByName("127.0.0.1")) }.getOrNull()
+    private fun open(n: Int) { if (!opened[n]) { opened[n] = true; way.open(n) } }
+    private val socket = if (way !== Direct) null else runCatching { DatagramSocket(PORT, InetAddress.getByName("127.0.0.1")) }.getOrNull()
 
     init { if (socket != null) thread(name = "vibration", isDaemon = true) { listen(socket) } }
 
@@ -102,7 +116,7 @@ class Pads(private val context: Context) {
         val (lx, ly) = stick(0)
         val (rx, ry) = stick(2)
         val buttons = p.buttons or (t?.buttons ?: 0)
-        BannerinWriter.nativePublish(n, if (Handling.now.swapButtons) swapped(buttons) else buttons, lx, ly, rx, ry, maxOf(a[4], t?.axes?.get(4) ?: 0f), maxOf(a[5], t?.axes?.get(5) ?: 0f), p.keys or p.hat or (t?.cross ?: 0))
+        way.tell(n, if (Handling.now.swapButtons) swapped(buttons) else buttons, lx, ly, rx, ry, maxOf(a[4], t?.axes?.get(4) ?: 0f), maxOf(a[5], t?.axes?.get(5) ?: 0f), p.keys or p.hat or (t?.cross ?: 0))
     }
 
     /** A stick near its middle counts as let go; beyond that it still reaches everything. */
@@ -181,7 +195,7 @@ class Pads(private val context: Context) {
 
     fun close() {
         socket?.close()
-        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); if (opened[n]) BannerinWriter.nativeUnplug(n); BannerinWriter.nativeRelease(n) }
+        for ((n, p) in places.withIndex()) { if (p.vibrating) vibrate(n, 0, 0, 0); way.close(n, opened[n]) }
     }
 
     // ---- vibration
@@ -201,7 +215,8 @@ class Pads(private val context: Context) {
 
     private fun effect(power: Int, ms: Int) = VibrationEffect.createOneShot(ms.coerceIn(20, 10_000).toLong(), (power / 257).coerceIn(1, 255))
 
-    private fun vibrate(n: Int, fullStrong: Int, fullWeak: Int, ms: Int) {
+    /** Both motors from 0 to 65535. */
+    fun vibrate(n: Int, fullStrong: Int, fullWeak: Int, ms: Int) {
         val strong = fullStrong * Handling.now.vibration / 100
         val weak = fullWeak * Handling.now.vibration / 100
         val p = places[n]
