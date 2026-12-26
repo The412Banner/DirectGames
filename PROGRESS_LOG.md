@@ -2,7 +2,7 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
-## 2026-12-26 1:28 AM EST: Presets as files, SteamLite v15 is out (feat/preset-files, on top of feat/steam-offline, not merged)
+## 2026-12-26 1:26 AM EST: Presets as files, SteamLite v15 is out (feat/preset-files, on top of feat/steam-offline, not merged)
 - Why: owner: share presets as files and bring in those of other emulators. Bannerlator, WinNative, Orion and WinXclipse all write ".wbp" (three lines ID, Name, EnvVars), MiceWine ".mwp" (JSON list with fixed places).
 - core/PresetFiles.kt reads both and any text that names FEX_ or BOX64_ settings; folders, records and libraries in a file are left out; the translator is known from the settings. "Share" on the page of one's own preset writes DirectGames/Presets/*.wbp and opens Android's share menu; "Import" in the list shows the preset first, Save keeps it. "Make your own" is "New" now, so that three buttons fit.
 - Odin, 63d8a275 (run 51907327360, five jobs green): import of a .wbp and share proven on the device. A file from a real other app is not tried yet (written here in Bannerlator's form).
