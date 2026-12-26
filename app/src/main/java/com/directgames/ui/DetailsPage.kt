@@ -56,7 +56,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /** A button of the page; the first one is the main one. [sign]: the controller's button for it. */
-class Act(val text: String, val sign: String? = null, val run: () -> Unit)
+class PageButton(val text: String, val sign: String? = null, val run: () -> Unit)
 
 /** [lead] gives way when there is not enough room for both. */
 private class Fact(val name: String, val value: String, val lead: String = "")
@@ -66,7 +66,7 @@ private val PALE = Color(0xFFE2E8F2)
 
 /** Everything about one game. It shows what is known at once and fills in what the stores say. */
 @Composable
-fun DetailsPage(game: GameEntry, owned: Owned?, acts: List<Act>, onClose: () -> Unit) {
+fun DetailsPage(game: GameEntry, owned: Owned?, acts: List<PageButton>, onClose: () -> Unit) {
     val context = LocalContext.current
     val language = Words.language
     var info by remember(game.id) { mutableStateOf(Details.Info()) }

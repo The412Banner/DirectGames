@@ -166,7 +166,7 @@ fun Home(activity: MainActivity) {
         val g = games.firstOrNull { it.id == id } ?: o?.let(Shelf::entry)
         // It has been taken out of the library meanwhile.
         if (g == null) SideEffect { details = null }
-        else DetailsPage(g, o, listOf(Act(g.main) { play(g) }) + if (g.here) listOf(Act("Options", "X") { options = g }) else emptyList()) { details = null }
+        else DetailsPage(g, o, listOf(PageButton(g.main) { play(g) }) + if (g.here) listOf(PageButton("Options", "X") { options = g }) else emptyList()) { details = null }
     }
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) { files(it) } }
     installing?.let { o -> InstallSheet(o) { installing = null } }
