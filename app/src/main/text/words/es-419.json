@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "Guardado en DirectGames/Presets",
 "This game uses EA's anti-cheat, which does not work here": "Este juego usa el antitrampas de EA, que no funciona aquí",
 "Pin": "Fijar",
-"Unpin": "Soltar"
+"Unpin": "Soltar",
+"Shelf": "Estante",
+"Rows": "Filas",
+"Wall": "Muro",
+"List": "Lista",
+"Showcase": "Vitrina",
+"Continue": "Continuar"
 }

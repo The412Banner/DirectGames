@@ -52,22 +52,25 @@ val StoreId.picture get() = when (this) { StoreId.STEAM -> R.drawable.store_stea
 
 fun size(bytes: Long) = when { bytes >= 10L shl 30 -> "${bytes / (1L shl 30)} GB"; bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toFloat()); else -> "${maxOf(1, bytes shr 20)} MB" }
 
-/** The signs on a cover: the store, and SD for a game on a card. */
+/** The signs on a cover: the store, SD for a game on a card, and at the other end a cloud for one that can be streamed. */
 @Composable
-fun Tags(game: GameEntry, modifier: Modifier = Modifier) {
-    val card = remember(game.exe) { game.exe.startsWith("/storage/") && !game.exe.startsWith("/storage/emulated/") }
-    if (game.origin == null && game.app == null && !card) return
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        @Composable fun tag(text: String, picture: Int?) = Row(Modifier.background(Color(0xD90B0F1A), RoundedCornerShape(7.dp)).padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            if (picture != null) Image(painterResource(picture), null, Modifier.size(11.dp))
-            Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+fun Tags(game: GameEntry, cloud: Boolean, modifier: Modifier = Modifier) {
+    val card = game.onCard
+    if (game.origin == null && game.app == null && !card && !cloud) return
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        @Composable fun tag(text: String?, picture: Int?) = Box(Modifier.background(Color(0xD90B0F1A), RoundedCornerShape(7.dp)).heightIn(min = 20.dp).widthIn(min = 20.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+            if (picture != null) Image(painterResource(picture), null, Modifier.size(12.dp))
+            if (text != null) Text(text, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
         }
-        game.origin?.let { tag(it.store.tag, it.store.picture) }
+        game.origin?.let { tag(null, it.store.picture) }
         if (game.app != null) tag("ANDROID", null)
         if (card) tag("SD", null)
-        if (game.streamed) tag("STREAM", null)
+        if (cloud) { Spacer(Modifier.weight(1f)); tag(null, R.drawable.cloud) }
     }
 }
+
+/** It lies on a memory card. */
+val GameEntry.onCard get() = exe.startsWith("/storage/") && !exe.startsWith("/storage/emulated/")
 
 /** All stores with their accounts. */
 @Composable

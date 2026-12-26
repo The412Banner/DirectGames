@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "DirectGames/Presets에 저장됨",
 "This game uses EA's anti-cheat, which does not work here": "이 게임은 EA의 안티 치트를 사용하며, 여기서는 작동하지 않습니다",
 "Pin": "고정",
-"Unpin": "고정 해제"
+"Unpin": "고정 해제",
+"Shelf": "선반",
+"Rows": "줄",
+"Wall": "벽",
+"List": "목록",
+"Showcase": "쇼케이스",
+"Continue": "이어서 하기"
 }

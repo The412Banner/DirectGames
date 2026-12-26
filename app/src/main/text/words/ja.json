@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "DirectGames/Presets に保存しました",
 "This game uses EA's anti-cheat, which does not work here": "このゲームは EA のアンチチートを使用しており、ここでは動作しません",
 "Pin": "ピン留め",
-"Unpin": "ピン留め解除"
+"Unpin": "ピン留め解除",
+"Shelf": "棚",
+"Rows": "横並び",
+"Wall": "ウォール",
+"List": "リスト",
+"Showcase": "ショーケース",
+"Continue": "続きから"
 }

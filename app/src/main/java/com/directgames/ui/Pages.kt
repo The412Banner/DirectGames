@@ -310,6 +310,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
                 when (tab) {
                     0 -> {
                         Pick("Orientation", listOf(Option("Auto", "auto"), Option("Landscape", "landscape"), Option("Portrait", "portrait")), Settings.orientation) { Settings.orientation = it; activity.turn(); version++ }
+                        Line("Layout", remember(version) { val (a, b) = Settings.gameLayout(true) to Settings.gameLayout(false); if (a == b) Words.of(a.title) else Words.of(a.title) + "  ·  " + Words.of(b.title) }) { open = "layout" }
                         Pick("Picture size", listOf(recommended(GameEntry.DEFAULT_SIZE)) + sizes, Settings.size) { Settings.size = it; version++ }
                         LimitPick(Settings.limit, null, Look(), 0, remember { rates(activity) }) { Settings.limit = it ?: 0; version++ }
                         if (remember { Hdr.possible(activity) }) Line("HDR", onOff(Settings.hdr)) { Settings.hdr = !Settings.hdr; version++ }
@@ -365,6 +366,7 @@ fun SettingsPage(activity: MainActivity, files: (() -> Unit) -> Unit) {
         "cores" -> version.let { CoresSheet(Settings.cores, Settings.coresSeen, remember { com.directgames.core.CpuCores.read().map { it.index } }, { open = "" }, { Settings.coresSeen = it; version++ }) { Settings.cores = it; version++ } }
         "language" -> LanguageSheet { open = ""; version++ }
         "device" -> DeviceSheet { open = "" }
+        "layout" -> GameLayoutSheet(androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }, { version++ }) { open = "" }
         "place" -> FilePicker("Save logs in", { open = "" }, folder = true, accept = { false }) { f -> Settings.logPlace = f.path; open = ""; version++ }
         "logs" -> {
             var busy by remember { mutableStateOf(false) }

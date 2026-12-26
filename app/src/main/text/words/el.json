@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "Αποθηκεύτηκε στο DirectGames/Presets",
 "This game uses EA's anti-cheat, which does not work here": "Αυτό το παιχνίδι χρησιμοποιεί το anti-cheat της EA, που δεν λειτουργεί εδώ",
 "Pin": "Καρφίτσωμα",
-"Unpin": "Ξεκαρφίτσωμα"
+"Unpin": "Ξεκαρφίτσωμα",
+"Shelf": "Ράφι",
+"Rows": "Σειρές",
+"Wall": "Τοίχος",
+"List": "Λίστα",
+"Showcase": "Βιτρίνα",
+"Continue": "Συνέχεια"
 }

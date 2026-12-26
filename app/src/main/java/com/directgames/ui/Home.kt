@@ -5,15 +5,11 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -24,13 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -112,15 +103,21 @@ fun Home(activity: MainActivity) {
         (here + all.map(Shelf::entry).filter { it.id !in ids }).map { it to by[it.origin!!.app] }
     }
     val kinds = remember(xbox) { XBOX.map { (name, has) -> name to xbox.filter { (g, o) -> has(g, o) }.map { it.first.id }.toSet() }.toMap() }
-    val list = remember(mine, owned, filter, search, if (filter == StoreId.XBOX.name) kind else "") {
+    // So many at the start of the list are installed or kept.
+    val (list, own) = remember(mine, owned, filter, search, if (filter == StoreId.XBOX.name) kind else "") {
         val here = mine.map { it.id }.toSet()
         val all = mine + if (filter == INSTALLED || filter == ANDROID) emptyList() else owned.filterNotNull().flatten().map(Shelf::entry).filter { it.id !in here }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
-        all.filter { g -> (when (filter) { ALL, INSTALLED -> true; ANDROID -> g.app != null; else -> g.origin?.store?.name == filter && (filter != StoreId.XBOX.name || g.id in kinds[kind].orEmpty()) }) && (search.isBlank() || g.name.contains(search.trim(), true)) }
+        all.filter { g -> (when (filter) { ALL, INSTALLED -> true; ANDROID -> g.app != null; else -> g.origin?.store?.name == filter && (filter != StoreId.XBOX.name || g.id in kinds[kind].orEmpty()) }) && (search.isBlank() || g.name.contains(search.trim(), true)) }.let { l -> l to l.count { it.id in here } }
     }
+    val clouds = remember(owned) { owned[StoreId.XBOX.ordinal].orEmpty().filter { it.cloud != null }.map(Shelf::id).toSet() }
     val cycle by activity.cycle
     var cycled by remember { mutableIntStateOf(cycle) }
     LaunchedEffect(cycle) { if (cycle != cycled) { cycled = cycle; if (page == 0) filter(filters[(filters.indexOf(filter) + 1) % filters.size]) } }
     val front = list.firstOrNull { it.id == shown } ?: list.firstOrNull()
+    // The large picture of a game that is not installed comes when one stays with it.
+    LaunchedEffect(front?.id) { val g = front; if (g != null && g.exe.isEmpty() && g.origin != null && Settings.art != "off" && !g.art.isFile) { delay(500); withContext(Shelf.few) { Shelf.fetch(g, true) } } }
+    var looks by remember { mutableIntStateOf(0) }
+    var layouts by remember { mutableStateOf(false) }
     var installing by remember { mutableStateOf<Owned?>(null) }
     var loading by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
@@ -168,21 +165,33 @@ fun Home(activity: MainActivity) {
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth > maxHeight
-            if (page == 0) Scene(front, wide, play = !adding && options == null && details == null && installing == null && !loading && starting == null) else Backdrop(null)
+            val layout = remember(looks, wide, page) { Settings.gameLayout(wide) }
+            val plays = !adding && options == null && details == null && installing == null && !loading && starting == null && !layouts
+            if (page == 0) Scene(front, wide, plays, layout) else Backdrop(null)
+            // Sideways there is room for the tabs and the stores in one line.
+            val beside = wide && maxWidth >= 820.dp
+            val chips = @Composable { modifier: Modifier ->
+                if (page == 0) Filters(filters, filter, search, if (search.isEmpty() && filter == INSTALLED) own else list.size, kind, kinds.mapValues { it.value.size }, modifier, { kind = it; Settings.xbox = it; shown = null }, { filter(it) }, { connection = true }, { layouts = true }, { if (search.isEmpty()) searching = true else search = "" })
+            }
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(start = if (wide) 16.dp else 20.dp, end = 16.dp, top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    if (wide) TabRow(pages, page, fill = false, keys = 1) { page = it }
+                    if (wide) TabRow(pages, page, fill = false, keys = 1, side = if (beside) 12.dp else 18.dp) { page = it }
                     else Text("DirectGames", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Black, color = Color.White)
+                    if (beside) Box(Modifier.weight(1f).padding(start = 2.dp)) { chips(Modifier) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         UpdatePill(!wide && Downloads.items.isNotEmpty(), { updating = true }) { loading = true }
                         DownloadPill { loading = true }
-                        Shelf.steam?.let { SteamSign(it, wide || Downloads.items.isEmpty() && !Updates.shown) { friends = true } }
+                        Shelf.steam?.let { SteamSign(it, !beside && (wide || Downloads.items.isEmpty() && !Updates.shown)) { friends = true } }
                     }
                 }
-                if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, kind, kinds.mapValues { it.value.size }, { kind = it; Settings.xbox = it; shown = null }, { filter(it) }, { connection = true }, { if (search.isEmpty()) searching = true else search = "" })
+                if (!beside) chips(Modifier)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
-                        0 -> key(filter, search) { Covers(list, front, wide, games.isEmpty() && filters.size == 1, { shown = it.id }, { files { adding = true } }, { play(it) }, { details = it.id }, { if (it.here) options = it }) }
+                        0 -> key(filter, search, if (filter == StoreId.XBOX.name) kind else "", layout) {
+                            val g = Games(list, own, front, wide, clouds, filter == ALL && search.isEmpty(), if (games.isEmpty() && filters.size == 1) "Add your first game" else "No games found", plays,
+                                { shown = it.id }, { files { adding = true } }, { play(it) }, { details = it.id }, { if (it.here) options = it })
+                            GamesPage(g, layout, remember(looks) { Settings.letters(layout) }, activity.turn.intValue)
+                        }
                         1 -> StoresPage(activity) { s -> page = 0; filter(s.name) }
                         2 -> SavesPage(activity, games.filter { it.app == null }, { files(it) }) { reload() }
                         3 -> SettingsPage(activity) { files(it) }
@@ -192,6 +201,7 @@ fun Home(activity: MainActivity) {
             }
         }
     }
+    if (layouts) GameLayoutSheet(androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }, { looks++ }) { layouts = false }
     if (adding) AddGame({ adding = false }) { reload() }
     details?.let { id ->
         val o = owned.filterNotNull().flatten().firstOrNull { Shelf.id(it) == id }
@@ -216,48 +226,55 @@ fun Home(activity: MainActivity) {
 }
 
 /** It can be played now. */
-private val GameEntry.here get() = exe.isNotEmpty() || app != null
+internal val GameEntry.here get() = exe.isNotEmpty() || app != null
 /** What its main button does. */
-private val GameEntry.main get() = if (here) "Play" else if (Downloads.items.any { it.id == id }) "Downloads" else if (origin?.store == StoreId.XBOX && Shelf.find(this)?.cloud != null) "Stream" else "Install"
+internal val GameEntry.main get() = if (here) "Play" else if (Downloads.items.any { it.id == id }) "Downloads" else if (origin?.store == StoreId.XBOX && Shelf.find(this)?.cloud != null) "Stream" else "Install"
 
 /** Whether Steam is connected. */
 @Composable
 private fun SteamSign(state: String, word: Boolean, onClick: () -> Unit) = Row(
     Modifier.choice(RoundedCornerShape(20.dp), onClick = onClick).glass(RoundedCornerShape(20.dp)).padding(horizontal = 12.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) {
+    val said = when (state) { "online" -> "Online"; "game" -> "In a game"; "connecting" -> "Connecting"; else -> "Offline" }
     Box {
-        Image(painterResource(com.directgames.R.drawable.store_steam), "Steam", Modifier.size(22.dp))
+        Image(painterResource(com.directgames.R.drawable.store_steam), if (word) null else Words.of(said), Modifier.size(22.dp))
         Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(11.dp).background(Night, CircleShape).padding(2.dp).background(when (state) { "online" -> Color(0xFF34D399); "game" -> Color(0xFF90BA3C); "connecting" -> Color(0xFFFFD04D); else -> Color(0xFF8A94A6) }, CircleShape))
     }
-    if (word) Text(when (state) { "online" -> "Online"; "game" -> "In a game"; "connecting" -> "Connecting"; else -> "Offline" }, color = Color.White, style = MaterialTheme.typography.labelLarge)
+    if (word) Text(said, color = Color.White, style = MaterialTheme.typography.labelLarge)
 }
 
-/** The stores and kinds of games to choose from, and the search. */
+/** The stores and kinds of games to choose from; beside them, always in sight, the search and the layouts. Only the chosen store says its name, and how many games there are ([count]). */
 @Composable
-private fun Filters(all: List<String>, now: String, search: String, kind: String, kinds: Map<String, Int>, onKind: (String) -> Unit, onPick: (String) -> Unit, onCog: () -> Unit, onSearch: () -> Unit) {
+private fun Filters(all: List<String>, now: String, search: String, count: Int, kind: String, kinds: Map<String, Int>, modifier: Modifier, onKind: (String) -> Unit, onPick: (String) -> Unit, onCog: () -> Unit, onLayout: () -> Unit, onSearch: () -> Unit) {
     val state = rememberLazyListState()
-    LaunchedEffect(now) { state.animateScrollToItem(all.indexOf(now).let { if (it < 2) 0 else it }) }
-    @Composable fun chip(name: String, picture: Int?, on: Boolean, onClick: () -> Unit) = Row(
-        Modifier.choice(RoundedCornerShape(50), onClick = onClick).background(if (on) Cyan else Color.White.copy(alpha = 0.12f)).height(38.dp).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+    LaunchedEffect(now) { state.animateScrollToItem(all.indexOf(now).let { if (it < 3) 0 else it }) }
+    @Composable fun chip(name: String?, picture: Int?, on: Boolean, said: String? = null, more: String? = null, tint: Boolean = false, onClick: () -> Unit) = Row(
+        Modifier.choice(RoundedCornerShape(50), onClick = onClick).background(if (on) Cyan else Color(0xA8101A2C)).height(38.dp).widthIn(min = 38.dp).padding(horizontal = if (name == null) 10.dp else 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
     ) {
-        if (picture != null) Image(painterResource(picture), null, Modifier.size(16.dp))
-        Text(name, color = if (on) Color(0xFF00252C) else Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        val ink = if (on) Color(0xFF00252C) else Color.White
+        if (picture != null) Image(painterResource(picture), said?.let { Words.of(it) }, Modifier.size(17.dp), colorFilter = if (tint) androidx.compose.ui.graphics.ColorFilter.tint(ink) else null)
+        if (name != null) Text(name, color = ink, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        if (more != null) Name(more, color = ink.copy(alpha = 0.7f), maxLines = 1, style = MaterialTheme.typography.labelMedium)
     }
     var open by remember { mutableStateOf(false) }
-    LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (all.size > 1) item("key") { if (showsKeys()) KeySign("Y") }
-        items(all, key = { it }) { f ->
-            val s = StoreId.of(f)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (s == StoreId.XBOX) Box {
-                    chip(s.short + (if (f == now && kind != ALL) ": " + Words.of(kind) else "") + "  ▾", s.picture, f == now) { onPick(f); open = true }
-                    Kinds(open, kind, kinds, { open = false }) { open = false; onKind(it) }
-                } else chip(s?.short ?: f, s?.picture, f == now) { onPick(f) }
-                if (s == StoreId.STEAM && f == now) Cog(onClick = onCog)
+    Row(modifier.padding(end = 12.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+        LazyRow(Modifier.weight(1f, fill = false), state = state, contentPadding = PaddingValues(start = 14.dp, top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (all.size > 1) item("key") { if (showsKeys()) KeySign("Y") }
+            if (all.size > 1) items(all, key = { it }) { f ->
+                val s = StoreId.of(f)
+                val on = f == now
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (s == StoreId.XBOX) Box {
+                        chip(if (on) s.short + (if (kind != ALL) ": " + Words.of(kind) else "") + "  ▾" else null, s.picture, on, s.short.takeIf { !on }, "$count".takeIf { on }) { onPick(f); open = true }
+                        Kinds(open, kind, kinds, { open = false }) { open = false; onKind(it) }
+                    } else chip(if (on || s == null) s?.short ?: f else null, s?.picture, on, s?.short.takeIf { !on }, "$count".takeIf { on }) { onPick(f) }
+                    if (s == StoreId.STEAM && on) Cog(onClick = onCog)
+                }
             }
         }
-        item("search") { chip(if (search.isEmpty()) "Search" else "$search  ✕", null, search.isNotEmpty(), onSearch) }
+        chip(if (search.isEmpty()) null else "$search  ✕", com.directgames.R.drawable.search.takeIf { search.isEmpty() }, search.isNotEmpty(), "Search", tint = true, onClick = onSearch)
+        chip(null, com.directgames.R.drawable.view, false, "Layout", tint = true, onClick = onLayout)
     }
 }
 
@@ -275,45 +292,6 @@ private fun Kinds(open: Boolean, now: String, all: Map<String, Int>, onClose: ()
     }
 }
 
-/** One cover. The chosen one stands forward and turns with the sway, its neighbours lean away from it. */
-@Composable
-private fun Cover(game: GameEntry, side: Int, modifier: Modifier, focus: FocusRequester? = null, onFocus: () -> Unit, onLong: () -> Unit, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    val picture = rememberPicture(game.picture(), 420, game.artDate)
-    val deep = Settings.art == "3d" && moving()
-    // The store's own picture comes when the cover does.
-    LaunchedEffect(game.id) { if (game.origin != null && !game.cover.isFile) { delay(150); withContext(Shelf.few) { Shelf.fetch(game, false) } } }
-    val lean by animateFloatAsState(if (!deep) 0f else side * -16f, tween(260), label = "lean")
-    val near by animateFloatAsState(if (side == 0) 1f else 0.9f, if (moving()) tween(260) else snap(), label = "near")
-    Box(
-        modifier.graphicsLayer { cameraDistance = 9f * density; rotationY = lean + if (deep && side == 0) Sway.x * 7f else 0f; rotationX = if (deep && side == 0) Sway.y * -4f else 0f; scaleX = near; scaleY = near }
-            .onPreviewKeyEvent { e -> if (e.key == Key.ButtonX && e.type == KeyEventType.KeyUp) { onLong(); true } else false }
-            .choice(shape, 1.05f, focus, onFocus, onLong, onClick = onClick).glass(shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (picture != null && game.cover.isFile) Image(picture, game.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (game.here || game.streamed) 1f else 0.45f)
-        else Column(Modifier.fillMaxSize().padding(10.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            if (picture != null) Image(picture, null, Modifier.fillMaxWidth(0.55f).aspectRatio(1f))
-            Text(game.name, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-        }
-        Tags(game, Modifier.align(Alignment.BottomStart).padding(7.dp))
-        // A light that wanders over the front cover.
-        if (deep && side == 0) Box(Modifier.fillMaxSize().drawBehind {
-            val at = size.width * (0.5f + Sway.x * 0.6f)
-            drawRect(Brush.linearGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), Offset(at - size.width * 0.5f, 0f), Offset(at + size.width * 0.5f, size.height)))
-        })
-    }
-}
-
-@Composable
-private fun AddCard(modifier: Modifier, focus: FocusRequester? = null, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(modifier.scale(0.9f).choice(shape, 1.05f, focus, onClick = onClick).glass(shape).padding(8.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text("+", style = MaterialTheme.typography.displaySmall, color = Cyan)
-        Text("Add game", color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
 /** The game's own logo, or its name in letters. */
 @Composable
 internal fun Title(game: GameEntry?, wide: Boolean, height: Dp, none: String) {
@@ -322,46 +300,6 @@ internal fun Title(game: GameEntry?, wide: Boolean, height: Dp, none: String) {
     Box(Modifier.fillMaxWidth().height(height).floating(Settings.art == "3d" && moving(), 7f, 5f), contentAlignment = side) {
         if (logo != null) Image(logo, game?.name, Modifier.fillMaxHeight().widthIn(max = 340.dp), alignment = side, contentScale = ContentScale.Fit)
         else Text(game?.name ?: none, style = if (height > 60.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, textAlign = if (wide) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** The chosen game large, all covers on a shelf below: the same page upright and sideways. */
-@Composable
-private fun Covers(games: List<GameEntry>, front: GameEntry?, wide: Boolean, new: Boolean, onFront: (GameEntry) -> Unit, onAdd: () -> Unit, onPlay: (GameEntry) -> Unit, onDetails: (GameEntry) -> Unit, onOptions: (GameEntry) -> Unit) {
-    val first = remember { FocusRequester() }
-    FocusFirst(first, games.isEmpty())
-    val list = rememberLazyListState()
-    val at = games.indexOfFirst { it.id == front?.id }
-    BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { e -> if (e.key == Key.ButtonStart && front != null) { if (e.type == KeyEventType.KeyUp) onDetails(front); true } else false }) {
-        // On very low screens the shelf has the page to itself; the rest grows with the room there is.
-        val title = maxHeight > 230.dp
-        val logo: Dp = (maxHeight * 0.2f).coerceIn(44.dp, 110.dp)
-        val cover: Dp = (if (wide) maxHeight - (if (title) logo + 76.dp else 0.dp) - 32.dp else maxHeight * 0.4f).coerceIn(90.dp, 320.dp)
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
-            if (title) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Title(front, wide, logo, if (new) "Add your first game" else "No games found")
-                Row(
-                    Modifier.onPreviewKeyEvent { e -> if (e.key == Key.ButtonX && front != null) { if (e.type == KeyEventType.KeyUp) onOptions(front); true } else false },
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (front != null) {
-                        // What is not installed is installed from its page, where its size and the rest stand.
-                        val first = front.main.takeIf { it != "Install" }
-                        if (first != null) PillButton(first, main = true) { onPlay(front) }
-                        if (front.here) PillButton("Options", sign = "X") { onOptions(front) }
-                        PillButton("Details", main = first == null, sign = "Start") { onDetails(front) }
-                    }
-                    else PillButton("Add game", main = true, onClick = onAdd)
-                }
-            }
-            LazyRow(state = list, contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                itemsIndexed(games, key = { _, g -> g.id }) { i, g ->
-                    // A touch brings a game to the front, the next one starts it or, when it is not installed, opens its page; the controller's focus has already done the first.
-                    Cover(g, (i - at).coerceIn(-1, 1), Modifier.height(cover).aspectRatio(2f / 3f), if (i == 0) first else null, { onFront(g) }, { onFront(g); onOptions(g) }) { if (g.id != front?.id) onFront(g) else if (g.here) onPlay(g) else onDetails(g) }
-                }
-                item("add") { AddCard(Modifier.height(cover).aspectRatio(2f / 3f), if (games.isEmpty()) first else null, onAdd) }
-            }
-        }
     }
 }
 

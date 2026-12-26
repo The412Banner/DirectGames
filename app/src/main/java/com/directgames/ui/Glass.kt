@@ -271,15 +271,15 @@ fun KeySign(name: String) = Text(
 
 /** Tabs in a row; they share the width when [fill] is set. [keys]: the controller's shoulder that turns them (1 or 2). */
 @Composable
-fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, keys: Int = 0, onPick: (Int) -> Unit) {
+fun TabRow(names: List<String>, now: Int, modifier: Modifier = Modifier, fill: Boolean = true, keys: Int = 0, /** Left and right of each word, unless they fill the width. */ side: Dp = 18.dp, onPick: (Int) -> Unit) {
     val signs = keys > 0 && names.size > 1 && showsKeys()
-    if (signs) Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { KeySign("L$keys"); Tabs(names, now, if (fill) Modifier.weight(1f) else Modifier, fill, onPick); KeySign("R$keys") }
-    else Tabs(names, now, modifier, fill, onPick)
+    if (signs) Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { KeySign("L$keys"); Tabs(names, now, if (fill) Modifier.weight(1f) else Modifier, fill, side, onPick); KeySign("R$keys") }
+    else Tabs(names, now, modifier, fill, side, onPick)
 }
 
 /** The largest letters in which all words fit side by side are used; when even the small ones are too wide, the row can be moved. */
 @Composable
-private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolean, onPick: (Int) -> Unit) {
+private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolean, edge: Dp, onPick: (Int) -> Unit) {
     val words = names.map { Words.of(it) }
     val looks = with(MaterialTheme.typography) { if (fill) listOf(labelLarge, labelMedium, labelSmall) else listOf(bodyMedium) }
     val letters = rememberTextMeasurer()
@@ -287,7 +287,7 @@ private fun Tabs(names: List<String>, now: Int, modifier: Modifier, fill: Boolea
     // Measured as the chosen one is drawn, so that nothing moves when another is chosen.
     val widths = remember(words, looks, density) { looks.map { l -> words.map { with(density) { letters.measure(it, l.copy(fontWeight = FontWeight.Bold), maxLines = 1).size.width.toDp() } + 1.dp } } }
     BoxWithConstraints(modifier.then(if (fill) Modifier.fillMaxWidth() else Modifier).glass(RoundedCornerShape(28.dp)).padding(4.dp)) {
-        val side = if (fill) 5.dp else 18.dp
+        val side = if (fill) 5.dp else edge
         val room = maxWidth - 4.dp * (names.size - 1)
         fun needs(w: List<Dp>) = w.fold(0.dp) { a, b -> a + b + side * 2 }
         val at = widths.indices.firstOrNull { !fill || needs(widths[it]) <= room } ?: -1

@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -41,6 +43,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.directgames.core.Artwork
 import com.directgames.core.GameEntry
+import com.directgames.core.GameLayout
 import com.directgames.core.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -75,24 +78,34 @@ fun Modifier.floating(on: Boolean, depth: Float, turn: Float = 0f, grow: Float =
     cameraDistance = 10f * density
 }
 
+/** From the side the text is on to the other. */
+@Composable
+private fun side(vararg stops: Pair<Float, Color>) = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Brush.horizontalGradient(*stops.reversed().map { (x, c) -> 1f - x to c }.toTypedArray()) else Brush.horizontalGradient(*stops)
+
 /** The chosen game's art behind the library, sharp and with depth; its preview over it when there is one. */
 @Composable
-fun Scene(game: GameEntry?, wide: Boolean, play: Boolean) {
+fun Scene(game: GameEntry?, wide: Boolean, play: Boolean, layout: GameLayout = GameLayout.SHELF) {
     val style = Settings.art
     val deep = style == "3d" && moving()
     // The art follows when the choice rests, not at every step along the shelf.
     var shown by remember { mutableStateOf(game) }
     LaunchedEffect(game?.id) { if (shown != null) delay(140); shown = game }
     val g = if (shown?.id == game?.id) game else shown
+    // The store's own picture may just have arrived.
+    com.directgames.stores.Shelf.pictures
     val file = g?.let { it.art.takeIf { f -> f.isFile } }
     if (style == "off" || g == null) { Backdrop(null); return }
-    if (file == null) { Backdrop(g.picture()); if (Settings.previews && play) Preview(g, Modifier.fillMaxWidth().fillMaxHeight(if (wide) 1f else 0.56f)); return }
+    // These show the picture themselves, larger or beside their covers.
+    if (layout == GameLayout.WALL || layout == GameLayout.SHOWCASE) { Backdrop(file ?: g.picture()); return }
+    // How much of the page the picture has when the phone is upright.
+    val part = when (layout) { GameLayout.ROWS -> 0.46f; GameLayout.LIST -> 0.42f; else -> 0.56f }
+    if (file == null) { Backdrop(g.picture()); if (Settings.previews && play) Preview(g, Modifier.fillMaxWidth().fillMaxHeight(if (wide) 1f else part)); return }
     Sway.Run(deep)
     Box(Modifier.fillMaxSize().background(Night).clipToBounds()) {
         if (!wide) Backdrop(file)
         // Upright the picture has the upper half and melts into the page below it.
         Box(
-            Modifier.fillMaxWidth().fillMaxHeight(if (wide) 1f else 0.56f).then(if (wide) Modifier else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+            Modifier.fillMaxWidth().fillMaxHeight(if (wide) 1f else part).then(if (wide) Modifier else Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
             }).clipToBounds(),
@@ -106,6 +119,9 @@ fun Scene(game: GameEntry?, wide: Boolean, play: Boolean) {
         if (wide) {
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Night.copy(alpha = 0.72f), 0.55f to Night.copy(alpha = 0.12f), 1f to Night.copy(alpha = 0.2f))))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Night.copy(alpha = 0.35f), 0.25f to Color.Transparent, 0.5f to Night.copy(alpha = 0.15f), 1f to Night.copy(alpha = 0.92f))))
+            // Where covers or names stand on it, the picture steps back.
+            if (layout == GameLayout.ROWS) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 0.62f to Night.copy(alpha = 0.72f), 1f to Night.copy(alpha = 0.85f))))
+            if (layout == GameLayout.LIST) Box(Modifier.fillMaxSize().background(side(0.26f to Night.copy(alpha = 0.85f), 0.44f to Night.copy(alpha = 0.5f), 0.66f to Color.Transparent)))
         } else Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Night.copy(alpha = 0.4f), 0.14f to Color.Transparent, 0.4f to Color.Transparent, 0.62f to Night.copy(alpha = 0.55f))))
     }
 }
@@ -126,7 +142,7 @@ private fun online(c: android.content.Context): Boolean {
 /** The game's trailer, starting a second after the game is chosen, fading in with its first picture. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun Preview(game: GameEntry, modifier: Modifier) {
+internal fun Preview(game: GameEntry, modifier: Modifier) {
     val context = LocalContext.current
     val sound = Settings.previewSound
     var ready by remember(game.id, game.clip) { mutableStateOf(false) }

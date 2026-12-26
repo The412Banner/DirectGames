@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "บันทึกไว้ใน DirectGames/Presets แล้ว",
 "This game uses EA's anti-cheat, which does not work here": "เกมนี้ใช้ระบบกันโกงของ EA ซึ่งใช้งานที่นี่ไม่ได้",
 "Pin": "ปักหมุด",
-"Unpin": "เลิกปักหมุด"
+"Unpin": "เลิกปักหมุด",
+"Shelf": "ชั้นวาง",
+"Rows": "แถว",
+"Wall": "ผนัง",
+"List": "รายการ",
+"Showcase": "โชว์เคส",
+"Continue": "เล่นต่อ"
 }

@@ -1114,6 +1114,16 @@ class CoreTest {
         } finally { Identity.phone = before }
     }
 
+    @Test fun `letters find their games`() {
+        assertEquals("##AEZ##", listOf("33 Immortals", "", "avowed", "Électrique", "Zoo", "龍", "™").map(Letters::of).joinToString(""))
+        // Two installed games stand in front, out of order.
+        val names = listOf("Zoo", "Balatro", "33 Immortals", "Absolum", "Avowed", "Éclair", "Halo", "Noita")
+        fun at(c: Char) = Letters.find(names, 2, c)
+        assertEquals(listOf(2, 3, 5, 5, 6, 7, 7), listOf('#', 'A', 'B', 'E', 'F', 'N', 'Z').map(::at))
+        assertEquals(-1, Letters.find(names, 8, 'A'))
+        assertEquals(GameLayout.SHELF, GameLayout.of("what a later version has"))
+    }
+
     /** What the pages show has to be in the list; a new text without translations is noticed here. */
     @Test fun `every text of the pages is in the list`() {
         val all = words("en").keys

@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "تم الحفظ في DirectGames/Presets",
 "This game uses EA's anti-cheat, which does not work here": "تستخدم هذه اللعبة نظام مكافحة الغش من EA، وهو لا يعمل هنا",
 "Pin": "تثبيت",
-"Unpin": "إلغاء التثبيت"
+"Unpin": "إلغاء التثبيت",
+"Shelf": "رف",
+"Rows": "صفوف",
+"Wall": "جدار",
+"List": "قائمة",
+"Showcase": "عرض",
+"Continue": "متابعة"
 }

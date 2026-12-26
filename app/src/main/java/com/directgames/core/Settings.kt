@@ -199,6 +199,14 @@ object Settings {
         get() = data.optString("art").ifEmpty { "3d" }
         set(v) = set("art", v)
 
+    /** How the library looks, sideways ([wide]) and upright. */
+    fun gameLayout(wide: Boolean) = GameLayout.of(data.optString(if (wide) "gamesWide" else "gamesTall"))
+    fun setGameLayout(wide: Boolean, v: GameLayout) = set(if (wide) "gamesWide" else "gamesTall", v.name.takeIf { v != GameLayout.SHELF })
+
+    /** Whether a layout shows its bar of letters. */
+    fun letters(l: GameLayout) = l.letters && data.optBoolean("letters${l.name}", true)
+    fun setLetters(l: GameLayout, v: Boolean) = set("letters${l.name}", if (v) null else false)
+
     /** Trailers behind the chosen game. */
     var previews: Boolean
         get() = data.optBoolean("previews")

@@ -97,10 +97,13 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         File("build/shots").apply { mkdirs() }.resolve("home-$name-$what.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
+    /** A store that is not chosen shows only its sign. */
+    private fun store(name: String) { rule.onAllNodes(hasContentDescription(w(name)) and hasClickAction()).onFirst().performClick(); rule.waitForIdle() }
+
     @Test fun `all pages`() {
         shot("games")
-        rule.onAllNodesWithText("GOG").onFirst().assertExists()
-        rule.onAllNodesWithText("Epic").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("GOG").assertExists()
+        store("Epic")
         shot("epic")
         // What is not installed is installed from its page.
         rule.onAllNodesWithText("Install").assertCountEquals(0)
@@ -111,7 +114,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
     }
 
     @Test fun `Xbox drops down its kinds, and a game says how it is played`() {
-        fun chip() = rule.onNode(hasText("Xbox", substring = true) and hasText("▾", substring = true)).performClick().also { rule.waitForIdle() }
+        fun chip() = rule.onNode(hasClickAction() and (hasContentDescription("Xbox") or hasText("Xbox", substring = true) and hasText("▾", substring = true))).performClick().also { rule.waitForIdle() }
         fun page(game: String, vararg has: String) {
             rule.onNodeWithContentDescription(game).run { performScrollTo(); performClick() }; rule.waitForIdle()
             rule.onNodeWithText("Details").performClick(); rule.waitForIdle()
@@ -142,6 +145,77 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onAllNodesWithText("Installed").onFirst().performClick(); rule.waitForIdle(); shot("xbox-kept")
         rule.onNodeWithContentDescription("Halo 5").assertExists(); rule.onNodeWithContentDescription("Forza Horizon 5").assertDoesNotExist()
         Settings.streams = emptyMap()
+    }
+
+    /** Sixty streamed games of many letters, and wide pictures for the first ones. */
+    private fun many() {
+        val names = listOf("33 Immortals", "9 Kings") + (0 until 58).map { i -> "${'A' + i * 26 / 58}${listOf("bsolum", "vowed", "quarium of the Old Kings", "round")[i % 4]} ${i + 1}" }
+        val all = names.mapIndexed { i, n -> Owned(StoreId.XBOX, JSONObject().put("app", "m$i").put("title", n).put("data", JSONObject("""{"content":"x","access":"gamepass","cloud":${if (i % 5 == 4) "null" else "\"C$i\""}}"""))) }
+        Shelf.owned[StoreId.XBOX] = all
+        for ((i, o) in all.withIndex()) art(Shelf.entry(o).cover, 200, 300, android.graphics.Color.HSVToColor(floatArrayOf(i * 47f % 360, 0.7f, 0.8f)), 0xFF111827.toInt())
+        for (i in 0..12) Shelf.entry(all[i]).art.writeBytes(scenery(1280, 720, i))
+        Library.load().first { it.id == "g1" }.art.writeBytes(scenery(1920, 620, 1)); Library.load().first { it.id == "g2" }.art.writeBytes(scenery(1920, 620, 2))
+        rule.waitForIdle()
+    }
+
+    private fun layout(name: String) { rule.onNodeWithContentDescription("Layout").performClick(); rule.waitForIdle(); rule.onNodeWithText(name).performClick(); rule.waitForIdle(); rule.onNodeWithText("✕").performClick(); rule.waitForIdle() }
+
+    @Test fun `the library has five layouts`() {
+        many()
+        try {
+            rule.onNodeWithContentDescription("Layout").performClick(); rule.waitForIdle(); shot("layouts")
+            for (l in GameLayout.entries) rule.onNodeWithText(l.title).assertExists()
+            // Only what the phone is held like now changes.
+            rule.onNodeWithText("Rows").performClick(); rule.waitForIdle()
+            assertEquals(listOf(GameLayout.ROWS, GameLayout.SHELF), listOf(name == "wide", name != "wide").map(Settings::gameLayout))
+            rule.onNodeWithText("A–Z").assertDoesNotExist()
+            rule.onNodeWithText(if (name == "wide") "Portrait" else "Landscape").performClick(); rule.waitForIdle(); shot("layouts-other")
+            rule.onNodeWithText("A–Z").assertExists()
+            rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+            for (l in GameLayout.entries) {
+                val n = l.name.lowercase()
+                layout(l.title); settle(); shot("$n-all")
+                for (t in listOf("Play", "Options", "Details")) if (t != "Options" || name == "wide" || l != GameLayout.WALL) fits(t)
+                store("Xbox"); press(android.view.KeyEvent.KEYCODE_BACK); settle(); shot("$n-xbox")
+                rule.onAllNodesWithText("Stream").onFirst().assertIsDisplayed()
+                rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("All")); rule.waitForIdle()
+                rule.onAllNodesWithText("All").onFirst().performClick(); rule.waitForIdle()
+            }
+        } finally { for (w in listOf(true, false)) Settings.setGameLayout(w, GameLayout.SHELF) }
+    }
+
+    @Test fun `letters bring the games`() {
+        many()
+        try {
+            store("Xbox"); press(android.view.KeyEvent.KEYCODE_BACK)
+            for (l in listOf(GameLayout.SHELF, GameLayout.WALL, GameLayout.LIST)) {
+                layout(l.title)
+                rule.onNodeWithText("M").performClick(); rule.waitForIdle(); settle(); shot("letter-${l.name.lowercase()}")
+                assertTrue(l.title, rule.onAllNodes(hasText("M", substring = true) or hasContentDescription("M", substring = true)).fetchSemanticsNodes().size > 1)
+                // The triggers go on from there.
+                rule.runOnUiThread { scene.onActivity { it.turn.intValue++ } }; rule.waitForIdle(); settle()
+                val now = Shelf.owned[StoreId.XBOX]!!.map { it.title }.first { it.startsWith("N") }
+                rule.waitUntil(5_000) { rule.onAllNodes(hasText(now) or hasContentDescription(now)).fetchSemanticsNodes().isNotEmpty() }
+                // Without them, for this layout alone.
+                rule.onNodeWithContentDescription("Layout").performClick(); rule.waitForIdle(); rule.onNodeWithText("A–Z").performClick(); rule.waitForIdle(); rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+                assertEquals(false, Settings.letters(l)); rule.onNodeWithText("Q").assertDoesNotExist(); shot("letterless-${l.name.lowercase()}")
+            }
+        } finally { for (l in GameLayout.entries) Settings.setLetters(l, true); for (w in listOf(true, false)) Settings.setGameLayout(w, GameLayout.SHELF) }
+    }
+
+    @Test fun `the showcase with a controller`() {
+        many()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        try {
+            layout("Showcase")
+            fun on(n: String) = rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and hasContentDescription(n)).fetchSemanticsNodes().isNotEmpty() }
+            on("DiRT Showdown")
+            press(android.view.KeyEvent.KEYCODE_DPAD_RIGHT); settle(); on("Streets of Rage Remake"); shot("showcase-next")
+            press(android.view.KeyEvent.KEYCODE_DPAD_DOWN); rule.onNodeWithText("Play").assertIsFocused()
+            press(android.view.KeyEvent.KEYCODE_DPAD_UP); on("Streets of Rage Remake")
+            press(android.view.KeyEvent.KEYCODE_DPAD_LEFT); settle(); on("DiRT Showdown")
+            press(android.view.KeyEvent.KEYCODE_DPAD_LEFT); settle(); on("DiRT Showdown")
+        } finally { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true); for (w in listOf(true, false)) Settings.setGameLayout(w, GameLayout.SHELF) }
     }
 
     private fun speaks(l: String) { com.directgames.core.Words.take(l, File("src/main/text/words/$l.json").readText()); rule.waitForIdle() }
@@ -228,7 +302,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         SteamServers.take(JSONObject("""{"chosen":"","fastest":{"id":"fra1","ms":38},"places":[{"id":"iad1","country":"US","city":"Virginia"},{"id":"fra1","country":"DE","city":"Frankfurt"},{"id":"lhr1","country":"GB","city":"London"},{"id":"sgp1","country":"SG","city":"Singapore"},{"id":"dxb1","country":"AE","city":"Dubai"},{"id":"tyo1","country":"JP","city":"Tokyo"},{"id":"lim1","country":"PE","city":"Lima"}]}"""))
         SteamServers.took(JSONObject("""{"iad1":126,"fra1":38,"lhr1":57,"sgp1":171,"tyo1":264}""")); SteamServers.says("open")
         rule.onNodeWithContentDescription("Steam connection").assertDoesNotExist()
-        rule.onAllNodesWithText("Steam").onFirst().performClick(); rule.waitForIdle(); shot("cog")
+        store("Steam"); shot("cog")
         rule.onNodeWithContentDescription("Steam connection").performClick(); rule.waitForIdle(); shot("connection")
         for (t in listOf("Test servers", "Test network", "Good for online games", "Frankfurt, 38 ms")) rule.onNodeWithText(t).assertExists()
         rule.onNodeWithText("Server").performClick(); rule.waitForIdle(); shot("connection-servers")
@@ -450,7 +524,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         Canvas(sign).drawText("ALAN WAKE", 0f, 150f, Paint().apply { color = 0xFFFFFFFF.toInt(); textSize = 112f; isFakeBoldText = true })
         Shelf.entry(o).logo.outputStream().use { sign.compress(Bitmap.CompressFormat.PNG, 90, it) }
         rule.waitForIdle()
-        rule.onAllNodesWithText(w("Epic")).onFirst().performClick(); rule.waitForIdle()
+        store("Epic")
         // Its logo, and below that its cover.
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Alan Wake").fetchSemanticsNodes().size == 2 }
         rule.onAllNodesWithContentDescription("Alan Wake").onLast().performClick(); rule.waitForIdle()

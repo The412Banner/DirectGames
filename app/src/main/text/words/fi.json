@@ -871,5 +871,11 @@
 "Saved in DirectGames/Presets": "Tallennettu: DirectGames/Presets",
 "This game uses EA's anti-cheat, which does not work here": "Tämä peli käyttää EA:n huijauksenestoa, joka ei toimi täällä",
 "Pin": "Kiinnitä",
-"Unpin": "Irrota"
+"Unpin": "Irrota",
+"Shelf": "Hylly",
+"Rows": "Rivit",
+"Wall": "Seinä",
+"List": "Luettelo",
+"Showcase": "Näyteikkuna",
+"Continue": "Jatka"
 }
