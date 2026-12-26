@@ -10,6 +10,11 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 - App: a row "EA" under Stores; games with __Installer/installerdata.xml from Steam or added by hand start this way by themselves, without Steam's client; without an EA account the sign-in comes first. ea.log in the game's logs, without passes and names.
 - Tests: 19 in Rust with an EA server and a game played by the tests; checksums and helper programs byte for byte as in DroidDeck.
 - Open: cloud saves of EA, EA's own library as a store, copies from Epic, starting without a connection.
+## 2026-12-25 6:45 PM EST: Mali with PanVK: scrambled picture with an effect on (fix/mali-effects, not yet proven on his phone)
+- Babizi's logs and video of 0.7.1 (Mali-G57, PanVK): Crysis 2 runs in DirectX 11 at 48 to 60 a second, but the picture is dots and stripes. It is his only game with an effect on (Deband 100). A picture with an effect, upscaling or made-up frames goes through dgscreen's own display buffers, and these were still laid out compressed; only the game's own buffers (dgvk) got plain rows in 94911a50.
+- Now one rule for both, dgdriver::plain. screen.log says "buffers in plain rows".
+- Same logs: Bad Company 2 runs (17242 pictures in 229 s), Black and Tomb Raider work, by his word. Modern Warfare 3 gets past the network list of 0.7 and now stands still after ddraw.dll brought in dxwrapper.dll (DirectDraw wrapper "DirectX 7 to 9"); to try: wrapper None.
+- His copy of Delta Force Xtreme 2 starts a hidden program from Temp in every run, which downloads and tries to run files; TombRaider.exe had grown by 16,896 bytes after each such run. A file virus, very likely.
 
 ## 2026-12-25 5:30 PM EST: 0.7.1 (owner, 5:24 PM: put it on main and release); Brawlhalla online, Steam connection page, dead IPv6
 - **Brawlhalla solved**, owner on the Red Magic, 5:21 PM (c9afebc1, sha b25b60bc). It asks GetBestInterfaceEx, Wine's nsiproxy.sys reads /proc/net/route for that, and Android refuses the file: error 50, "Incorrect Version". ip.c now builds the routes from the addresses (UDP connect and getifaddrs, with DG_GATEWAY from the app). DroidDeck 0.8 shows the same on this phone; Bannerlator's Wine reads the same file. This corrects the entry below, which had ruled out everything on our side.

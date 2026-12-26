@@ -149,15 +149,19 @@ impl Buffer {
         (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
     }
 
-    /// A buffer the graphics chip draws and the display shows.
-    pub fn rendered(width: u32, height: u32) -> Option<Self> {
+    /// A buffer the graphics chip draws and the display shows; [plain]: in plain rows, see dgdriver::plain.
+    pub fn rendered(width: u32, height: u32, plain: bool) -> Option<Self> {
         const GPU: u64 = 1 << 8 | 1 << 9;
         const DISPLAY: u64 = 1 << 11;
-        let tests = if std::env::var_os("DG_SHOTS").is_some() { 3 } else { 0 };
-        let d = BufferDesc { width, height, layers: 1, format: 1, usage: GPU | DISPLAY | tests, ..Default::default() };
-        let mut b = std::ptr::null_mut();
-        // SAFETY: valid description and place for the result.
-        (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
+        const CPU_READ_SOMETIMES: u64 = 2;
+        let more = if std::env::var_os("DG_SHOTS").is_some() { 3 } else if plain { CPU_READ_SOMETIMES } else { 0 };
+        let make = |more| {
+            let d = BufferDesc { width, height, layers: 1, format: 1, usage: GPU | DISPLAY | more, ..Default::default() };
+            let mut b = std::ptr::null_mut();
+            // SAFETY: valid description and place for the result.
+            (unsafe { AHardwareBuffer_allocate(&d, &mut b) } == 0).then_some(Buffer(b))
+        };
+        make(more).or_else(|| if more == 0 { None } else { make(0) })
     }
 
     pub fn raw(&self) -> *mut c_void { self.0 }
