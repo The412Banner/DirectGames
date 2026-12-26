@@ -91,11 +91,11 @@ private val LocalInset = compositionLocalOf { 0.dp }
 
 /** Lines that are seldom needed, folded into one. */
 @Composable
-fun Fold(title: String, value: String, content: @Composable () -> Unit) {
+fun Fold(title: String, value: String, inset: Boolean = true, content: @Composable () -> Unit) {
     val picks = LocalPicks.current
     val open = picks.unfolded[title] == true
     Line(title, value, open = open) { picks.unfolded[title] = !open; picks.open = null }
-    if (open) CompositionLocalProvider(LocalInset provides 14.dp) { content() }
+    if (open) CompositionLocalProvider(LocalInset provides if (inset) 14.dp else 0.dp) { content() }
 }
 
 private val ROW = 46.dp

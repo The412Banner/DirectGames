@@ -42,7 +42,7 @@ internal fun PresetSheet(start: OwnPresets.Own, kept: Boolean, onClose: () -> Un
         // Another start takes all its values with it.
         Pick("Starts from", Presets.all(start.engine).map { Option(it.title, it.id) }, from) { id -> from = id; values = Presets.all(start.engine).first { it.id == id }.environment }
         for (k in knobs) if (k.first) line(k)
-        Fold("More", "") { for (k in knobs) if (!k.first) line(k) }
+        Fold("More", "", inset = false) { for (k in knobs) if (!k.first) line(k) }
     }
 }
 
