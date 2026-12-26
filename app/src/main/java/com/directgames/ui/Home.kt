@@ -118,6 +118,7 @@ fun Home(activity: MainActivity) {
     LaunchedEffect(front?.id) { val g = front; if (g != null && g.exe.isEmpty() && g.origin != null && Settings.art != "off" && !g.art.isFile) { delay(500); withContext(Shelf.few) { Shelf.fetch(g, true) } } }
     var looks by remember { mutableIntStateOf(0) }
     var layouts by remember { mutableStateOf(false) }
+    var back by remember { mutableIntStateOf(0) }
     var installing by remember { mutableStateOf<Owned?>(null) }
     var loading by remember { mutableStateOf(false) }
     var updating by remember { mutableStateOf(false) }
@@ -190,7 +191,7 @@ fun Home(activity: MainActivity) {
                         0 -> key(filter, search, if (filter == StoreId.XBOX.name) kind else "", layout) {
                             val g = Games(list, own, front, wide, clouds, filter == ALL && search.isEmpty(), if (games.isEmpty() && filters.size == 1) "Add your first game" else "No games found", plays,
                                 { shown = it.id }, { files { adding = true } }, { play(it) }, { details = it.id }, { if (it.here) options = it })
-                            GamesPage(g, layout, remember(looks) { Settings.letters(layout) }, activity.turn.intValue)
+                            GamesPage(g, layout, remember(looks) { Settings.letters(layout) }, activity.turn.intValue, back)
                         }
                         1 -> StoresPage(activity) { s -> page = 0; filter(s.name) }
                         2 -> SavesPage(activity, games.filter { it.app == null }, { files(it) }) { reload() }
@@ -201,7 +202,7 @@ fun Home(activity: MainActivity) {
             }
         }
     }
-    if (layouts) GameLayoutSheet(androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }, { looks++ }) { layouts = false }
+    if (layouts) GameLayoutSheet(androidx.compose.ui.platform.LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }, { looks++ }) { layouts = false; back++ }
     if (adding) AddGame({ adding = false }) { reload() }
     details?.let { id ->
         val o = owned.filterNotNull().flatten().firstOrNull { Shelf.id(it) == id }
@@ -266,7 +267,7 @@ private fun Filters(all: List<String>, now: String, search: String, count: Int, 
                 val on = f == now
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (s == StoreId.XBOX) Box {
-                        chip(if (on) s.short + (if (kind != ALL) ": " + Words.of(kind) else "") + "  ▾" else null, s.picture, on, s.short.takeIf { !on }, "$count".takeIf { on }) { onPick(f); open = true }
+                        chip(if (on) s.short + (if (kind != ALL) ": " + Words.of(kind) else "") else null, s.picture, on, s.short.takeIf { !on }, "$count  ▾".takeIf { on }) { onPick(f); open = true }
                         Kinds(open, kind, kinds, { open = false }) { open = false; onKind(it) }
                     } else chip(if (on || s == null) s?.short ?: f else null, s?.picture, on, s?.short.takeIf { !on }, "$count".takeIf { on }) { onPick(f) }
                     if (s == StoreId.STEAM && on) Cog(onClick = onCog)
@@ -299,7 +300,7 @@ internal fun Title(game: GameEntry?, wide: Boolean, height: Dp, none: String) {
     val side = if (wide) Alignment.CenterStart else Alignment.Center
     Box(Modifier.fillMaxWidth().height(height).floating(Settings.art == "3d" && moving(), 7f, 5f), contentAlignment = side) {
         if (logo != null) Image(logo, game?.name, Modifier.fillMaxHeight().widthIn(max = 340.dp), alignment = side, contentScale = ContentScale.Fit)
-        else Text(game?.name ?: none, style = if (height > 60.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, textAlign = if (wide) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        else Text(game?.name ?: none, Modifier.align(if (wide) Alignment.BottomStart else Alignment.BottomCenter), style = if (height > 60.dp) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Color.White, textAlign = if (wide) TextAlign.Start else TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

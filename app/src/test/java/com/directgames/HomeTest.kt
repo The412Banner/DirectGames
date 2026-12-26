@@ -98,7 +98,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
     }
 
     /** A store that is not chosen shows only its sign. */
-    private fun store(name: String) { rule.onAllNodes(hasContentDescription(w(name)) and hasClickAction()).onFirst().performClick(); rule.waitForIdle() }
+    private fun store(name: String) { rule.onAllNodes((hasContentDescription(w(name)) or hasText(w(name))) and hasClickAction()).onFirst().performClick(); rule.waitForIdle() }
 
     @Test fun `all pages`() {
         shot("games")
@@ -114,7 +114,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
     }
 
     @Test fun `Xbox drops down its kinds, and a game says how it is played`() {
-        fun chip() = rule.onNode(hasClickAction() and (hasContentDescription("Xbox") or hasText("Xbox", substring = true) and hasText("▾", substring = true))).performClick().also { rule.waitForIdle() }
+        fun chip() = rule.onNode(hasClickAction() and (hasContentDescription("Xbox") or (hasText("Xbox", substring = true) and hasText("▾", substring = true)))).performClick().also { rule.waitForIdle() }
         fun page(game: String, vararg has: String) {
             rule.onNodeWithContentDescription(game).run { performScrollTo(); performClick() }; rule.waitForIdle()
             rule.onNodeWithText("Details").performClick(); rule.waitForIdle()
@@ -194,7 +194,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
                 assertTrue(l.title, rule.onAllNodes(hasText("M", substring = true) or hasContentDescription("M", substring = true)).fetchSemanticsNodes().size > 1)
                 // The triggers go on from there.
                 rule.runOnUiThread { scene.onActivity { it.turn.intValue++ } }; rule.waitForIdle(); settle()
-                val now = Shelf.owned[StoreId.XBOX]!!.map { it.title }.first { it.startsWith("N") }
+                val now = Shelf.owned[StoreId.XBOX]!!.map { it.title }.filter { it.startsWith("N") }.min()
                 rule.waitUntil(5_000) { rule.onAllNodes(hasText(now) or hasContentDescription(now)).fetchSemanticsNodes().isNotEmpty() }
                 // Without them, for this layout alone.
                 rule.onNodeWithContentDescription("Layout").performClick(); rule.waitForIdle(); rule.onNodeWithText("A–Z").performClick(); rule.waitForIdle(); rule.onNodeWithText("✕").performClick(); rule.waitForIdle()

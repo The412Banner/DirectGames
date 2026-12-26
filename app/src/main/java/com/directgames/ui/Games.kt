@@ -113,7 +113,10 @@ private class Aim(at: Int) {
 
     @Composable
     fun Follow(scroll: suspend (Int) -> Unit) = LaunchedEffect(times) {
-        if (times > 0) { scroll(at); withFrameNanos { }; runCatching { focus.requestFocus() } }
+        if (times == 0) return@LaunchedEffect
+        scroll(at)
+        // What has just come into sight can be chosen a moment later.
+        repeat(8) { withFrameNanos { }; if (runCatching { focus.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(40) }
     }
 }
 
@@ -121,9 +124,9 @@ private val COVER = RoundedCornerShape(16.dp)
 private val SMALL = RoundedCornerShape(13.dp)
 private val PLAIN = Color(0xFF151C2E)
 
-/** The library in the layout the user has chosen. [turn] goes up and down with the controller's triggers: to the next letter. */
+/** The library in the layout the user has chosen. [turn] goes up and down with the controller's triggers: to the next letter. [back] goes up when the controller has to come back to the games. */
 @Composable
-internal fun GamesPage(g: Games, layout: GameLayout, letters: Boolean, turn: Int) {
+internal fun GamesPage(g: Games, layout: GameLayout, letters: Boolean, turn: Int, back: Int) {
     val aim = remember { Aim(g.at.coerceAtLeast(0)) }
     FocusFirst(aim.focus, g.all.isEmpty())
     // A few games are found without it, and the installed ones are not in order of letters.
@@ -141,6 +144,8 @@ internal fun GamesPage(g: Games, layout: GameLayout, letters: Boolean, turn: Int
         val next = if (step > 0) Letters.ALL.drop(at + 1).firstOrNull { it in there } else Letters.ALL.take(maxOf(at, 0)).lastOrNull { it in there }
         if (next != null) jump(Letters.find(names, g.own, next)) else if (step < 0) jump(0)
     }
+    var was by remember { mutableIntStateOf(back) }
+    LaunchedEffect(back) { if (back != was) { was = back; if (g.at >= 0) aim.to(g.at) } }
     val signs = @Composable { modifier: Modifier, upright: Boolean -> LetterBar(now, there, upright, modifier) { jump(Letters.find(names, g.own, it)) } }
     BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { e -> if (e.key == Key.ButtonStart && g.front != null) { if (e.type == KeyEventType.KeyUp) g.onDetails(g.front); true } else false }) {
         when (layout) {
@@ -208,6 +213,7 @@ private fun RowsView(g: Games, aim: Aim, height: Dp) {
     val bands = remember(g.all, g.own, g.whole) { bands(g) }
     val first = remember { bands.indexOfFirst { aim.at in it.from }.coerceAtLeast(0) }
     val list = rememberLazyListState(first)
+    aim.Follow { }
     val scope = rememberCoroutineScope()
     val head = height > 300.dp
     val cover = if (g.wide) (height * 0.29f).coerceIn(110.dp, 160.dp) else (height * 0.21f).coerceIn(130.dp, 190.dp)
@@ -340,6 +346,7 @@ private fun ShowcaseView(g: Games, aim: Aim, width: Dp, height: Dp) {
         launch { pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) { way?.cancel(); finger = true } } }
         snapshotFlow { pager.isScrollInProgress to pager.settledPage }.collect { (moves, page) -> if (!moves && finger) { finger = false; moved(page) } }
     }
+    aim.Follow { }
     val buttons = remember { FocusRequester() }
     val strip = g.wide && height > 330.dp
     val low = if (g.wide) (if (strip) 100.dp else 14.dp) else 172.dp
@@ -605,7 +612,7 @@ private fun LetterBar(now: Char?, there: Set<Char>, upright: Boolean, modifier: 
     }
     BoxWithConstraints(modifier) {
         val letter = ((if (upright) maxHeight else maxWidth) / Letters.ALL.length).value
-        val size = minOf(if (upright) letter * 0.82f else letter * 0.6f, 12.5f)
+        val size = minOf(if (upright) letter * 0.82f else letter * 0.8f, 12.5f)
         if (upright) Column(touch.fillMaxSize()) { for (c in Letters.ALL) sign(c, Modifier.fillMaxWidth().weight(1f), size) }
         else Row(Modifier.fillMaxSize(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             if (keys) KeySign("L2")
