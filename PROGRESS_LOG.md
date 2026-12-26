@@ -2,7 +2,13 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
-
+## 2026-12-26 1:00 AM EST: Steam offline, and one path for mod loaders (feat/steam-offline, not merged)
+- Why: Castle Crashers (IIIap) carries Steam's own copy protection and wants the real Steam; owner: a switch that starts SteamLite offline even with internet, only after one online start. Dante: GTA 4's mods work in Bannerlator, not here.
+- "Start offline" in the start sheet and the game's Steam lines; ready once Steam's client has kept its pass, its home settings and its receipt for this game, otherwise a note asks for one online start. Uses Steam's own offline mode; needs SteamLite agent p13 (Bannerlator branch feat/steamlite-offline, NOT published). With an older SteamLite the app looks for a new one at once and otherwise refuses, so it never goes online by mistake.
+- Odin, dc30af23 with p13 put in by hand, Left 4 Dead 2: online start runs; offline with internet runs ("BLoggedOn=0"); offline with the app's internet cut (iptables, both IPv4 and IPv6) runs. A start while another game still closes is refused; that is no offline fault.
+- Mods: the program was named Z:\storage\..., its working folder G:\...; Ultimate ASI Loader compares both and left the update folder out. Programs now start by the drive letter Wine names the folder with (not EA and Ubisoft, whose helpers set both). Proven with a test program; DiRT Showdown, Balatro, Streets of Rage Remake (all "G:\") and Trackmania still start. GTA 4 with mods is NOT proven, Dante tests.
+- Local Rust tests: three of EA fail on the phone with and without this work (/proc/net/tcp is hidden there).
+- Open: owner's word for SteamLite v15 and for main.
 
 ## 2026-12-26 12:12 AM EST: Ubisoft's games without Ubisoft Connect (feat/ubisoft)
 - Why: Trackmania from Steam says "Ubisoft Connect is not currently installed". Owner: do it as with EA, with what DroidDeck has.
