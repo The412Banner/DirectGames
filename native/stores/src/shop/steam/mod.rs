@@ -105,6 +105,8 @@ impl Shop for Steam {
                 if s.online() { s.renew(); }
                 Ok(json!({ "name": s.text("name"), "id": s.text("id"), "token": s.text("token") }))
             }
+            // Whether a game can start with Steam's client but without its servers.
+            "offline" => Ok(json!(super::steam_start::offline_ready(text(args, "prefix").as_ref(), s.text("id").parse().unwrap_or(0), app(args)?))),
             "ended" => { self.end(true); Ok(Value::Null) }
             "pause" => { self.pause(); Ok(Value::Null) }
             "resume" => self.resume().map(|_| Value::Null),

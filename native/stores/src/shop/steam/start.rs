@@ -36,12 +36,15 @@ impl Steam {
         let app = if f.app > 0 { f.app } else { start.app.parse().unwrap_or(0) };
         let how = start.options.get("start").and_then(Value::as_str).filter(|h| !h.is_empty()).unwrap_or("lite").to_string();
         let lite = how == "lite";
+        // Steam's client needs no server then, and the account stays with us.
+        let offline = lite && start.on("offline", false);
+        if offline && !go::offline_ready(&start.prefix, self.me().ok_or(Wrong::SignedOut)?.id, app) { return Err(super::super::says(go::NOT_READY)); }
         // Steam's client starts a game only when it believes these to be installed; Wine has its own.
         let parts = if lite && !f.redist.is_empty() { self.lib.info(&self.s, info::REDIST, false).ok().map(|i| (info::build(&i), info::shared(&i, &f.redist))) } else { None };
         let input = match start.options.get("input").and_then(Value::as_str) { Some("on") => Input::On, Some("off") => Input::Off, _ => Input::Auto };
         let (actions, kind) = if lite && input != Input::Off { self.lib.info(&self.s, app, false).map(|i| info::controller(&i)).unwrap_or_default() } else { Default::default() };
         let game = Game {
-            servers: if lite { self.s.near() } else { vec![] }, parts, controller: Controller { input, actions, kind },
+            servers: if lite && !offline { self.s.near() } else { vec![] }, parts, controller: Controller { input, actions, kind },
             app, title: f.title, folder: f.dir, depots: f.depots, vac: f.vac, language: if lite { f.client_language } else { f.language.clone() }, shared: f.sources.into_iter().map(|s| (s.0, s.1)).collect(), achievements: f.achievements.clone(), dlc: f.dlc,
         };
         let (social, all, language) = (self.social.clone(), f.achievements, f.language);
@@ -63,11 +66,11 @@ impl Steam {
         }));
         match how.as_str() {
             "lite" => {
-                if self.s.online() { self.s.renew(); }
+                if self.s.online() && !offline { self.s.renew(); }
                 let me = self.me().ok_or(Wrong::SignedOut)?;
                 go::lite(start, &me, &game, self.s.social(), watch.port, task)?;
                 // Two sign-ins with one account would push each other out.
-                self.pause();
+                if !offline { self.pause(); }
             }
             "goldberg" => go::goldberg(start, self.me().as_ref(), &game, task)?,
             _ => go::unpatch(&start.folder)?,
@@ -100,6 +103,7 @@ fn said(what: &str, v: &Value) -> (String, bool) {
     match what {
         "started" => ("Signing in to Steam".into(), false),
         "logged_in" => ("Starting with Steam".into(), false),
+        "login_failed" if v["reason"] == "OfflineNotReady" => (go::NOT_READY.into(), true),
         "login_failed" => (format!("Steam did not accept the sign-in ({})", v["eresult"].as_i64().unwrap_or(0)), true),
         // It is then started without Steam's help, under the same sign-in.
         "launch_refused" => ("Starting the game directly".into(), false),

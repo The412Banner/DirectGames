@@ -204,7 +204,7 @@ fun Home(activity: MainActivity) {
     if (connection) ConnectionSheet { connection = false }
     waiting?.let { g -> val s = asks(g)!!; SignInSheet(activity, s, { waiting = null }) { waiting = null; signer.launch(Dispatchers.IO) { Shelf.signedIn(s) }; GameActivity.open(activity, g) } }
     if (searching) TextSheet("Search", search, { searching = false }) { search = it; shown = null; searching = false }
-    starting?.let { g -> StartSheet(g, { starting = null }) { how -> starting = null; reload(); GameActivity.open(activity, g, how = how) } }
+    starting?.let { g -> StartSheet(activity, g, { starting = null }) { how, offline -> starting = null; reload(); GameActivity.open(activity, g, how = how, offline = offline) } }
 }
 
 /** It can be played now. */

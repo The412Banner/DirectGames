@@ -50,8 +50,8 @@ class GameActivity : ComponentActivity() {
         private const val CLOSING = "Closing the game"
 
         /** Starts [game], or [program] in the game's Windows folder, or only its [desktop]. */
-        fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false, /** How a Steam game starts this time. */ how: String? = null) =
-            context.startActivity(Intent(context, GameActivity::class.java).putExtra("how", how).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
+        fun open(context: Context, game: GameEntry, program: java.io.File? = null, desktop: Boolean = false, /** How a Steam game starts this time. */ how: String? = null, offline: Boolean = false) =
+            context.startActivity(Intent(context, GameActivity::class.java).putExtra("how", how).putExtra("offline", offline).putExtra("game", game.id).putExtra("program", program?.path).putExtra("desktop", desktop))
     }
 
     var game by mutableStateOf<GameEntry?>(null); private set
@@ -95,7 +95,7 @@ class GameActivity : ComponentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }?.let { g -> val how = intent.getStringExtra("how"); if (how == null) g else g.copy(origin = g.origin?.copy(options = g.origin.options + ("start" to how))) }
+        val entry = Library.load().firstOrNull { it.id == intent.getStringExtra("game") }?.let { g -> val how = intent.getStringExtra("how"); if (how == null) g else g.copy(origin = g.origin?.copy(options = g.origin.options + ("start" to how) + ("offline" to if (intent.getBooleanExtra("offline", false)) "on" else "off"))) }
         if (entry == null) { finish(); return }
         game = entry
         Handling.now = Handling.of(entry)

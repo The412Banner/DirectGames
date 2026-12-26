@@ -58,6 +58,18 @@ fn plain(s: &str) -> String {
 
 // ---- SteamLite
 
+pub const NOT_READY: &str = "Start this game online once first. After that it can also start offline";
+
+/// Whether Steam's client has kept what it wants for a start without its servers: its pass for the account
+/// and its receipt for the game. It puts both into this game's Windows when it is signed in there.
+pub fn offline_ready(prefix: &Path, id: u64, app: u32) -> bool {
+    let own = prefix.join(format!("drive_c/Program Files (x86)/Steam/userdata/{}/config/localconfig.vdf", id as u32));
+    let Some(v) = fs::read(own).ok().and_then(|b| crate::vdf::parse_text(&b)) else { return false };
+    let has = |block: &str, key: &str| v.child(block).and_then(|b| b.child(key)).is_some_and(|n| !n.as_string("").is_empty());
+    has("Offline", "Ticket") && has("Offline", "Signature") && has("ParentalSettings", "settings") && has("apptickets", &app.to_string())
+}
+
+/// `offline`: with what Steam's client has kept, and without its servers.
 pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Option<u16>, task: &dyn Task) -> Res<()> {
     let client = parts::get("steamlite", "SteamLite", &start.parts, task)?;
     unpatch(&start.folder)?;
@@ -109,6 +121,7 @@ pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Op
     env("WN_STEAM_USERNAME", me.name.clone());
     env("WN_STEAM_STEAMID", me.id.to_string());
     env("WN_STEAM_APPID", game.app.to_string());
+    if start.options.get("offline").and_then(Value::as_str) == Some("on") { env("WN_STEAM_OFFLINE", "1".into()); }
     env("WN_STEAM_GAMEEXE_FILE", format!("C:\\{}.spec", game.app));
     env("WN_STEAM_APPINFO_WAIT_MS", "4000".into());
     env("WN_STEAM_VAC", if game.vac { "1" } else { "0" }.into());
@@ -429,6 +442,19 @@ mod tests {
         let v = crate::vdf::parse_text(&fs::read(steam.join("steamapps/appmanifest_228980.acf")).unwrap()).unwrap();
         assert_eq!((v.child("installdir").unwrap().as_string(""), v.child("buildid").unwrap().as_string("")), ("Steamworks Shared".into(), "77".into()));
         assert_eq!(v.child("InstalledDepots").and_then(|d| d.child("228988")).and_then(|d| d.child("manifest")).map(|m| m.as_string("")), Some("5".into()));
+        // Off line only with everything Steam's client has to have kept.
+        assert!(!s.env.iter().any(|e| e.0 == "WN_STEAM_OFFLINE"));
+        let file = steam.join("userdata/77/config/localconfig.vdf");
+        let ready = |more: &str| { fs::write(&file, own.trim_end().trim_end_matches('}').to_string() + more + "}\n").unwrap(); offline_ready(&d.join("prefix"), me.id, 440) };
+        let block = |n: &str, k: &str| format!("\t\"{n}\"\n\t{{\n\t\t\"{k}\"\t\t\"0a\"\n\t}}\n");
+        let (pass, home) = (block("Offline", "Ticket").replace("\t}\n", "\t\t\"Signature\"\t\t\"0b\"\n\t}\n"), block("ParentalSettings", "settings"));
+        assert!(!ready("") && !ready(&pass) && !ready(&(pass.clone() + &home)) && !ready(&(pass.clone() + &home + &block("apptickets", "228980"))));
+        assert!(ready(&(pass + &home + &block("apptickets", "440"))));
+        fs::write(&file, &own).unwrap();
+        s.options.insert("offline".into(), json!("on"));
+        lite(&mut s, &me, &g, true, None, &Quiet::default()).unwrap();
+        assert!(s.env.contains(&("WN_STEAM_OFFLINE".into(), "1".into())));
+        s.options.clear(); s.env.clear();
         // A second start changes nothing and does not fail.
         lite(&mut s, &me, &g, true, None, &Quiet::default()).unwrap();
         assert_eq!(fs::read_to_string(steam.join("userdata/77/config/localconfig.vdf")).unwrap(), own);
