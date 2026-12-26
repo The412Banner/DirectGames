@@ -2,6 +2,11 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-26 1:41 AM EST: On main: Steam offline, one path for mod loaders, presets as files
+- Owner: "merge" (1:40 AM). Fast-forward from c5f23174 (backup refs/backup/20261226/main-before-offline-presets); the code is 63d8a275, tested on the Odin, run 51907327360 five jobs green. Not released.
+- Test build 63d8a275 is with Dante (GTA 4 mods) and IIIap (Castle Crashers offline); neither has answered.
+- Mewgenics (IIIap): an unknown SOVEREIGN64.dll beside the game, loaded through WINMM.dll, changes our dinput8 at run time, then the game crashes. No fix here; he was asked where it comes from.
+
 ## 2026-12-26 1:26 AM EST: Presets as files, SteamLite v15 is out (feat/preset-files, on top of feat/steam-offline, not merged)
 - Why: owner: share presets as files and bring in those of other emulators. Bannerlator, WinNative, Orion and WinXclipse all write ".wbp" (three lines ID, Name, EnvVars), MiceWine ".mwp" (JSON list with fixed places).
 - core/PresetFiles.kt reads both and any text that names FEX_ or BOX64_ settings; folders, records and libraries in a file are left out; the translator is known from the settings. "Share" on the page of one's own preset writes DirectGames/Presets/*.wbp and opens Android's share menu; "Import" in the list shows the preset first, Save keeps it. "Make your own" is "New" now, so that three buttons fit.
