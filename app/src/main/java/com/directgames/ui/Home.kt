@@ -62,6 +62,11 @@ private const val ALL = "All"
 private const val INSTALLED = "Installed"
 private const val ANDROID = "Android"
 
+/** The Xbox games, by how one has them. */
+internal val XBOX: Map<String, (GameEntry, Owned?) -> Boolean> = linkedMapOf(
+    ALL to { _, _ -> true }, "Owned" to { _, o -> o?.access == "owned" }, "Game Pass" to { _, o -> o?.access == "gamepass" }, INSTALLED to { g, _ -> g.exe.isNotEmpty() }, "Cloud" to { _, o -> o?.cloud != null },
+)
+
 @Composable
 fun Home(activity: MainActivity) {
     var ready by remember { mutableStateOf(Components.ready(activity)) }
@@ -90,10 +95,19 @@ fun Home(activity: MainActivity) {
     }
     if (filter !in filters) filter = ALL
     fun filter(to: String) { filter = to; Settings.filter = to; shown = null }
-    val list = remember(games, owned, filter, search) {
+    var kind by remember { mutableStateOf(Settings.xbox) }
+    val xbox = remember(games, owned) {
+        val mine = owned[StoreId.XBOX.ordinal].orEmpty()
+        val by = mine.associateBy { it.app }
+        val here = games.filter { it.origin?.store == StoreId.XBOX }
+        val ids = here.map { it.id }.toSet()
+        (here + mine.map(Shelf::entry).filter { it.id !in ids }).map { it to by[it.origin!!.app] }
+    }
+    val kinds = remember(xbox) { XBOX.map { (name, has) -> name to xbox.filter { (g, o) -> has(g, o) }.map { it.first.id }.toSet() }.toMap() }
+    val list = remember(games, owned, filter, search, if (filter == StoreId.XBOX.name) kind else "") {
         val here = games.map { it.id }.toSet()
         val all = games + if (filter == INSTALLED || filter == ANDROID) emptyList() else owned.filterNotNull().flatten().map(Shelf::entry).filter { it.id !in here }.distinctBy { it.id }.sortedBy { it.name.lowercase() }
-        all.filter { g -> (when (filter) { ALL, INSTALLED -> true; ANDROID -> g.app != null; else -> g.origin?.store?.name == filter }) && (search.isBlank() || g.name.contains(search.trim(), true)) }
+        all.filter { g -> (when (filter) { ALL, INSTALLED -> true; ANDROID -> g.app != null; else -> g.origin?.store?.name == filter && (filter != StoreId.XBOX.name || g.id in kinds[kind].orEmpty()) }) && (search.isBlank() || g.name.contains(search.trim(), true)) }
     }
     val cycle by activity.cycle
     var cycled by remember { mutableIntStateOf(cycle) }
@@ -128,10 +142,14 @@ fun Home(activity: MainActivity) {
         else activity.startActivity(Intent(SystemSettings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${activity.packageName}")))
     }
 
+    fun install(g: GameEntry) = if (Downloads.items.any { it.id == g.id }) loading = true else files { installing = Shelf.find(g) }
+    fun stream(g: GameEntry) { Shelf.find(g)?.cloud?.let { com.directgames.play.StreamActivity.open(activity, g, it) } }
+
     fun play(g: GameEntry) {
         when {
+            g.main == "Stream" -> stream(g)
             g.app != null -> if (!AndroidGames.open(activity, g)) Toast.makeText(activity, "${g.name} is no longer installed", Toast.LENGTH_LONG).show()
-            g.exe.isEmpty() -> if (Downloads.items.any { it.id == g.id }) loading = true else files { installing = Shelf.find(g) }
+            g.exe.isEmpty() -> install(g)
             Ea.on(g) -> if (StoreId.EA in Shelf.accounts && Shelf.problems[StoreId.EA] == null) GameActivity.open(activity, g) else waiting = g
             g.origin?.store == StoreId.STEAM && g.origin.options["start"].isNullOrEmpty() -> starting = g
             else -> GameActivity.open(activity, g)
@@ -152,7 +170,7 @@ fun Home(activity: MainActivity) {
                         Shelf.steam?.let { SteamSign(it, wide || Downloads.items.isEmpty() && !Updates.shown) { friends = true } }
                     }
                 }
-                if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, { filter(it) }, { connection = true }, { if (search.isEmpty()) searching = true else search = "" })
+                if (page == 0 && (filters.size > 1 || search.isNotEmpty())) Filters(filters, filter, search, kind, kinds.mapValues { it.value.size }, { kind = it; Settings.xbox = it; shown = null }, { filter(it) }, { connection = true }, { if (search.isEmpty()) searching = true else search = "" })
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when (page) {
                         0 -> key(filter, search) { Covers(list, front, wide, games.isEmpty() && filters.size == 1, { shown = it.id }, { files { adding = true } }, { play(it) }, { details = it.id }, { if (it.here) options = it }) }
@@ -171,7 +189,10 @@ fun Home(activity: MainActivity) {
         val g = games.firstOrNull { it.id == id } ?: o?.let(Shelf::entry)
         // It has been taken out of the library meanwhile.
         if (g == null) SideEffect { details = null }
-        else DetailsPage(g, o, listOf(PageButton(g.main) { play(g) }) + if (g.here) listOf(PageButton("Options", "X") { options = g }) else emptyList()) { details = null }
+        else DetailsPage(g, o, listOfNotNull(
+            PageButton(g.main) { play(g) }, PageButton("Stream") { stream(g) }.takeIf { g.main != "Stream" && o?.cloud != null },
+            PageButton("Install") { install(g) }.takeIf { g.main == "Stream" && o?.installs == true }, PageButton("Options", "X") { options = g }.takeIf { g.here },
+        )) { details = null }
     }
     options?.let { g -> GameOptions(activity, g, { options = null; reload() }) { files(it) } }
     installing?.let { o -> InstallSheet(o) { installing = null } }
@@ -187,7 +208,7 @@ fun Home(activity: MainActivity) {
 /** It can be played now. */
 private val GameEntry.here get() = exe.isNotEmpty() || app != null
 /** What its main button does. */
-private val GameEntry.main get() = if (here) "Play" else if (Downloads.items.any { it.id == id }) "Downloads" else "Install"
+private val GameEntry.main get() = if (here) "Play" else if (Downloads.items.any { it.id == id }) "Downloads" else if (origin?.store == StoreId.XBOX && Shelf.find(this)?.cloud != null) "Stream" else "Install"
 
 /** Whether Steam is connected. */
 @Composable
@@ -203,7 +224,7 @@ private fun SteamSign(state: String, word: Boolean, onClick: () -> Unit) = Row(
 
 /** The stores and kinds of games to choose from, and the search. */
 @Composable
-private fun Filters(all: List<String>, now: String, search: String, onPick: (String) -> Unit, onCog: () -> Unit, onSearch: () -> Unit) {
+private fun Filters(all: List<String>, now: String, search: String, kind: String, kinds: Map<String, Int>, onKind: (String) -> Unit, onPick: (String) -> Unit, onCog: () -> Unit, onSearch: () -> Unit) {
     val state = rememberLazyListState()
     LaunchedEffect(now) { state.animateScrollToItem(all.indexOf(now).let { if (it < 2) 0 else it }) }
     @Composable fun chip(name: String, picture: Int?, on: Boolean, onClick: () -> Unit) = Row(
@@ -213,16 +234,34 @@ private fun Filters(all: List<String>, now: String, search: String, onPick: (Str
         if (picture != null) Image(painterResource(picture), null, Modifier.size(16.dp))
         Text(name, color = if (on) Color(0xFF00252C) else Color.White, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, style = MaterialTheme.typography.labelLarge)
     }
+    var open by remember { mutableStateOf(false) }
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (all.size > 1) item("key") { if (showsKeys()) KeySign("Y") }
         items(all, key = { it }) { f ->
             val s = StoreId.of(f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                chip(s?.short ?: f, s?.picture, f == now) { onPick(f) }
+                if (s == StoreId.XBOX) Box {
+                    chip(s.short + (if (f == now && kind != ALL) ": " + Words.of(kind) else "") + "  ▾", s.picture, f == now) { onPick(f); open = true }
+                    Kinds(open, kind, kinds, { open = false }) { open = false; onKind(it) }
+                } else chip(s?.short ?: f, s?.picture, f == now) { onPick(f) }
                 if (s == StoreId.STEAM && f == now) Cog(onClick = onCog)
             }
         }
         item("search") { chip(if (search.isEmpty()) "Search" else "$search  ✕", null, search.isNotEmpty(), onSearch) }
+    }
+}
+
+/** What drops down from Xbox. */
+@Composable
+private fun Kinds(open: Boolean, now: String, all: Map<String, Int>, onClose: () -> Unit, onPick: (String) -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    DropdownMenu(open, onClose, Modifier.width(260.dp).onPreviewKeyEvent { e -> if (e.key == Key.ButtonB) { if (e.type == KeyEventType.KeyUp) onClose(); true } else false },
+        offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp), shape = shape, containerColor = Color(0xFA242937), border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))) {
+        val first = remember { FocusRequester() }
+        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
+        Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((name, n) in all) Line(name, "$n", chosen = name == now, focus = if (name == now) first else null) { onPick(name) }
+        }
     }
 }
 

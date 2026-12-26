@@ -69,7 +69,7 @@ fun StreamOverlay(a: StreamActivity) = AppTheme {
                             if (tab == 0) {
                                 Line("Resume") { a.close() }
                                 Line("Xbox button") { a.guide() }
-                                Line("Connection", a.facts, wide = true) {}
+                                Line("Connection", a.facts.ifEmpty { "…" }) {}
                                 Line("Quit game", warn = true) { a.quit() }
                             } else {
                                 var version by remember { mutableIntStateOf(0) }

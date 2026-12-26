@@ -39,6 +39,12 @@ class Owned(val store: StoreId, val json: JSONObject) {
     val logo get() = s("logo")
     val steam get() = json.optInt("steam").takeIf { it > 0 }
     val key get() = "${store.name}:$app"
+    private val more = json.optJSONObject("data")
+    /** For Xbox: "owned" or "gamepass", and which product is streamed, if any is. */
+    val access: String = more?.optString("access") ?: ""
+    val cloud: String? = more?.optString("cloud")?.takeIf { it.isNotEmpty() && it != "null" }
+    /** Some Xbox games are for consoles only. */
+    val installs = store != StoreId.XBOX || more == null || !more.isNull("content")
 }
 
 /** A language or an extra. */

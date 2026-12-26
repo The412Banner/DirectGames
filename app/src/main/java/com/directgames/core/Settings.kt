@@ -102,6 +102,11 @@ object Settings {
         get() = data.optString("filter").ifEmpty { "All" }
         set(v) = set("filter", v)
 
+    /** Which of the Xbox games the library shows. */
+    var xbox: String
+        get() = data.optString("xbox").ifEmpty { "All" }
+        set(v) = set("xbox", v)
+
     /** The version of the app the user does not want to be told of. */
     var ignored: String
         get() = data.optString("ignored")

@@ -49,7 +49,9 @@ object Shelf {
     }
 
     /** The lists are from an earlier day. */
-    val old get() = stores.any { it.id in accounts && System.currentTimeMillis() - file(it.id).lastModified() > 6 * 3600_000L }
+    val old get() = stores.any { it.id in accounts && System.currentTimeMillis() - file(it.id).lastModified() > 6 * 3600_000L } ||
+        // From before the app knew of streaming.
+        owned[StoreId.XBOX]?.let { l -> l.isNotEmpty() && l.none { it.json.optJSONObject("data")?.has("cloud") == true } } == true
 
     /** For pictures: a few at a time. */
     val few = Dispatchers.IO.limitedParallelism(5)
