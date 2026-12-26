@@ -62,7 +62,7 @@ class PageButton(val text: String, val sign: String? = null, val run: () -> Unit
 /** [lead] gives way when there is not enough room for both. */
 private class Fact(val name: String, val value: String, val lead: String = "")
 
-private val StoreId.colour get() = when (this) { StoreId.STEAM -> Color(0xFF1A6FA8); StoreId.EPIC -> Color(0xFFE5E7EB); StoreId.GOG -> Color(0xFF86328A); StoreId.AMAZON -> Color(0xFFB45309); StoreId.XBOX -> Color(0xFF107C10) }
+private val StoreId.colour get() = when (this) { StoreId.STEAM -> Color(0xFF1A6FA8); StoreId.EPIC -> Color(0xFFE5E7EB); StoreId.GOG -> Color(0xFF86328A); StoreId.AMAZON -> Color(0xFFB45309); StoreId.XBOX -> Color(0xFF107C10); StoreId.EA -> Color(0xFFE03A3A) }
 private val PALE = Color(0xFFE2E8F2)
 
 /** Everything about one game. It shows what is known at once and fills in what the stores say. */
