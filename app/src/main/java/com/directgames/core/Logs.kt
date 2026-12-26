@@ -154,6 +154,8 @@ object Logs {
         File(dir, INFO).writeText(Report.device(context) + "\n" + Report.inputs())
         runCatching { device(context, dir) }
         android(System.currentTimeMillis() - 24 * 3600_000L, File(dir, "android.log"))
+        // Of the last time Windows was set up.
+        runCatching { File(Paths.run, "template.log").takeIf { it.isFile }?.copyTo(File(dir, "windows.log")) }
         File(dir, INFO).setLastModified(System.currentTimeMillis() - 7 * 24 * 3600_000L)
         crash(context, dir)
         clean(context, null, dir)

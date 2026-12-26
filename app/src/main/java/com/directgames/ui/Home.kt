@@ -395,6 +395,7 @@ internal fun Setup(activity: MainActivity, onDone: () -> Unit) {
             if (p == null) {
                 PillButton("Set up for this phone", main = true, focus = first) { begin() }
                 PillButton(Words.languages[Words.language] ?: "English") { language = true }
+                if (problem != null) PillButton("Share log") { scope.launch { runCatching { withContext(Dispatchers.IO) { Logs.packApp(activity) } }.onSuccess { Logs.share(activity, it) } } }
             } else {
                 if (p >= 0) LinearProgressIndicator({ p }, Modifier.width(240.dp)) else LinearProgressIndicator(Modifier.width(240.dp))
                 Text(step, color = Color.White)

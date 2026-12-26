@@ -1,12 +1,13 @@
-# New parts from the ones pack/PARTS names, with another build of our display part (wine/winedirect.drv).
+# New parts from the ones pack/PARTS names, with another build of our display part (wine/winedirect.drv) or another of the parts we fetch.
 # They are kept as a draft release: release.yml finds it, visitors are not shown it.
 name: parts
 on:
   workflow_dispatch:
     inputs:
-      arm: { description: 'Number of the winedirect run for arm64ec', required: true }
-      x86: { description: 'Number of the winedirect run for x86_64', required: true }
+      arm: { description: 'Number of the winedirect run for arm64ec', default: '' }
+      x86: { description: 'Number of the winedirect run for x86_64', default: '' }
       opengl: { description: 'Number of the opengl run, if that is new too', default: '' }
+      part: { description: 'Name in pack/parts.json of a part to take anew', default: '' }
 permissions:
   contents: write
   actions: read
@@ -21,6 +22,13 @@ jobs:
           read -r name sum < pack/PARTS
           gh release download "$name" -D "$RUNNER_TEMP/base"
           echo "$sum  $RUNNER_TEMP/base/base.json" | sha256sum -c
+      - name: Take a part anew
+        if: inputs.part != ''
+        env: { PART: '${{ inputs.part }}' }
+        run: python3 -I pack/part.py "$RUNNER_TEMP/base" "$PART" "$RUNNER_TEMP/part"
+      - name: Get the builds
+        if: inputs.arm != ''
+        run: |
           gh run download ${{ inputs.arm }} -n winedirect-11.0-19.1 -D "$RUNNER_TEMP/arm"
           gh run download ${{ inputs.x86 }} -n winedirect-11.0-19.1-x86_64 -D "$RUNNER_TEMP/x86"
           # Both made of the display part as it is here.
@@ -34,10 +42,11 @@ jobs:
             gh run download ${{ inputs.opengl }} -n opengl-android-arm64 -D "$RUNNER_TEMP/opengl"
           fi
       - name: Put the display part in
+        if: inputs.arm != ''
         run: python3 -I pack/swap.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/arm" "$RUNNER_TEMP/x86" "$RUNNER_TEMP/work" ${{ inputs.opengl && format('"{0}/opengl"', runner.temp) }}
       - name: Keep them
         run: |
           sum=$(sha256sum "$RUNNER_TEMP/base/base.json" | cut -d' ' -f1); name=parts-$(echo $sum | cut -c1-8)
           gh release create "$name" "$RUNNER_TEMP"/base/* --draft --target "$GITHUB_SHA" --title 'Packed parts' \
-            --notes 'Wine, drivers and the other parts the app is put together with, made by pack/pack.py and pack/swap.py. Not an app; release.yml reads them.'
+            --notes 'Wine, drivers and the other parts the app is put together with, made by pack/pack.py, pack/swap.py and pack/part.py. Not an app; release.yml reads them.'
           echo "$name $sum" | tee -a "$GITHUB_STEP_SUMMARY"

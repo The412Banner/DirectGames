@@ -37,6 +37,8 @@ object Report {
         put("Graphics", Phone.current.gpu)
         val cores = (0 until Runtime.getRuntime().availableProcessors()).map { n -> read("/sys/devices/system/cpu/cpu$n/cpufreq/cpuinfo_max_freq")?.toLongOrNull()?.div(1000) }
         put("Processor", "${cores.size} cores: " + cores.groupBy { it }.entries.joinToString(" + ") { (f, l) -> "${l.size} x ${f ?: "?"} MHz" })
+        // Older processors lack the atomic commands of ARMv8.1.
+        put("Processor commands", runCatching { File("/proc/cpuinfo").useLines { l -> l.firstOrNull { it.startsWith("Features") } } }.getOrNull()?.substringAfter(':')?.trim())
         val m = ActivityManager.MemoryInfo().also { c.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         put("Memory", "${gb(m.totalMem)}, free ${gb(m.availMem)}${if (m.lowMemory) ", LOW" else ""}")
         for (v in c.getSystemService(android.os.storage.StorageManager::class.java).storageVolumes) v.directory?.let { d -> runCatching { StatFs(d.path) }.getOrNull()?.let { s -> put(if (v.isRemovable) "Card" else "Storage", "${gb(s.totalBytes)}, free ${gb(s.availableBytes)}") } }
