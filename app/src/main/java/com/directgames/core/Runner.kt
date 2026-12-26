@@ -277,6 +277,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, box64, dxvk, vkd3d, windowsParts)
             val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
+            val identity = WindowsFolder.identity(wine).also { Identity.give(prefix, it) }
             if (program != null || desktop && wine.kind == Kind.X86) WindowsFolder.loosen(game)
             // The store of the game has its say as soon as the game's Windows is there.
             val store = ready?.invoke()
@@ -379,6 +380,7 @@ class Runner private constructor(private val process: Process, private val env: 
             if (ea) env += Ea.start(context, game, store?.exe ?: exe, prefix, Ea.machine(wine, fex, env), record.dir?.let { File(it, "ea.log") }) { questions ->
                 say("Preparing Windows")
                 guard(env, wine)
+                Identity.date(prefix, identity)
                 run(Ea.questions(questions), prefix, env, wine, log)
                 // It writes the registry when it ends, and what comes next is written there, too.
                 server(env, wine, "-k").waitFor(10, TimeUnit.SECONDS)
@@ -407,6 +409,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 if (fixes.isEmpty()) null else "Automatic fixes" to fixes.joinToString("\n") { f -> Variable.of(f.substringBefore('='))?.title ?: f.substringBefore('=') },
                 "Windows components" to windowsParts.joinToString { it.title }.ifEmpty { "None" },
             )
+            Identity.date(prefix, identity)
             return Runner(b.start(), env, wine, record, desk, facts).also { it.plan = plan }
         }
 

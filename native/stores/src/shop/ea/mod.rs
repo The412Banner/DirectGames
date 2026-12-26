@@ -51,7 +51,7 @@ impl Ea {
         let log = log(to);
         *self.live.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let g = game::look(&start.folder, &start.language).ok_or_else(|| says("This is not a game of EA"))?;
-        let content = g.contents[0].clone();
+        let mut content = g.contents[0].clone();
         log(&format!("{} {}, contents {}, offers {}, {}", g.title, g.version, g.contents.join(" "), g.offers.join(" "), g.locale));
         let access = self.me.token()?;
         let core = licence::core(&start.folder, &start.exe);
@@ -66,14 +66,17 @@ impl Ea {
         log(if pass.is_empty() { "no pass from EA" } else { "pass from EA" });
         if let Some(core) = &core {
             let sum = sum.as_ref().ok_or_else(|| says("Windows did not answer"))?;
-            let (mut good, mut why) = (0, None);
-            for c in &g.contents {
-                match licence::ask(&self.me.web, &access, c, sum, &[]).and_then(|l| l.write(core, &start.drive_c())) {
-                    Ok(()) => { good += 1; log(&format!("licence for {c}")); }
-                    Err(e) => { log(&format!("no licence for {c}: {e}")); why.get_or_insert(e); }
-                }
+            // A game has numbers for all its editions, and the account owns one or two of them.
+            let all: Vec<Res<()>> = std::thread::scope(|t| {
+                let one = |c: &String| { let (c, access, web, d) = (c.clone(), &access, &self.me.web, start.drive_c()); t.spawn(move || licence::ask(web, access, &c, sum, &[]).and_then(|l| l.write(core, &d))) };
+                g.contents.iter().map(one).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap_or_else(|_| Err(says("EA refused the licence")))).collect()
+            });
+            for (c, r) in g.contents.iter().zip(&all) { log(&match r { Ok(()) => format!("licence for {c}"), Err(e) => format!("no licence for {c}: {e}") }); }
+            match all.iter().position(Res::is_ok) {
+                Some(i) => content = g.contents[i].clone(),
+                // That it is not owned says the least.
+                None => return Err(all.into_iter().filter_map(Res::err).min_by_key(|e| *e == says(licence::NOT_OWNED)).unwrap_or_else(|| says("EA refused the licence"))),
             }
-            if let (0, Some(e)) = (good, why) { return Err(e); }
         }
 
         let v = self.me.read();

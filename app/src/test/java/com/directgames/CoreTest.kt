@@ -1079,6 +1079,24 @@ class CoreTest {
         assertNotEquals(of("FEX_A" to "1"), of("FEX_A" to "0"))
     }
 
+    @Test fun `every game's Windows is the same computer`() {
+        val d = kotlin.io.path.createTempDirectory("identity").toFile()
+        val (a, b) = "21ce6c3e-0000-4000-8000-000000000001" to "99999999-0000-4000-8000-000000000002"
+        fun windows(name: String, number: String) = File(d, name).apply { File(this, "drive_c").mkdirs(); File(this, "system.reg").writeText("WINE REGISTRY Version 2\n\n[Software\\\\Microsoft\\\\Cryptography] 1\n#time=1\n\"MachineGuid\"=\"$number\"\n") }
+        val k = Identity.known(windows("pattern", a), File(d, "identity"))
+        assertEquals(a, k.number)
+        // Another Wine brings another pattern; the computer stays.
+        val again = Identity.known(windows("pattern2", b), File(d, "identity"))
+        assertEquals(k.number to k.installed, again.number to again.installed)
+        val g = windows("game", b)
+        Identity.give(g, k)
+        assertTrue(a in File(g, "system.reg").readText() && b !in File(g, "system.reg").readText())
+        assertEquals(k.installed, File(g, "drive_c").lastModified())
+        File(g, "drive_c/new.txt").writeText("x"); Identity.date(g, k)
+        assertEquals(k.installed, File(g, "drive_c").lastModified())
+        assertEquals(36, Identity.known(File(d, "none"), File(d, "other")).number.length)
+    }
+
     /** What the pages show has to be in the list; a new text without translations is noticed here. */
     @Test fun `every text of the pages is in the list`() {
         val all = words("en").keys

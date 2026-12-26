@@ -699,6 +699,11 @@ class GameActivity : ComponentActivity() {
             menu = true
             return true
         }
+        // The button in the middle of a controller; games hardly ever hear of it.
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) {
+            if (!down && inGame) { pads?.release(); menu = true } else if (!down && menu) { picks.open = null; menu = false; view.requestFocus() }
+            return true
+        }
         if (!inGame) {
             if (loading && problem == null && (e.keyCode == KeyEvent.KEYCODE_BACK || e.keyCode == KeyEvent.KEYCODE_BUTTON_B)) {
                 if (!down && !leaving) { if (question != null) answer(CloudSaves.Side.NEITHER) else quit() }

@@ -25,6 +25,7 @@ fn ea(r: Asked, seen: &Mutex<Vec<String>>) -> Answer {
         return Answer::json(json!({ "data": { "me": { "pd": "100", "player": { "psd": "200", "displayName": "Ann", "uniqueName": "ann_1" } } } }));
     }
     if path.starts_with("proxy.novafusion.ea.com/licenses") {
+        if path.contains("contentId=777") { return Answer { code: 403, headers: vec![], body: b"<error><failure cause=\"CG_LIMIT_EXCEEDED\"/></error>".to_vec() }; }
         if !path.contains("contentId=71628") { return Answer { code: 409, headers: vec![], body: b"<error code=\"VALIDATION_FAILED\"><failure cause=\"NOT_ENTITLED\" field=\"userId\" value=\"1\"/></error>".to_vec() }; }
         assert!(path.contains("ea_eadmtoken=jwt"));
         return Answer::ok(code::licence_seal(licence::tests::TEXT.as_bytes())).with("X-Signature", "c2ln");
@@ -114,6 +115,8 @@ fn what_keeps_a_game_from_starting() {
     std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("71628", "555")).unwrap();
     assert_eq!(begin(&s), Err(says("This EA account does not own the game")));
     assert!(s.live.lock().unwrap().is_none());
+    std::fs::write(&f, std::fs::read_to_string(&f).unwrap().replace("71530", "777")).unwrap();
+    assert_eq!(begin(&s), Err(says("EA allows no more devices today. Try again tomorrow")));
     // Without an activation there is nothing to ask a licence for.
     std::fs::remove_dir_all(d.join("Core")).unwrap();
     assert!(begin(&s).is_ok() && s.live.lock().unwrap().is_some());

@@ -31,7 +31,7 @@ object Ea {
     private val store get() = Shelf.store(StoreId.EA)
 
     /** Windows describes itself differently under another Wine or translator, and a licence is for one description. */
-    internal fun machine(wine: Part, translator: Part, env: Map<String, String>) = "${wine.name}/${translator.name}/" +
+    internal fun machine(wine: Part, translator: Part, env: Map<String, String>) = "2/${wine.name}/${translator.name}/" +
         env.filterKeys { k -> (k.startsWith("FEX_") || k.startsWith("BOX64_") || k == "HODLL") && "DISKCACHE" !in k }.toSortedMap().toString().hashCode().toUInt().toString(16)
 
     /** Gets licence and passes, puts what the game looks for into its Windows, and answers from now on. Gives what the game's environment needs. Before Wine runs. */

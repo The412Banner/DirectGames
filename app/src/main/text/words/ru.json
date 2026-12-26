@@ -762,5 +762,6 @@
 "This EA account does not own the game": "У этой учётной записи EA нет игры",
 "EA refused the licence ({})": "EA отказала в лицензии ({})",
 "Windows did not answer": "Windows не ответила",
-"Another app is in the way of EA's games": "Играм EA мешает другое приложение"
+"Another app is in the way of EA's games": "Играм EA мешает другое приложение",
+"EA allows no more devices today. Try again tomorrow": "Сегодня EA больше не принимает устройства. Попробуйте завтра"
 }

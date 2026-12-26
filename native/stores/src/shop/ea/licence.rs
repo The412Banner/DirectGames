@@ -6,6 +6,8 @@ use super::code::{hex, licence_open, licence_seal};
 use super::xml::{esc, read, Node};
 use std::path::{Path, PathBuf};
 
+pub const NOT_OWNED: &str = "This EA account does not own the game";
+
 pub struct Licence { fields: Node, space: String, sign: String }
 
 /// Beside the program, where EA puts it, or in the game's folder.
@@ -44,7 +46,7 @@ pub fn ask(web: &str, token: &str, content: &str, machine: &str, more: &[(&str, 
         if again < 3 && t.contains("cause=\"AUTHENTICATION_FAILED\"") && t.contains("field=\"ea_eadmtoken\"") { continue; }
         // The reason without what stands beside it: that can be the pass.
         let why = t.split("cause=\"").nth(1).and_then(|r| r.split('"').next()).filter(|w| w.len() < 60).unwrap_or("").to_string();
-        return Err(says(match why.as_str() { "NOT_ENTITLED" => "This EA account does not own the game".into(), "" => format!("EA refused the licence ({code})"), w => format!("EA refused the licence ({code} {w})") }));
+        return Err(says(match why.as_str() { "NOT_ENTITLED" => NOT_OWNED.into(), "CG_LIMIT_EXCEEDED" => "EA allows no more devices today. Try again tomorrow".into(), "" => format!("EA refused the licence ({code})"), w => format!("EA refused the licence ({code} {w})") }));
     }
     Err(says("EA refused the licence"))
 }

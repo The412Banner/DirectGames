@@ -96,6 +96,29 @@ static NTSTATUS if_get_physical("""),
         else ret = STATUS_DEVICE_DATA_ERROR;
 """))
 
+# Where they do not hide it, it is one made by chance for each Wi-Fi (the second bit of its first byte says so), and
+# another after a restart. Copy protections then see a new computer each time (EA: "too many computers"). From the
+# layers' stable_mac.patch, which our own build of this file had lost.
+change("dlls/nsiproxy.sys/ndis.c", "made by chance",
+       ("    if_get_physical( name, &entry->if_type, &entry->if_phys_addr );\n",
+        """    if_get_physical( name, &entry->if_type, &entry->if_phys_addr );
+#if defined (SIOCGIFHWADDR) && defined (HAVE_STRUCT_IFREQ_IFR_HWADDR)
+    if (entry->if_phys_addr.Length == ETH_ALEN && (entry->if_phys_addr.Address[0] & 2)) /* made by chance */
+    {
+        int fd = socket( PF_INET, SOCK_DGRAM, 0 );
+        struct ifreq ifr;
+
+        memset( &ifr, 0, sizeof(ifr) );
+        memcpy( ifr.ifr_name, name, min( strlen( name ), sizeof(ifr.ifr_name) - 1 ) );
+        if (fd != -1)
+        {
+            hidden_physical( fd, &ifr, &entry->if_type, &entry->if_phys_addr );
+            close( fd );
+        }
+    }
+#endif
+"""))
+
 # And they hide the lists of routes. Wine then had no answer to "which card leads to the internet", which online games
 # ask before they sign in (Brawlhalla). A question that is never sent (connect on UDP) shows the card the system
 # itself would take; the router's address comes from the app (DG_GATEWAY, DG_GATEWAY6). What is found is written down
