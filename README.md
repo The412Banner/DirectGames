@@ -6,7 +6,7 @@ DirectGames is an Android app that plays Windows games. It brings everything the
 
 It needs Android 11 or newer on a 64-bit ARM phone or handheld. It is an early version. Most testing has been on Snapdragon devices; on Mali phones a handful of games is known to run.
 
-**Download:** the newest version is under [Releases](../../releases/latest), 105 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
+**Download:** the newest version is under [Releases](../../releases/latest), 106 MB. It goes over an earlier version; games and settings stay. After that the app finds new versions by itself.
 
 Some phones give full speed only to games and test programs they know by name. The files with PuBG, AnTuTu, AnTuTu-Full, CrossFire, Ludashi or Genshin at the end are the same app under such a name; take one of them if games are held back. A phone can hold each name only once.
 
@@ -27,6 +27,8 @@ Some phones give full speed only to games and test programs they know by name. T
 - **GOG games online without GOG Galaxy.** A small helper answers the game in Galaxy's place, with the sign-in you already have in the app. In DOOM + DOOM II it took 26 MB of memory, against about 2.8 GB for the Galaxy client.
 - **No containers to manage.** Pick a game and play. Every game gets its own small Windows folder by itself, about 5 MB, because Wine and the other large files are stored once and shared.
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
+- **Xbox Cloud Gaming.** Games that Microsoft streams to your account have a Stream button, some of them console games that cannot be installed. No browser and no other app are needed.
+- **EA games without the EA app.** DirectGames answers a game in the place of EA's 2.5 GB program, with your own EA account.
 - **33 languages**, chosen at the first start.
 - **Updates inside the app**, with a few lines about what is new, read from this page's releases.
 - **Set up by itself.** The app picks driver, DirectX parts and cores to suit the phone, and applies what single games are known to need. Everything can be changed, nothing has to be.
@@ -37,6 +39,9 @@ Some phones give full speed only to games and test programs they know by name. T
 
 **Games and stores**
 - One library with cover art and previews, for store games and your own
+- A page for every game with description, screenshots, size and free space; Install, Stream or Play from there
+- The whole Xbox library, with what is only streamed and what you bought on a console, sorted by Owned, Game Pass, Installed and Cloud
+- Games see the same computer at every start, on any network, so that copy protections do not count your phone as a new one
 - GOG multiplayer, stats and achievements with the store's sign-in
 - Steam and GOG beside the game: friends, chat and achievements in the in-game menu, and a card over the game when an achievement unlocks or a message comes
 - Steam games start with SteamLite (a small Steam that runs beside the game) or offline with Goldberg; guides are in the game's menu
@@ -51,7 +56,7 @@ Some phones give full speed only to games and test programs they know by name. T
 - DirectX 7 to 12, OpenGL and Vulkan games, with HDR10 on displays that have it
 - Upscaling (SGSR, FSR, NIS), screen effects and colours
 - Frame generation: LSFG with your own Lossless.dll, or the built-in WFG
-- Frame limit and refresh rate made to fit each other, and a HUD in several styles
+- Frame limit, the usual ones or any number, and refresh rate made to fit each other, and a HUD in several styles
 
 **Playing**
 - Controllers with vibration, mouse and keyboard, and touch layouts you can edit and share. From 0.7 on, L2 and R2 also count on controllers that only send presses for them, a setting Retroid handhelds have
@@ -109,14 +114,15 @@ What is only for Mali is not shown on other phones.
 | | State |
 |---|---|
 | Played on an AYN Odin 3 Portal (Snapdragon) | Cyberpunk 2077, Horizon Zero Dawn, Grand Theft Auto IV, DiRT Showdown, The Crew 2, Titanfall 2, DOOM + DOOM II, Saints Row: The Third Remastered, Noita, Brawlhalla, Balatro, Ninja Gaiden Sigma, Streets of Rage Remake |
-| Seen running on a REDMAGIC 12 Pro (Snapdragon) | Brawlhalla, Left 4 Dead 2 and Counter-Strike: Source, all three online; Timespinner (.NET), Crypt of the NecroDancer |
+| Seen running on a REDMAGIC 12 Pro (Snapdragon) | Brawlhalla, Left 4 Dead 2 and Counter-Strike: Source, all three online; Need for Speed Most Wanted (EA), Timespinner (.NET), Crypt of the NecroDancer; a game streamed from Xbox |
+| OnePlus 13 (Snapdragon), from a tester | Shadow of the Tomb Raider ran |
 | Retroid Pocket Duo (Snapdragon), from a tester | Brutal Legend ran |
-| Mali, from testers' logs | Mali-G720: Bleak Sword DX at 71 to 96 pictures a second, FlatOut: Ultimate Carnage at 54 to 57. Mali-G57: Black (PC recompilation) at 30 to 45, Tomb Raider in DirectX 11 at 44 to 56. Mali-G68: Assassin's Creed Brotherhood ran |
+| Mali, from testers' logs | Mali-G720: Bleak Sword DX at 71 to 96 pictures a second, FlatOut: Ultimate Carnage at 54 to 57. Mali-G57: Black (PC recompilation) at 30 to 45, Tomb Raider in DirectX 11 at 44 to 56, Crysis 2 ran. Mali-G68: Assassin's Creed Brotherhood ran |
 | Stores | signing in and the game lists work for all five. Installing and playing is confirmed for Steam and GOG; for Epic, Amazon and Xbox it is still to be confirmed |
 | Steam online | Brawlhalla signed in; Left 4 Dead 2 on a server with VAC on; Counter-Strike: Source for half an hour on a server |
 | GOG online | DOOM + DOOM II: co-op and deathmatch played. Saints Row: The Third Remastered: reaches GOG's matchmaking |
 | x86-64 Wine | works with test programs; few games tried |
-| Not possible | games that need kernel anti-cheat |
+| Not possible | games that need kernel anti-cheat, and some with strong copy protection, such as Forza Horizon 5 (it can be streamed where Microsoft offers it) |
 
 ## Logs
 
@@ -138,7 +144,7 @@ File paths, times, game numbers and error codes stay, because they are what a lo
 
 | Part | Size | How often |
 |---|---|---|
-| Download | 105 MB | once |
+| Download | 106 MB | once |
 | Installed app with everything it needs | about 810 MB, of which Wine is 460 MB | once |
 | x86-64 Wine, if you want it | about 360 MB | once |
 | .NET, for games that need it | 38 MB to download, about 234 MB unpacked | once, with the first such game |
@@ -158,7 +164,7 @@ Like Winlator, Bannerlator, GameNative and other apps of its kind, DirectGames b
 
 [Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton) · [FEX](https://github.com/FEX-Emu/FEX) · [Box64](https://github.com/ptitSeb/box64) · [cross86](https://github.com/asLody/cross86) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) · [Bannerlator](https://github.com/The412Banner/Bannerlator) · [WinNative](https://github.com/WinNative-Emu/WinNative) · [GameNative](https://github.com/utkarshdalal/GameNative) · [Winlator](https://github.com/brunodev85/winlator) · [MaliBridge](https://github.com/ASEbrahim/MaliBridge) · [comet](https://github.com/imLinguin/comet) · [DroidDeck](https://github.com/Droid-Deck/DroidDeck) · [Wine Mono](https://github.com/wine-mono/wine-mono)
 
-Thanks to everyone who sends logs and tries test versions, for 0.7 and 0.7.1 above all IIIap and Babizi Games.
+Thanks to everyone who sends logs and tries test versions, for 0.7 to 0.7.2 above all IIIap and Babizi Games.
 
 The idea of giving frames straight to Android's display was first shown by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX); none of its code is used. The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 
