@@ -10,10 +10,15 @@ object Paths {
     lateinit var name: String private set
     lateinit var libraries: File private set
 
+    @android.annotation.SuppressLint("HardwareIds")
     fun init(context: Context) {
         files = context.filesDir
         name = context.packageName
         libraries = File(context.applicationInfo.nativeLibraryDir)
+        // It belongs to this app on this phone and is the same after a new installation.
+        Identity.phone = android.provider.Settings.Secure.getString(context.contentResolver, android.provider.Settings.Secure.ANDROID_ID)?.takeIf { it.isNotBlank() } ?: File(files, "identity").let { f ->
+            runCatching { f.readText() }.getOrNull()?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString().also { id -> f.writeText(id) }
+        }
     }
 
     val components get() = File(files, "components")

@@ -181,10 +181,6 @@ class Runner private constructor(private val process: Process, private val env: 
         private const val SIGSTOP = 19
         val SOCKET get() = Paths.name + ".screen"
 
-        /** Made by chance once and kept: from it Wine makes up the network card's address where Android hides the real one (wine/fixes.py). */
-        internal fun networkId(file: File = File(Paths.files, "network-id")): String =
-            runCatching { file.readText().trim() }.getOrDefault("").ifEmpty { java.util.UUID.randomUUID().toString().also { id -> runCatching { file.writeText(id) } } }
-
         fun environment(prefix: File, wine: Part, driver: File?): Map<String, String> {
             val home = File(Paths.run, "home").apply { mkdirs() }
             val temp = File(Paths.run, "tmp").apply { mkdirs() }
@@ -239,7 +235,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 // Certificates and time zone come from Android.
                 put("SSL_CERT_DIR", "/system/etc/security/cacerts")
                 put("TZ", java.util.TimeZone.getDefault().id)
-                put("DG_NETWORK_ID", networkId())
+                put("DG_NETWORK_ID", Identity.network)
                 put("ANDROID_ROOT", "/system")
                 put("ANDROID_DATA", "/data")
             }
@@ -277,7 +273,7 @@ class Runner private constructor(private val process: Process, private val env: 
             val windowsParts = (windowsParts(game) + extra).filter { it.installed }.toSet()
             val prefix = WindowsFolder.prepare(game, wine, fex, box64, dxvk, vkd3d, windowsParts)
             val drives = Drives.of(context, game).also { Drives.link(prefix, it) }
-            val identity = WindowsFolder.identity(wine).also { Identity.give(prefix, it) }
+            Identity.give(prefix)
             if (program != null || desktop && wine.kind == Kind.X86) WindowsFolder.loosen(game)
             // The store of the game has its say as soon as the game's Windows is there.
             val store = ready?.invoke()
@@ -380,7 +376,7 @@ class Runner private constructor(private val process: Process, private val env: 
             if (ea) env += Ea.start(context, game, store?.exe ?: exe, prefix, Ea.machine(wine, fex, env), record.dir?.let { File(it, "ea.log") }) { questions ->
                 say("Preparing Windows")
                 guard(env, wine)
-                Identity.date(prefix, identity)
+                Identity.date(prefix)
                 run(Ea.questions(questions), prefix, env, wine, log)
                 // It writes the registry when it ends, and what comes next is written there, too.
                 server(env, wine, "-k").waitFor(10, TimeUnit.SECONDS)
@@ -409,7 +405,7 @@ class Runner private constructor(private val process: Process, private val env: 
                 if (fixes.isEmpty()) null else "Automatic fixes" to fixes.joinToString("\n") { f -> Variable.of(f.substringBefore('='))?.title ?: f.substringBefore('=') },
                 "Windows components" to windowsParts.joinToString { it.title }.ifEmpty { "None" },
             )
-            Identity.date(prefix, identity)
+            Identity.date(prefix)
             return Runner(b.start(), env, wine, record, desk, facts).also { it.plan = plan }
         }
 

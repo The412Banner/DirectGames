@@ -981,13 +981,6 @@ class CoreTest {
         assertTrue(Net.preload(mapOf("DG_IPV4" to "1", "LD_PRELOAD" to "/a.so")) { File("/lib") }.getValue("LD_PRELOAD") == "/a.so:/lib/libdgnet4.so")
     }
 
-    @Test fun `the network card keeps its made-up address`() {
-        val f = File(temp.root, "network-id")
-        val id = com.directgames.core.Runner.networkId(f)
-        assertTrue(id.length > 30)
-        assertEquals(id, com.directgames.core.Runner.networkId(f))
-    }
-
     @Test fun `nothing personal stays in a log`() {
         val s = com.directgames.core.Scrub
         s.learn(listOf("SomePlayer", "x", null))
@@ -1080,21 +1073,32 @@ class CoreTest {
     }
 
     @Test fun `every game's Windows is the same computer`() {
-        val d = kotlin.io.path.createTempDirectory("identity").toFile()
-        val (a, b) = "21ce6c3e-0000-4000-8000-000000000001" to "99999999-0000-4000-8000-000000000002"
-        fun windows(name: String, number: String) = File(d, name).apply { File(this, "drive_c").mkdirs(); File(this, "system.reg").writeText("WINE REGISTRY Version 2\n\n[Software\\\\Microsoft\\\\Cryptography] 1\n#time=1\n\"MachineGuid\"=\"$number\"\n") }
-        val k = Identity.known(windows("pattern", a), File(d, "identity"))
-        assertEquals(a, k.number)
-        // Another Wine brings another pattern; the computer stays.
-        val again = Identity.known(windows("pattern2", b), File(d, "identity"))
-        assertEquals(k.number to k.installed, again.number to again.installed)
-        val g = windows("game", b)
-        Identity.give(g, k)
-        assertTrue(a in File(g, "system.reg").readText() && b !in File(g, "system.reg").readText())
-        assertEquals(k.installed, File(g, "drive_c").lastModified())
-        File(g, "drive_c/new.txt").writeText("x"); Identity.date(g, k)
-        assertEquals(k.installed, File(g, "drive_c").lastModified())
-        assertEquals(36, Identity.known(File(d, "none"), File(d, "other")).number.length)
+        val before = Identity.phone
+        try {
+            Identity.phone = "a1b2c3d4e5f60718"
+            fun all() = Triple(Identity.number, Identity.installed, Identity.network)
+            val k = all()
+            // Written down on 2026-12-25: a later version may not change them, for each new computer counts.
+            assertEquals("78fe43a4-f8ea-453a-9e74-6f82ad19473d 1734144317000 1c839a3559000ab7ea1f3e4020f07ec4", k.toList().joinToString(" "))
+            assertTrue(Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(k.first))
+            assertTrue(k.second in 1_704_067_200_000..1_735_689_600_000 && k.second % 1000 == 0L && k.third.length == 32)
+            assertFalse(listOf(k.first, k.third).any { Identity.phone in it })
+            Identity.phone = "another phone"
+            assertTrue(all().toList().zip(k.toList()).none { it.first == it.second })
+            Identity.phone = "a1b2c3d4e5f60718"
+            assertEquals(k, all())
+            // Two games, one of them from an earlier version.
+            for (n in listOf("99999999-0000-4000-8000-000000000002", null)) {
+                val d = kotlin.io.path.createTempDirectory("identity").toFile()
+                File(d, "drive_c").mkdirs()
+                val r = File(d, "system.reg").apply { writeText("WINE REGISTRY Version 2\n" + if (n == null) "" else "\n[Software\\\\Microsoft\\\\Cryptography] 1\n#time=1\n\"MachineGuid\"=\"$n\"\n") }
+                Identity.give(d)
+                assertEquals(1, Regex("MachineGuid").findAll(r.readText()).count())
+                assertTrue("\"MachineGuid\"=\"${k.first}\"" in r.readText())
+                File(d, "drive_c/new.txt").writeText("x"); Identity.date(d)
+                assertEquals(k.second, File(d, "drive_c").lastModified())
+            }
+        } finally { Identity.phone = before }
     }
 
     /** What the pages show has to be in the list; a new text without translations is noticed here. */

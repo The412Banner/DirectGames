@@ -11,8 +11,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 ## 2026-12-25 8:15 PM EST: One computer for all games; Home button (feat/ea)
 - Owner, 7:58 PM: Need for Speed Most Wanted "launched fine" (Red Magic, aa4c0fd4): 274 s, 12324 pictures, "the game that was started", licence for 71530 of nine numbers. He asks whether it always is the same computer: EA and Denuvo allow a few a day, and DroidDeck ran into that on 2026-12-12.
 - Looked into. Same already: the number of Windows, name, serial numbers, disk. Two were not:
-  - The day Windows was installed: Wine takes it from the time of C:, which changes when a game puts a file there. EA's older licences count it. Now core/Identity.kt keeps one day and one number for all games.
+  - The day Windows was installed: Wine takes it from the time of C:, which changes when a game puts a file there. EA's older licences count it. Now core/Identity.kt.
   - The network card's address where Android tells it: a chance address for each Wi-Fi and restart. The layers have a patch for that since 11-27 (stable_mac), but our own build of nsiproxy.so (since 0.7, this afternoon) was made without the layers' patches. Now in wine/fixes.py. The Red Magic (Android 17) was not touched by it, others are, with 0.7 and 0.7.1.
+- Owner, 8:05 PM: games must see the same computer at every launch. So number, day and network address are all made from the number Android gives the app on this phone (its checksum, not the number itself): the same in every game, on every Wi-Fi, after updates and after a new installation. A test holds the values for one made-up phone, so that no later version changes them by accident. Another translator or graphics driver still is another computer for newer EA licences, as they count the processor and the graphics card.
 - All licences are asked for at once (5 s before), and the one the account owns is the game's number from then on.
 - The button in the middle of a controller opens and closes the menu in the game (owner's GameSir, which says it is a PlayStation 4 controller).
 

@@ -17,7 +17,6 @@ object WindowsFolder {
     private const val VIDEO = "video1"
 
     private fun template(wine: Part) = File(Paths.template, wine.dir.name)
-    internal fun identity(wine: Part) = Identity.known(template(wine))
 
     /** Makes the pattern all folders are copied from: Wine sets one up, then its copies become links. */
     fun makeTemplate(wine: Part, translator: Part) {
