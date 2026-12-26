@@ -1217,6 +1217,14 @@ class CoreTest {
         assertEquals("code-FEX-2612", plain); assertTrue(told.startsWith("code-FEX-2612-game-"))
     }
 
+    @Test fun `a game is started by the drive Wine names its folder with`() {
+        val all = com.directgames.core.Drives.of(File("/storage/emulated/0"), File("/storage/emulated/0/Download"), listOf("SD card" to File("/storage/1234-5678")), File("/storage/emulated/0/PC/Games"))
+        fun of(f: String) = Drives.path(File(f), all)
+        assertEquals("G:\\GTA IV\\GTAIV.exe", of("/storage/emulated/0/PC/Games/GTA IV/GTAIV.exe")); assertEquals("D:\\a\\b.exe", of("/storage/emulated/0/Download/a/b.exe"))
+        assertEquals("E:\\PC\\Gamesome\\c.exe", of("/storage/emulated/0/PC/Gamesome/c.exe")); assertEquals("F:\\d.exe", of("/storage/1234-5678/d.exe")); assertEquals("Z:\\data\\e.exe", of("/data/e.exe"))
+        assertEquals(listOf("msiexec", "/i", "D:\\x.msi"), Runner.command(File("/x.msi"), "D:\\x.msi"))
+    }
+
     @Test fun `games of Ubisoft are known by their loader`() {
         val d = temp.newFolder("ubi")
         fun game(name: String, file: String?) = File(d, name).apply { mkdirs(); file?.let { File(this, it).writeText("") } }.let { GameEntry("g", name, File(it, "a.exe").path, origin = com.directgames.stores.Origin(com.directgames.stores.StoreId.STEAM, "1")) }

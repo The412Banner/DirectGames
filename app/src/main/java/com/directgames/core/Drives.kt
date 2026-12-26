@@ -31,6 +31,15 @@ object Drives {
         )
     }
 
+    /**
+     * [f] as Wine itself names it: on the drive whose folder lies nearest. It does so for the folder a game works in,
+     * and mod loaders leave everything out when the game's own path says something else.
+     */
+    fun path(f: File, drives: List<Drive>): String {
+        val d = drives.filter { it.folder.path != "/" && f.path.startsWith(it.folder.path.trimEnd('/') + "/") }.maxByOrNull { it.folder.path.length } ?: return WindowsFolder.path(f)
+        return "${d.letter.uppercase()}:" + f.path.removePrefix(d.folder.path.trimEnd('/')).replace('/', '\\')
+    }
+
     /** Links, made anew at every start; they are never followed when a game's Windows is removed (Wipe.kt). */
     fun link(prefix: File, drives: List<Drive>) {
         for (d in drives) File(prefix, "dosdevices/${d.letter}:").let { it.delete(); Os.symlink(d.folder.path, it.path) }

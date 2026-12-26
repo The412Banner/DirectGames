@@ -369,8 +369,8 @@ class Runner private constructor(private val process: Process, private val env: 
             val what = when {
                 ubisoft -> com.directgames.stores.Ubisoft.start(context, game, store?.exe ?: exe, store?.dir ?: exe.parentFile!!, arguments, prefix, record.dir?.let { File(it, "ubisoft.log") }, say)
                 store?.instead != null -> store.instead
-                exe.extension.lowercase() in setOf("msi", "bat", "cmd") -> command(exe)
-                else -> command(store?.exe ?: exe) + if (program == null) arguments else emptyList()
+                exe.extension.lowercase() in setOf("msi", "bat", "cmd") -> command(exe, Drives.path(exe, drives))
+                else -> (store?.exe ?: exe).let { command(it, if (com.directgames.stores.Ea.on(game)) WindowsFolder.path(it) else Drives.path(it, drives)) } + if (program == null) arguments else emptyList()
             }
             // By this name Wine knows the desktop that has a taskbar and a Start menu.
             val desk = "/desktop=${if (desktop) "shell" else "dg"},$size"
@@ -513,7 +513,7 @@ class Runner private constructor(private val process: Process, private val env: 
         /** Whether Windows can run it. */
         fun runs(f: File) = f.extension.lowercase() in setOf("exe", "msi", "bat", "cmd")
 
-        fun command(f: File) = when (f.extension.lowercase()) { "msi" -> listOf("msiexec", "/i"); "bat", "cmd" -> listOf("cmd", "/c"); else -> emptyList() } + WindowsFolder.path(f)
+        fun command(f: File, path: String = WindowsFolder.path(f)) = when (f.extension.lowercase()) { "msi" -> listOf("msiexec", "/i"); "bat", "cmd" -> listOf("cmd", "/c"); else -> emptyList() } + path
 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
