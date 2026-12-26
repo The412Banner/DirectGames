@@ -71,7 +71,15 @@ pub fn offline_ready(prefix: &Path, id: u64, app: u32) -> bool {
 
 /// `offline`: with what Steam's client has kept, and without its servers.
 pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Option<u16>, task: &dyn Task) -> Res<()> {
-    let client = parts::get("steamlite", "SteamLite", &start.parts, task)?;
+    let mut client = parts::get("steamlite", "SteamLite", &start.parts, task)?;
+    let offline = start.options.get("offline").and_then(Value::as_str) == Some("on");
+    // An older SteamLite would go on line all the same.
+    let knows = |c: &Path| fs::read(c.join("steam.exe")).is_ok_and(|b| b.windows(16).any(|w| w == b"WN_STEAM_OFFLINE"));
+    if offline && !knows(&client) {
+        parts::look_again("steamlite", &start.parts);
+        client = parts::get("steamlite", "SteamLite", &start.parts, task)?;
+        if !knows(&client) { return Err(says(NOT_READY)); }
+    }
     unpatch(&start.folder)?;
     let steam = start.drive_c().join("Program Files (x86)/Steam");
     link_all(&client, &steam, &start.drive_c().join("Program Files (x86)/Common Files/Steam"))?;
@@ -121,7 +129,7 @@ pub fn lite(start: &mut Start, me: &Account, game: &Game, social: bool, port: Op
     env("WN_STEAM_USERNAME", me.name.clone());
     env("WN_STEAM_STEAMID", me.id.to_string());
     env("WN_STEAM_APPID", game.app.to_string());
-    if start.options.get("offline").and_then(Value::as_str) == Some("on") { env("WN_STEAM_OFFLINE", "1".into()); }
+    if offline { env("WN_STEAM_OFFLINE", "1".into()); }
     env("WN_STEAM_GAMEEXE_FILE", format!("C:\\{}.spec", game.app));
     env("WN_STEAM_APPINFO_WAIT_MS", "4000".into());
     env("WN_STEAM_VAC", if game.vac { "1" } else { "0" }.into());
@@ -452,6 +460,7 @@ mod tests {
         assert!(ready(&(pass + &home + &block("apptickets", "440"))));
         fs::write(&file, &own).unwrap();
         s.options.insert("offline".into(), json!("on"));
+        fs::write(d.join("parts/steamlite/steam.exe"), "MZ\0WN_STEAM_OFFLINE\0").unwrap();
         lite(&mut s, &me, &g, true, None, &Quiet::default()).unwrap();
         assert!(s.env.contains(&("WN_STEAM_OFFLINE".into(), "1".into())));
         s.options.clear(); s.env.clear();

@@ -18,6 +18,12 @@ fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.a
 /// The folder of the package `name` ("steamlite"), newest version. An older one serves while there is no connection.
 pub fn get(name: &str, title: &str, parts: &Path, task: &dyn Task) -> Res<PathBuf> { get_from(LISTS, name, title, parts, task) }
 
+/// The next `get` looks for a newer one, however short ago that was.
+pub fn look_again(name: &str, parts: &Path) {
+    let mark = parts.join(format!("{name}.json"));
+    if let Some(mut have) = fs::read(&mark).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).filter(Value::is_object) { have["looked"] = json!(0); let _ = fs::write(&mark, have.to_string()); }
+}
+
 fn get_from(lists: &str, name: &str, title: &str, parts: &Path, task: &dyn Task) -> Res<PathBuf> {
     let dir = parts.join(name);
     let mark = parts.join(format!("{name}.json"));
@@ -134,5 +140,8 @@ mod tests {
         fs::write(p.join("x.json"), r#"{"sum":"a","looked":5}"#).unwrap();
         assert_eq!(get_from("http://127.0.0.1:9/", "x", "X", &p, &Quiet::default()).unwrap(), p.join("x"));
         assert!(get_from("http://127.0.0.1:9/", "y", "Y", &p, &Quiet::default()).is_err());
+        fs::write(p.join("x.json"), json!({ "sum": "a", "looked": now() }).to_string()).unwrap();
+        look_again("x", &p);
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(p.join("x.json")).unwrap()).unwrap(), json!({ "sum": "a", "looked": 0 }));
     }
 }
