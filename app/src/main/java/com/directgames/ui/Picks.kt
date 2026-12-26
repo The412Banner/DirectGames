@@ -39,6 +39,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.Dp
@@ -66,7 +67,8 @@ class LineMemory(last: String? = null) {
 
 val LocalLines = staticCompositionLocalOf<LineMemory?> { null }
 
-class Option<T>(val name: String, val value: T, val note: String? = null)
+/** [step]: left and right make [note] one less or one more. */
+class Option<T>(val name: String, val value: T, val note: String? = null, val step: ((Int) -> Unit)? = null)
 
 /** A line that drops down a list of choices and closes it once one is taken. [onAdd]: more choices can be brought in, with a button below the list. */
 @Composable
@@ -146,6 +148,32 @@ private fun DropDown(title: String, value: String, options: List<Option<*>>, mar
     }
 }
 
+/** A number between two arrows. A finger that stays on one makes it run. */
+@Composable
+private fun Stepper(value: String, step: (Int) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    val now by rememberUpdatedState(step)
+    @Composable fun arrow(sign: String, by: Int) = Box(
+        Modifier.size(44.dp, 36.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.12f)).pointerInput(by) {
+            awaitEachGesture {
+                awaitFirstDown().consume()
+                now(by)
+                var wait = 400L
+                while (true) {
+                    // Null: the finger is still there.
+                    val up = withTimeoutOrNull(wait) { waitForUpOrCancellation()?.consume(); true }
+                    if (up != null) break
+                    now(by)
+                    wait = 60L
+                }
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) { Text(sign, color = Color.White, fontWeight = FontWeight.Bold) }
+    arrow("‹", -1)
+    Text(value, Modifier.widthIn(min = 76.dp), textAlign = TextAlign.Center, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+    arrow("›", 1)
+}
+
 /** The selected row asks to be brought into view; here nobody hears it, since list and menu see to that themselves. */
 private object Quiet : ModifierNodeElement<Quiet.Node>() {
     class Node : Modifier.Node(), BringIntoViewModifierNode {
@@ -205,7 +233,10 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
             // The controller stays in the open list until something is chosen or B closes it.
             .onPreviewKeyEvent { e ->
                 val step = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; Key.DirectionLeft, Key.DirectionRight -> 0; else -> return@onPreviewKeyEvent false }
-                if (e.type == KeyEventType.KeyDown && here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent true
+                // Held down, a key comes again by itself.
+                if (step == 0) options.getOrNull(here)?.step?.invoke(if (e.key == Key.DirectionRight) 1 else -1)
+                else if (here + step in rows.indices) runCatching { rows[here + step].requestFocus() }
                 true
             }
             .focusGroup(),
@@ -230,7 +261,8 @@ private fun Options(options: List<Option<*>>, marked: (Int) -> Boolean, at: Int,
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(o.name, Modifier.weight(1f), color = Color.White.copy(alpha = if (on) 1f else 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                    if (o.note != null) Text(o.note, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                    if (o.step != null) Stepper(o.note ?: "", o.step)
+                    else if (o.note != null) Text(o.note, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, style = MaterialTheme.typography.bodySmall)
                     if (on) Text("✓", color = Cyan, fontWeight = FontWeight.Bold)
                 }
             }

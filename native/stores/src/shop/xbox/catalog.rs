@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
 pub const CATALOG: &str = "https://displaycatalog.mp.microsoft.com/v7.0/products";
+pub const LISTS: &str = "https://catalog.gamepass.com/sigls/v2";
 /// PC Game Pass and Game Pass Ultimate.
 const PLANS: [&str; 6] = ["CFQ7TTC0KGQ8", "CFQ7TTC0KHS0", "CFQ7TTC0P85B", "CFQ7TTC0K5DJ", "CFQ7TTC0K6L8", "CFQ7TTC10QFD"];
 
@@ -52,6 +53,14 @@ pub fn access(library: &Value, now: i64) -> Res<BTreeMap<String, &'static str>> 
     Ok(rows.keys().filter_map(|id| Some((id.to_string(), kind(id)?))).collect())
 }
 
+/// An entry without what nobody here reads: prices and rights, ten times the rest. There may be a thousand.
+fn slim(mut p: Value) -> Value {
+    let skus = p["DisplaySkuAvailabilities"].as_array_mut().map(std::mem::take).unwrap_or_default();
+    let skus: Vec<Value> = skus.into_iter().map(|mut s| { let mut p = s["Sku"]["Properties"].take(); json!({ "Sku": { "Properties": { "IsTrial": p["IsTrial"], "IsPreOrder": p["IsPreOrder"], "Packages": p["Packages"].take(), "BundledSkus": p["BundledSkus"].take() } } }) }).collect();
+    let text = json!({ "ProductTitle": p["LocalizedProperties"][0]["ProductTitle"], "Images": p["LocalizedProperties"][0]["Images"].take() });
+    json!({ "ProductId": p["ProductId"], "ProductType": p["ProductType"], "LocalizedProperties": [text], "DisplaySkuAvailabilities": skus })
+}
+
 /// The catalog's entries for these products, in the phone's language where there is one.
 pub fn products(base: &str, ids: &[String], market: &str, language: &str) -> Res<Vec<Value>> {
     let ids: Vec<&str> = ids.iter().map(String::as_str).filter(|i| is_id(i)).collect();
@@ -60,8 +69,9 @@ pub fn products(base: &str, ids: &[String], market: &str, language: &str) -> Res
     let work = || -> Res<Vec<Value>> {
         let mut out = vec![];
         while let Some(b) = batches.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-            let a = http::json(http::client().get(format!("{base}?bigIds={}&market={market}&languages={language},{},en-us,neutral", b.join(","), language.split('-').next().unwrap_or("en"))))?;
-            out.extend(list(&a["Products"]).iter().filter(|p| p["ProductId"].as_str().is_some_and(|i| b.contains(&i))).cloned());
+            let mut a = http::json(http::client().get(format!("{base}?bigIds={}&market={market}&languages={language},{},en-us,neutral", b.join(","), language.split('-').next().unwrap_or("en"))))?;
+            let all = a["Products"].as_array_mut().map(std::mem::take).unwrap_or_default();
+            out.extend(all.into_iter().filter(|p| p["ProductId"].as_str().is_some_and(|i| b.contains(&i))).map(slim));
         }
         Ok(out)
     };
@@ -105,8 +115,24 @@ fn picture(product: &Value, kinds: &[&str], size: &str) -> Option<String> {
     uri.starts_with("https://store-images.").then(|| format!("{uri}?q=90&{size}"))
 }
 
-/// All games that can be installed here, one per package.
-pub fn games(base: &str, access: &BTreeMap<String, &'static str>, market: &str, language: &str) -> Res<Vec<Owned>> {
+/// What Microsoft streams: to everyone with Game Pass, and all that can be streamed by whoever owns it.
+#[derive(Debug, Default)]
+pub struct Cloud { pub pass: HashSet<String>, pub all: HashSet<String> }
+impl Cloud {
+    /// The public lists, by the numbers Better xCloud (redphx, MIT) knows them by.
+    pub fn load(base: &str, market: &str) -> Res<Cloud> {
+        let read = |id: &str| -> Res<HashSet<String>> {
+            let a = http::json(http::client().get(format!("{base}?id={id}&language=en-us&market={market}")))?;
+            Ok(list(&a).iter().filter_map(|p| p["id"].as_str()).map(str::to_uppercase).filter(|i| is_id(i)).collect())
+        };
+        Ok(Cloud { pass: read("29a81209-df6f-41fd-a528-2ae6b91f719c")?, all: read("ce573635-7c18-4d0c-9d68-90b932393470")? })
+    }
+    fn streams(&self, id: &str, access: &str) -> bool { self.pass.contains(id) || access == "owned" && self.all.contains(id) }
+}
+
+/// All games of the account, one per package, and those that can only be streamed. `data`: `content` when it can
+/// be installed, `cloud` (the product that is streamed) when it can be streamed, `access` "owned" or "gamepass".
+pub fn games(base: &str, access: &BTreeMap<String, &'static str>, cloud: &Cloud, market: &str, language: &str) -> Res<Vec<Owned>> {
     let mut known: BTreeMap<String, Value> = BTreeMap::new();
     let load = |ids: Vec<String>| -> Res<Vec<Value>> { products(base, &ids, market, language) };
     for p in load(access.keys().cloned().collect())? { known.insert(p["ProductId"].as_str().unwrap_or_default().into(), p); }
@@ -115,7 +141,13 @@ pub fn games(base: &str, access: &BTreeMap<String, &'static str>, market: &str, 
     let own: Vec<String> = known.keys().cloned().collect();
     for p in more { known.insert(p["ProductId"].as_str().unwrap_or_default().into(), p); }
 
+    let title = |p: &Value| p["LocalizedProperties"][0]["ProductTitle"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(String::from);
+    let entry = |app: &str, shown: &Value, data: Value| Some(Owned {
+        app: app.into(), title: title(shown)?,
+        cover: picture(shown, &["Poster", "TitledPoster", "BrandedKeyArt", "BoxArt"], "w=600"), wide: picture(shown, &["SuperHeroArt", "Hero", "TitledHeroArt"], "w=1280"), logo: None, steam: None, data,
+    });
     let mut out: BTreeMap<String, Owned> = BTreeMap::new();
+    let mut streamed: Vec<Owned> = vec![];
     // First those with a package of their own, then what only bundles bring.
     for direct in [true, false] {
         for id in &own {
@@ -124,17 +156,31 @@ pub fn games(base: &str, access: &BTreeMap<String, &'static str>, market: &str, 
             let games: Vec<&Value> = if direct { vec![whole] } else { bundled(whole).iter().filter_map(|i| known.get(i)).filter(|p| package(p).is_some()).collect() };
             for g in &games {
                 let Some(p) = package(g) else { continue };
+                let app = g["ProductId"].as_str().unwrap_or_default();
+                let cloud = [app, id.as_str()].into_iter().find(|i| cloud.streams(i, access[id]));
                 let shown = if games.len() == 1 { whole } else { *g };
-                let Some(title) = shown["LocalizedProperties"][0]["ProductTitle"].as_str().filter(|t| !t.trim().is_empty()) else { continue };
-                out.entry(p.content.clone()).or_insert_with(|| Owned {
-                    app: g["ProductId"].as_str().unwrap_or_default().into(), title: title.trim().into(),
-                    cover: picture(shown, &["Poster", "TitledPoster", "BrandedKeyArt", "BoxArt"], "w=600"), wide: picture(shown, &["SuperHeroArt", "Hero", "TitledHeroArt"], "w=1280"),
-                    logo: None, steam: None, data: json!({ "content": p.content, "market": market, "access": access[id] }),
-                });
+                if let Some(o) = entry(app, shown, json!({ "content": p.content, "market": market, "access": access[id], "cloud": cloud })) { out.entry(p.content).or_insert(o); }
             }
+            if games.is_empty() && whole["ProductType"] == "Game" && cloud.streams(id, access[id]) { streamed.extend(entry(id, whole, json!({ "market": market, "access": access[id], "cloud": id }))); }
         }
     }
     let mut out: Vec<Owned> = out.into_values().collect();
+    // Microsoft lists a game's editions for PC and console apart. Here they are one, and owned when either is.
+    let key = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    streamed.sort_by_key(|g| g.data["access"] != "owned");
+    let here = out.len();
+    for s in streamed {
+        let k = key(&s.title);
+        let (mut found, more) = (false, out.len());
+        for (i, g) in out.iter_mut().enumerate().take(more) {
+            if key(&g.title) != k { continue; }
+            found = true;
+            if i >= here { continue; }
+            if g.data["cloud"].is_null() { g.data["cloud"] = s.data["cloud"].clone(); }
+            if s.data["access"] == "owned" { g.data["access"] = json!("owned"); }
+        }
+        if !found { out.push(s); }
+    }
     out.sort_by_key(|g| g.title.to_lowercase());
     Ok(out)
 }

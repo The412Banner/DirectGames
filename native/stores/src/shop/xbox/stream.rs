@@ -6,10 +6,11 @@
 //! and xbox-xcloud-player by unknownskl (MIT) and Better xCloud by redphx (MIT) make them.
 
 use super::super::{http, says, some, text, Res, Task, Wrong};
+use super::catalog::list;
 use super::Xbox;
 use serde_json::{json, Value};
 use sha2::Digest;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -27,6 +28,9 @@ struct Library { folder: &'static str, name: &'static str, url: &'static str, fr
 /// The right to stream, good for some hours; only kept in memory.
 #[derive(Clone)]
 pub struct Pass { base: String, token: String, user: Option<String>, until: Instant }
+/// The store's numbers of games with their names for streaming; `right`: what the account may play.
+#[derive(Default)]
+pub struct Titles { pub names: BTreeMap<String, String>, pub right: BTreeSet<String> }
 /// A console that is ours. `os`: what we say we are; it decides how large the picture is.
 pub struct Console { pass: Pass, path: String, os: String }
 
@@ -89,25 +93,24 @@ impl Xbox {
     }
 
     fn list_file(&self) -> PathBuf { self.home.join("stream.json") }
-    /// What Microsoft streams to this account: the store's number of a game with its name for streaming.
-    /// `right`: only what the account may play, which is what the app offers. Asked twice a day.
-    fn titles(&self, right: bool, only_known: bool) -> Res<BTreeMap<String, String>> {
-        let read = |v: &Value| -> BTreeMap<String, String> { v[if right { "right" } else { "all" }].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect() };
+    /// What Microsoft streams, from the last twelve hours unless `afresh`.
+    pub(super) fn titles(&self, afresh: bool) -> Res<Titles> {
+        let read = |v: &Value| Titles { names: v["names"].as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect(), right: list(&v["right"]).iter().filter_map(|i| Some(i.as_str()?.to_string())).collect() };
         let who = text(&self.slots.vault.read(), "user");
         let kept: Value = std::fs::read(self.list_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(|v: &Value| v["who"] == sum(&who)).unwrap_or(Value::Null);
-        if only_known || kept["at"].as_u64().is_some_and(|t| now().saturating_sub(t) < AFRESH) { return Ok(read(&kept)); }
+        if !afresh && kept["at"].as_u64().is_some_and(|t| now().saturating_sub(t) < AFRESH) { return Ok(read(&kept)); }
         let answer = self.pass().and_then(|p| ask(&p, "windows", "GET", "/v2/titles", None)?.or_wrong());
         // Yesterday's list is better than none.
         let answer = match answer { Err(_) if kept.is_object() => return Ok(read(&kept)), a => a?.json() };
-        let (mut all, mut mine) = (serde_json::Map::new(), serde_json::Map::new());
-        for t in answer["results"].as_array().into_iter().flatten() {
+        let (mut names, mut right) = (serde_json::Map::new(), BTreeSet::new());
+        for t in list(&answer["results"]) {
             let (id, d) = (text(t, "titleId"), &t["details"]);
             let product = text(d, "productId").to_uppercase();
             if !super::catalog::is_id(&product) || id.is_empty() || id.len() > 64 { continue; }
-            if d["hasEntitlement"] == true || d["isFreeInStore"] == true { mine.entry(product.clone()).or_insert_with(|| json!(id)); }
-            all.entry(product).or_insert_with(|| json!(id));
+            if d["hasEntitlement"] == true || d["isFreeInStore"] == true { right.insert(product.clone()); }
+            names.entry(product).or_insert_with(|| json!(id));
         }
-        let v = json!({ "at": now(), "who": sum(&who), "all": all, "right": mine });
+        let v = json!({ "at": now(), "who": sum(&who), "names": names, "right": right });
         let next = self.list_file().with_extension("new");
         std::fs::create_dir_all(&self.home)?;
         std::fs::write(&next, v.to_string())?;
@@ -118,7 +121,7 @@ impl Xbox {
     /// The name for streaming of one game. The list lacks some that can be streamed; Microsoft's look-up has them.
     fn title(&self, product: &str, name: &str) -> Res<String> {
         let product = product.to_uppercase();
-        let all = self.titles(false, false)?;
+        let all = self.titles(false)?.names;
         if let Some(t) = all.get(&product) { return Ok(t.clone()); }
         let r = ask(&self.pass()?, "windows", "POST", "/v2/titles", Some(json!({ "alternateIds": [product], "alternateIdType": "productId" })))?;
         if let Some(t) = r.json()["results"][0]["titleId"].as_str().filter(|t| r.good() && !t.is_empty() && t.len() <= 64) { return Ok(t.into()); }
@@ -196,12 +199,10 @@ impl Xbox {
     }
     pub(super) fn forget_stream(&self) { self.stop_stream(); *self.pass.lock().unwrap_or_else(|e| e.into_inner()) = None; let _ = std::fs::remove_file(self.list_file()); }
 
-    /// "stream_list": which games of the store can be streamed (`known`: without asking Microsoft).
     /// "stream_library": the part of WebRTC that is loaded when it is first needed. "stream_start", then
     /// "stream_offer" and "stream_paths" for the connection, "stream_alive" twice a minute, "stream_stop".
     pub(super) fn stream(&self, what: &str, args: &Value, task: &dyn Task) -> Res<Value> {
         Ok(match what {
-            "stream_list" => self.titles(true, args["known"] == true)?.into_keys().collect(),
             "stream_library" => { self.parts_at(Path::new(args["parts"].as_str().unwrap_or_default())); let to = self.parts.lock().unwrap_or_else(|e| e.into_inner()).clone(); json!(library(&LIBRARY, &to, task)?) }
             "stream_start" => self.start_stream(args, task)?,
             "stream_offer" => {

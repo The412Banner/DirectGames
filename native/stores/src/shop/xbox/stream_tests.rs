@@ -51,10 +51,7 @@ fn store(name: &str) -> (super::super::tests::Set, Arc<Mutex<Vec<String>>>) {
 fn a_game_is_streamed_from_start_to_end() {
     let (s, seen) = store("xbox-stream");
     let go = |what: &str, args: Value| s.x.stream(what, &args, &Quiet::default());
-    // Nothing is known before Microsoft was asked.
-    assert_eq!(go("stream_list", json!({ "known": true })).unwrap(), json!([]));
-    assert_eq!(go("stream_list", json!({})).unwrap(), json!([GAME]));
-    assert_eq!(go("stream_list", json!({ "known": true })).unwrap(), json!([GAME]));
+    assert_eq!(s.x.titles(true).unwrap().right.into_iter().collect::<Vec<_>>(), [GAME]);
     assert_eq!(go("stream_offer", json!({ "sdp": "offer" })), Err(Wrong::Stopped));
     assert_eq!(go("stream_start", json!({ "app": GAME, "language": "en-US" })).unwrap(), json!({ "os": "windows" }));
     assert_eq!(go("stream_offer", json!({ "sdp": "offer" })).unwrap(), "answer");
@@ -83,13 +80,13 @@ fn games_that_are_hard_to_find_or_not_for_windows() {
     assert_eq!(s.x.title(NAMED, "Something else"), Err(says(NOT_HERE)));
     assert_eq!((plain("Forza Horizon 5 Standard Edition").as_str(), plain("PC").as_str()), ("FORZAHORIZON5", "PC"));
     s.x.forget_stream();
-    assert_eq!(s.x.stream("stream_list", &json!({ "known": true }), &Quiet::default()).unwrap(), json!([]));
+    assert!(!s.dir.join("xbox/stream.json").exists());
 }
 
 #[test]
 fn someone_without_the_right_is_told_so() {
     let s = set("xbox-stream-no", "exit 1", "", vec![]);
-    assert_eq!(s.x.stream("stream_list", &json!({}), &Quiet::default()), Err(Wrong::SignedOut));
+    assert_eq!(s.x.stream("stream_start", &json!({ "app": GAME }), &Quiet::default()), Err(Wrong::SignedOut));
     signed_in(&s);
     assert_eq!(s.x.stream("stream_start", &json!({ "app": GAME }), &Quiet::default()), Err(says(NOT_HERE)));
 }
@@ -107,4 +104,31 @@ fn the_library_comes_out_of_the_middle_of_its_package() {
     assert_eq!(library(&Library { url: "http://127.0.0.1:9/", ..l }, &d, &Quiet::default()).unwrap(), at);
     let bad = Library { folder: "x", name: "a.so", url, from: 999, bytes: 150_000, sum: right };
     assert!(library(&bad, &d, &Quiet::default()).is_err() && !d.join("x/a.so").exists() && !d.join("x/a.new").exists());
+}
+
+#[test]
+fn the_library_has_what_can_only_be_streamed() {
+    use super::super::tests::{pc, product};
+    use crate::shop::Shop;
+    let row = |id: &str, by: Value| json!({ "productId": id, "status": "Active", "isTrial": false, "special": false, "sharingSource": "None", "endDate": "9999-12-31T23:59:59Z", "satisfiedByProductId": by });
+    // A PC game of Game Pass whose console edition was bought, one only for the PC, and three only for consoles.
+    let (pc_game, console, only_pc, pass, bought, twice) = ("9A0000000000", "9B0000000000", "9C0000000000", "9D0000000000", "9E0000000000", "9F0000000000");
+    let plan = "CFQ7TTC0KHS0";
+    let library = json!({ "schema": 1, "entitlements": [row(pc_game, json!(plan)), row(console, Value::Null), row(only_pc, Value::Null), row(pass, json!(plan))], "subscriptions": [{ "productId": plan, "status": "Active", "endDate": "9999-12-31T23:59:59Z" }] });
+    let at = serve(move |r| {
+        if r.path.starts_with("products/lists") { return Answer::json(if r.path.contains("29a81209") { json!([{ "siglId": "x" }, { "id": pass }]) } else { json!([{ "id": console }, { "id": bought }, { "id": twice }]) }); }
+        if r.path == "v2/titles" { return Answer::json(json!({ "results": ([bought, twice].map(|p| json!({ "titleId": p, "details": { "productId": p, "hasEntitlement": true } }))) })); }
+        let game = |id: &str, title: &str, own: Value| product(id, title, own, Value::Null);
+        let all = [game(pc_game, "Halo: One", json!([pc("22222222-1111-4111-8111-111111111111", "bb", 20)])), game(console, "Halo One", json!([])), game(only_pc, "Zeta", json!([pc("33333333-1111-4111-8111-111111111111", "cc", 5)])),
+            game(pass, "Pass", json!([])), game(bought, "Bought", json!([])), game(twice, "BOUGHT!", json!([]))];
+        Answer::json(json!({ "Products": all.iter().filter(|p| r.path.contains(p["ProductId"].as_str().unwrap())).collect::<Vec<_>>() }))
+    });
+    let token = json!({ "gsToken": "gs", "userToken": "user", "durationInSeconds": 14400, "regions": [{ "baseUri": at, "isDefault": true }] });
+    let mut s = set("xbox-stream-library", &format!("case \"$*\" in *cloud-token*) echo '{token}';; *library*) echo '{library}';; *) exit 1;; esac"), "", vec![]);
+    s.x.catalog = format!("{at}products");
+    signed_in(&s);
+    let all = s.x.owned().unwrap();
+    let short: Vec<_> = all.iter().map(|g| (g.app.as_str(), g.data["access"].as_str().unwrap(), g.data["cloud"].as_str().unwrap_or("-"), g.data["content"].is_string())).collect();
+    assert_eq!(short, [(bought, "owned", bought, false), (pc_game, "owned", console, true), (pass, "gamepass", pass, false), (only_pc, "owned", "-", true)]);
+    assert_eq!(s.x.offer(&all[0], None), Err(says("This game can only be streamed")));
 }

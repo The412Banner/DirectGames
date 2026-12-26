@@ -37,11 +37,11 @@ fn catalog_server(products: Vec<Value>) -> String {
     at
 }
 
-fn product(id: &str, title: &str, packages: Value, bundled: Value) -> Value {
+pub fn product(id: &str, title: &str, packages: Value, bundled: Value) -> Value {
     json!({ "ProductId": id, "ProductType": "Game", "LocalizedProperties": [{ "ProductTitle": title, "Images": [{ "ImagePurpose": "Poster", "Uri": "//store-images.s-microsoft.com/image/x" }, { "ImagePurpose": "SuperHeroArt", "Uri": "https://evil.example/x" }] }],
         "DisplaySkuAvailabilities": [{ "Sku": { "Properties": { "IsTrial": true, "Packages": [pc("99999999-1111-4111-8111-111111111111", "0", 9)] } } }, { "Sku": { "Properties": { "IsTrial": false, "Packages": packages, "BundledSkus": bundled } } }] })
 }
-fn pc(content: &str, build: &str, bytes: u64) -> Value { json!({ "ContentId": content, "PackageId": format!("{build:0>8}-c744-4629-90d4-eace69b563cd"), "PackageFormat": "MSIXVC", "MaxDownloadSizeInBytes": bytes, "PlatformDependencies": [{ "PlatformName": "Windows.Desktop" }] }) }
+pub fn pc(content: &str, build: &str, bytes: u64) -> Value { json!({ "ContentId": content, "PackageId": format!("{build:0>8}-c744-4629-90d4-eace69b563cd"), "PackageFormat": "MSIXVC", "MaxDownloadSizeInBytes": bytes, "PlatformDependencies": [{ "PlatformName": "Windows.Desktop" }] }) }
 
 pub struct Set { pub x: Xbox, pub dir: PathBuf, vault: Arc<Kept>, told: Arc<Mutex<Vec<Value>>> }
 
@@ -410,7 +410,7 @@ fn real_backend_reads_its_secrets_from_us() {
 #[ignore]
 fn live_catalog_knows_these_games() {
     let access = [("9NKX70BBCDRN", "gamepass"), ("9P9VNSQK1W3K", "owned"), ("9NBLGGH4PBBM", "owned")].map(|(i, a)| (i.to_string(), a)).into();
-    let all = catalog::games(catalog::CATALOG, &access, "US", "de-US").unwrap();
+    let all = catalog::games(catalog::CATALOG, &access, &catalog::Cloud::default(), "US", "de-US").unwrap();
     // A bundle, a game, and one whose PC version is no package of this kind.
     assert_eq!(all.iter().map(|g| g.app.as_str()).collect::<Vec<_>>(), ["9P9VNSQK1W3K", "9NNX1VVR3KNQ"], "{all:?}");
     assert!(all.iter().all(|g| g.cover.is_some() && g.wide.is_some() && g.data["content"].as_str().unwrap().len() == 36));

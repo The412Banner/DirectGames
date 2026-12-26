@@ -94,7 +94,7 @@ impl Xbox {
     /// The newest package of a game.
     fn newest_package(&self, game: &Owned) -> Res<catalog::Package> {
         let (language, _) = locale();
-        let content = game.data["content"].as_str().unwrap_or_default();
+        let Some(content) = game.data["content"].as_str() else { return Err(says("This game can only be streamed")) };
         let all = catalog::products(&self.catalog, &[game.app.clone()], &market(&game.data), &language)?;
         all.iter().find_map(catalog::package).filter(|p| p.content == content).ok_or_else(|| says("Microsoft no longer offers this game for the PC"))
     }
@@ -238,7 +238,13 @@ impl Shop for Xbox {
         let (language, market) = locale();
         let library = self.account_backend()?.ask(&["library", "--json", "--market", &market], Duration::from_secs(90))?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-        catalog::games(&self.catalog, &catalog::access(&library, now)?, &market, &language)
+        let mut access = catalog::access(&library, now)?;
+        // Streaming comes on top; without it the games for the PC are still there.
+        let lists = if self.catalog == catalog::CATALOG { catalog::LISTS.to_string() } else { format!("{}/lists", self.catalog) };
+        let cloud = catalog::Cloud::load(&lists, &market).unwrap_or_default();
+        // What was bought on a console is only in the list of what may be streamed.
+        for id in self.titles(true).map(|t| t.right).unwrap_or_default() { let a = if cloud.pass.contains(&id) { "gamepass" } else { "owned" }; access.entry(id).or_insert(a); }
+        catalog::games(&self.catalog, &access, &cloud, &market, &language)
     }
 
     fn offer(&self, game: &Owned, _: Option<&str>) -> Res<Offer> {

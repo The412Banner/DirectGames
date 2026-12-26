@@ -46,7 +46,11 @@ android {
     // assets/ is filled by pack/; the texts in all languages are source.
     sourceSets["main"].assets.srcDir("src/main/text")
     // Wine opens our Vulkan library by its path, so libraries must be real files.
-    packaging { jniLibs.useLegacyPackaging = true }
+    packaging {
+        jniLibs.useLegacyPackaging = true
+        // 11 MB for streaming from Xbox alone; who does that gets it then (native/stores/src/shop/xbox/stream.rs, same version).
+        jniLibs.excludes += "**/libjingle_peerconnection_so.so"
+    }
     androidResources { noCompress += listOf("tzst") }
     testOptions { unitTests { isIncludeAndroidResources = true; all { it.inputs.dir("../docs/releases"); it.inputs.dir("../pack"); providers.gradleProperty("group").orNull?.split('-')?.let { g -> g.getOrNull(1)?.let { s -> it.systemProperty("screen", s) }; it.filter { if (g[0] == "rest") { excludeTestsMatching("*.HomeTest"); excludeTestsMatching("*.MenuTest") } else includeTestsMatching("*.${g[0]}") } }; it.testLogging.events("passed", "failed"); it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.testLogging.showStandardStreams = false; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } } }
     lint { abortOnError = false; checkReleaseBuilds = false }
@@ -62,6 +66,7 @@ dependencies {
     // Steam's trailers are streams Android's own player cannot read.
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0")
+    implementation("io.github.webrtc-sdk:android:125.6422.07")
     implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
     implementation("org.tukaani:xz:1.11")
     // Our own HUD, v1.2 (github.com/The412Banner/FusionHUD, GPL-3.0), without its two empty stand-ins for

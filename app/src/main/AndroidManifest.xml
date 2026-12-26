@@ -48,6 +48,13 @@
             android:theme="@style/Game"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
         <activity
+            android:name=".play.StreamActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Game"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <activity
             android:name=".play.EditorActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"

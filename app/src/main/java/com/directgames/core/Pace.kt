@@ -11,7 +11,7 @@ object Pace {
         val full get() = if (times == 1) name else "$fps ×$times → ${fps * times}"
     }
 
-    private const val LOWEST = 20
+    const val LOWEST = 20
 
     /** [hz] is a whole multiple of [shown]; 59.94 counts as 60. */
     private fun even(hz: Float, shown: Int): Boolean {

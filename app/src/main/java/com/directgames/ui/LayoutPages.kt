@@ -49,19 +49,35 @@ import kotlin.math.roundToInt
 /** Everything about playing by touch and with a controller; in a [game] its layout may be its own. [version] redraws what is no state. */
 @Composable
 fun ControlLines(how: Handling, layout: String?, game: Boolean, version: Int, changed: () -> Unit, redraw: () -> Unit, onEdit: () -> Unit, onPick: (String?) -> Unit) = version.let {
-    Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), how.touchButtons) { how.touchButtons = it; changed() }
+    ShownPick(how, changed)
     LayoutLines(layout, game, onEdit) { onPick(it); changed() }
-    if (how.touchButtons != "off") {
-        Pick("Button size", percents(70, 80, 90, 100, 110, 120), how.touchSize) { how.touchSize = it; redraw(); changed() }
-        Pick("Button opacity", percents(20, 40, 60, 80, 100), how.touchOpacity) { how.touchOpacity = it; redraw(); changed() }
-    }
+    LooksPicks(how, changed, redraw)
     Pick("Touch", listOf(Option("Direct", false), Option("Touchpad", true)), how.touchpad) { how.touchpad = it; changed() }
     Line("Keyboard in text boxes", onOff(how.autoKeyboard)) { how.autoKeyboard = !how.autoKeyboard; changed() }
     Pick("Pointer speed", percents(60, 90, 120, 160, 200), how.pointerSpeed) { how.pointerSpeed = it; changed() }
+    RealPadLines(how, changed)
+}
+
+@Composable
+private fun ShownPick(how: Handling, changed: () -> Unit) = Pick("On-screen buttons", listOf(Option("Without a controller", "auto"), Option("Always", "on"), Option("Off", "off")), how.touchButtons) { how.touchButtons = it; changed() }
+
+@Composable
+private fun LooksPicks(how: Handling, changed: () -> Unit, redraw: () -> Unit) {
+    if (how.touchButtons == "off") return
+    Pick("Button size", percents(70, 80, 90, 100, 110, 120), how.touchSize) { how.touchSize = it; redraw(); changed() }
+    Pick("Button opacity", percents(20, 40, 60, 80, 100), how.touchOpacity) { how.touchOpacity = it; redraw(); changed() }
+}
+
+@Composable
+private fun RealPadLines(how: Handling, changed: () -> Unit) {
     Pick("Vibration", percents(0, 50, 75, 100, off = true), how.vibration) { how.vibration = it; changed() }
     Pick("Stick dead zone", percents(0, 5, 10, 15, 20, off = true), how.deadZone) { how.deadZone = it; changed() }
     Line("Swap A/B and X/Y", onOff(how.swapButtons)) { how.swapButtons = !how.swapButtons; changed() }
 }
+
+/** Only what counts for a controller. */
+@Composable
+fun PadLines(how: Handling, changed: () -> Unit, redraw: () -> Unit) { ShownPick(how, changed); LooksPicks(how, changed, redraw); RealPadLines(how, changed) }
 
 /** Choosing a layout, changing it, getting others. [game]: it may also follow the app's. */
 @Composable

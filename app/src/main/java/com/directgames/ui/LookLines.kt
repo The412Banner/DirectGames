@@ -53,13 +53,21 @@ fun MadeLines(look: Look, adding: Boolean, lossless: () -> Unit, set: (Look) -> 
     if (look.made != 0) Pick("Motion detail", percents(25, 50, 80, 100), look.detail) { set(look.copy(detail = it)) }
 }
 
-/** The usual limits up to the display's rate; with frame generation only those it shows evenly. [general]: null offers no "Recommended". */
+/** One of the user's own, the usual limits up to the display's rate; with frame generation only those it shows evenly. [general]: null offers no "Recommended". */
 @Composable
 fun LimitPick(limit: Int?, general: Int?, look: Look, hz: Int, rates: List<Float>, set: (Int?) -> Unit) {
     val usable = rates.filter { it.roundToInt() == hz }.ifEmpty { rates }
     val steps = if (look.making) Pace.steps(look.times, usable) else emptyList()
     val first = if (general != null) listOf(Option<Int?>("Recommended", null)) else emptyList()
-    if (steps.isEmpty()) Pick("Frame limit", first + Option<Int?>("Off", 0) + Pace.limits(usable).map { Option<Int?>("$it FPS", it) }, limit) { set(it) }
+    if (steps.isEmpty()) {
+        val usual = Pace.limits(usable)
+        // While it is being changed it stays the custom one, even when it passes a usual one.
+        var changing by remember { mutableStateOf(false) }
+        val own = limit != null && limit != 0 && (changing || limit !in usual)
+        val now = if (limit == null || limit == 0) 60.coerceAtMost(usual.last()) else limit
+        val custom = Option<Int?>("Custom", if (own) limit else -1, "$now FPS") { by -> changing = true; set((now + by).coerceIn(Pace.LOWEST, usual.last())) }
+        Pick("Frame limit", listOf(custom) + first + Option<Int?>("Off", 0) + usual.map { Option<Int?>("$it FPS", it) }, limit, if (own) "$limit FPS" else null) { changing = false; set(if (it == -1) now else it) }
+    }
     else Pick("Frame limit", first + steps.map { Option<Int?>(it.name, it.fps) }, limit?.let { Pace.step(it, look.times, usable)?.fps }) { set(it) }
 }
 
