@@ -172,7 +172,7 @@ object Library {
         if (deleteSaves) Saves.forget(game) else Saves.keep(game)
         synchronized(this) { save(load().filter { it.id != game.id }) }
         listOf(game.cover, game.art, game.logo, game.icon).forEach { it.delete() }
-        runCatching { Logs.remove(game) }
+        runCatching { Logs.remove(game); Details.forget(game) }
         clear(game.folder)
     }
 

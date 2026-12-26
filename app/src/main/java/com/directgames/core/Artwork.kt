@@ -32,9 +32,13 @@ object Artwork {
     // ---- asking
 
     /** The answer, null when there is none (404), an exception when nobody could be asked. */
-    private fun ask(url: String): String? = connect(url)?.use { it.reader().readText() }
+    internal fun ask(url: String): String? = connect(url)?.use { it.reader().readText() }
+
+    /** Tests answer here instead of the net. */
+    internal var pretend: ((String) -> java.io.InputStream?)? = null
 
     private fun connect(url: String): java.io.InputStream? {
+        pretend?.let { return it(url) }
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 12_000
         c.readTimeout = 20_000
@@ -84,12 +88,21 @@ object Artwork {
         return m.copy(title = m.title.ifEmpty { d.optString("name") }, grid = d.optInt("id").takeIf { it > 0 })
     }
 
+    /** Steam's number of the game called [name], or null when that is not certain. [grid]: its number at SteamGridDB. */
+    internal fun number(name: String, grid: Int?): Int? {
+        if (grid != null) runCatching { complete(Match(name, null, grid)).steam }.getOrNull()?.let { return it }
+        return GameNames.pick(name, atSteam(plain(name))) { it.title }?.steam
+    }
+
+    /** A name as the sites like to be asked for it. */
+    private fun plain(name: String) = name.replace(Regex("[^\\p{L}\\p{N}' ]+"), " ").replace(Regex("\\s+"), " ").trim()
+
     /** The game its own files and name point to, or null when that is not certain. */
     fun identify(game: GameEntry, exe: File): Match? {
         val known = if (game.app != null) GameNames.Known(null, emptyList()) else GameNames.known(exe, ExeInfo.read(exe)?.product)
         known.steam?.let { id -> complete(Match("", id, null)).let { if (it.grid != null) return it } }
         for (name in (listOf(game.name) + known.names).distinctBy(GameNames::key)) {
-            val plain = name.replace(Regex("[^\\p{L}\\p{N}' ]+"), " ").replace(Regex("\\s+"), " ").trim()
+            val plain = plain(name)
             GameNames.pick(name, atGrid(plain)) { it.title }?.let { return complete(it) }
             GameNames.pick(name, atSteam(plain)) { it.title }?.let { return complete(it) }
         }

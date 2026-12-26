@@ -67,6 +67,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         Settings.art = "flat"
         Settings.filter = "All"
         Components.pretend = true
+        Artwork.pretend = { throw java.io.IOException("no net") }
+        Details.offer = { _, _ -> throw java.io.IOException("no store") }
         val here = listOf(GameEntry("g1", "DiRT Showdown", "/storage/AAAA-BBBB/Games/dirt/showdown.exe", lastPlayed = 3, origin = Origin(StoreId.STEAM, "201700"), artDate = Long.MAX_VALUE),
             GameEntry("g2", "Streets of Rage Remake", "/storage/emulated/0/sorr/SorR.exe", lastPlayed = 2, artDate = Long.MAX_VALUE), GameEntry("a1", "Some Android game", "", app = "x.y", lastPlayed = 1, artDate = Long.MAX_VALUE))
         for (g in here) Library.put(g)
@@ -82,7 +84,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         scene = ActivityScenario.launch(MainActivity::class.java)
         rule.waitForIdle()
     }
-    @After fun close() { watch?.interrupt(); scene.close(); Shelf.accounts.clear(); Shelf.owned.clear(); Downloads.items.clear() }
+    @After fun close() { watch?.interrupt(); Artwork.pretend = null; scene.close(); Shelf.accounts.clear(); Shelf.owned.clear(); Downloads.items.clear() }
 
     private fun shot(what: String) = scene.onActivity { a ->
         // Sheets are windows of their own; the last one lies on top.
@@ -315,5 +317,174 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             // PanVK's own settings are for PanVK drivers.
             rule.onAllNodesWithText("Tile memory").assertCountEquals(0)
         } finally { Phone.pretend = null }
+    }
+
+    // ---- a game's page
+
+    private fun views() = Class.forName("android.view.WindowManagerGlobal").run { val g = getMethod("getInstance").invoke(null); @Suppress("UNCHECKED_CAST") (getDeclaredField("mViews").apply { isAccessible = true }.get(g) as List<android.view.View>) }
+    private fun press(key: Int) { scene.onActivity { val v = views().last(); for (a in 0..1) v.dispatchKeyEvent(android.view.KeyEvent(a, key)) }; rule.waitForIdle() }
+    private fun comes(text: String) = rule.waitUntil(10_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Hills under a sun. */
+    private fun scenery(w: Int, h: Int, n: Int) = java.io.ByteArrayOutputStream().also { out ->
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        val sky = listOf(0xFF38BDF8, 0xFFF97316, 0xFF6366F1, 0xFF14B8A6)[n % 4].toInt()
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, h.toFloat(), sky, 0xFFFDE68A.toInt(), Shader.TileMode.CLAMP) })
+        c.drawCircle(w * 0.7f, h * 0.35f, h * 0.12f, Paint().apply { color = 0xFFFFFFFF.toInt() })
+        for (i in 0..5) c.drawCircle(w * (i * 0.22f), h * 1.25f, h * (0.5f + 0.07f * ((i + n) % 3)), Paint().apply { color = (0xFF14532D + (i % 3) * 0x101808).toInt() })
+        b.compress(Bitmap.CompressFormat.PNG, 90, out)
+    }.toByteArray()
+
+    private var asked = ArrayList<String>()
+    private fun answers() {
+        val shots = (1..5).joinToString(",") { """{"id":$it,"path_thumbnail":"https://s/$it.600x338.jpg","path_full":"https://s/$it.1920x1080.jpg"}""" }
+        val page = """{"NUMBER":{"success":true,"data":{"short_description":"When the wife of the best-selling writer Alan Wake disappears on their vacation, his search turns up pages from a thriller he doesn’t even remember writing.","supported_languages":"English<strong>*</strong>, German, French","developers":["Remedy Entertainment"],"genres":[{"id":"1","description":"Action"}],"controller_support":"full","release_date":{"coming_soon":false,"date":"16 Feb, 2012"},"screenshots":[$shots]}}}"""
+        asked = ArrayList()
+        Artwork.pretend = { u ->
+            synchronized(asked) { asked += u }
+            when {
+                "appdetails" in u -> page.replace("NUMBER", Regex("appids=(\\d+)").find(u)!!.groupValues[1]).byteInputStream()
+                u.startsWith("https://s/5") -> null
+                u.startsWith("https://s/") -> (if ("600x338" in u) scenery(600, 338, u[10] - '0') else scenery(1920, 1080, u[10] - '0')).inputStream()
+                else -> """{"data":[],"items":[]}""".byteInputStream()
+            }
+        }
+        Details.offer = { _, _ -> Offer("1", 8_600_000_000, 5_000_000_000, emptyList(), emptyList()) }
+        Details.room = { "Internal storage" to (212L shl 30) }
+    }
+
+    /** The text is there as a whole, inside the window that is on top. */
+    private fun fits(what: String) {
+        val n = rule.onAllNodesWithText(what, useUnmergedTree = true).onLast().assertIsDisplayed()
+        val at = n.fetchSemanticsNode().boundsInWindow
+        val room = rule.onAllNodes(isRoot()).fetchSemanticsNodes().maxOf { it.size.width }
+        assertTrue("$what $at in $room", at.left >= 0 && at.right <= room)
+        val lines = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+        n.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(lines) }
+        assertTrue("$what is cut off", lines.isNotEmpty() && lines.none { it.hasVisualOverflow })
+    }
+
+    /** Alan Wake of Epic, not installed, with a wide picture of its own. */
+    private fun waking() {
+        answers()
+        val o = Owned(StoreId.EPIC, JSONObject().put("app", "0").put("title", "Alan Wake").put("steam", 108710))
+        Shelf.owned[StoreId.EPIC] = listOf(o)
+        Shelf.entry(o).art.writeBytes(scenery(1920, 620, 0))
+        rule.waitForIdle()
+        rule.onAllNodesWithText(w("Epic")).onFirst().performClick(); rule.waitForIdle()
+        rule.onAllNodesWithContentDescription("Alan Wake").onFirst().performClick(); rule.waitForIdle()
+        comes("Remedy Entertainment"); comes(w("8.0 GB"))
+        rule.waitUntil(10_000) { synchronized(asked) { asked.any { "s/5" in it } } }
+        Thread.sleep(300); rule.waitForIdle()
+    }
+
+    @Test fun `a game that is not installed opens its page`() {
+        waking(); shot("page")
+        for (t in listOf("Action", "2012", "Size", "Free", "Language", "Controller", "Yes")) rule.onNodeWithText(t).assertExists()
+        rule.onAllNodesWithText("Epic").onLast().assertIsDisplayed()
+        rule.onAllNodesWithText("Where").assertCountEquals(0)
+        for (t in listOf("Install", "Remedy Entertainment")) fits(t)
+        // A picture that cannot be had leaves no gap.
+        val shots = rule.onAllNodesWithContentDescription("Screenshot")
+        shots.onFirst().performScrollTo().performClick(); rule.waitForIdle()
+        rule.waitUntil(10_000) { synchronized(asked) { asked.any { "s/1.1920" in it } } }; Thread.sleep(300); rule.waitForIdle(); shot("page-large")
+        press(android.view.KeyEvent.KEYCODE_BACK)
+        rule.onNodeWithText("Remedy Entertainment").assertExists()
+        rule.onNodeWithText("Controller").performScrollTo(); rule.waitForIdle(); shot("page-end")
+        rule.onNodeWithText("Controller").assertIsDisplayed()
+        // While it is loading the button leads to the downloads.
+        Downloads.items += Downloads.Item(Shelf.owned[StoreId.EPIC]!![0], File("/x/a"), null, emptyList(), false).apply { state = Downloads.State.PAUSED }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Downloads").onLast().performScrollTo().performClick(); rule.waitForIdle(); shot("page-downloads")
+        rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+        rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle()
+        rule.onAllNodesWithText("Remedy Entertainment").assertCountEquals(0)
+        // Known now, it needs nobody.
+        Artwork.pretend = { throw java.io.IOException("no net") }
+        rule.onAllNodesWithText("Details").onFirst().performClick(); rule.waitForIdle(); comes("Remedy Entertainment")
+        press(android.view.KeyEvent.KEYCODE_BACK)
+        rule.onAllNodesWithText("Remedy Entertainment").assertCountEquals(0)
+    }
+
+    @Test fun `an installed game has Details beside Play`() {
+        answers()
+        val exe = File("build/games/dirt/showdown.exe").absoluteFile.apply { parentFile!!.mkdirs() }
+        java.io.RandomAccessFile(exe, "rw").use { it.setLength(3L shl 30) }
+        val g = Library.change("g1") { it.copy(exe = exe.path, steam = 201700) }!!
+        g.art.writeBytes(scenery(1920, 620, 1))
+        try {
+            scene.moveToState(androidx.lifecycle.Lifecycle.State.STARTED); scene.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED); rule.waitForIdle()
+            Thread.sleep(300); rule.waitForIdle(); Thread.sleep(500); rule.waitForIdle(); shot("installed")
+            rule.onNodeWithText("Details").performClick(); rule.waitForIdle(); comes("3.0 GB"); comes("2012"); Thread.sleep(300); rule.waitForIdle(); shot("page-installed")
+            for (t in listOf("Play", "Options")) fits(t)
+            rule.onAllNodesWithText("Options").onLast().performClick(); rule.waitForIdle(); shot("page-options")
+            rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
+            rule.onAllNodesWithText("Play").onLast().performClick(); rule.waitForIdle(); shot("page-play")
+            rule.onNodeWithText("SteamLite").assertExists()
+        } finally { exe.delete() }
+    }
+
+    @Test fun `an added game nobody knows has a page, too`() {
+        answers()
+        rule.onAllNodesWithContentDescription("Streets of Rage Remake").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Details").performClick(); rule.waitForIdle(); comes("Free"); shot("page-added")
+        rule.waitUntil(10_000) { synchronized(asked) { asked.any { "storesearch" in it } } }
+        for (t in listOf("Play", "Options")) fits(t)
+        for (t in listOf("Size", "Language", "Controller", "Screenshot")) rule.onAllNodesWithText(t).assertCountEquals(0)
+    }
+
+    @Test fun `the page in other languages`() {
+        try {
+            for (l in listOf("de", "el", "ar")) {
+                speaks(l)
+                rule.onAllNodesWithText(w("All")).onFirst().performClick(); rule.waitForIdle(); shot("$l-installed"); for (t in listOf("Play", "Options", "Details")) fits(w(t))
+                rule.onAllNodesWithText(w("Details")).onFirst().performClick(); rule.waitForIdle(); for (t in listOf("Play", "Options")) fits(w(t)); press(android.view.KeyEvent.KEYCODE_BACK)
+                waking(); shot("$l-page"); fits(w("Install"))
+                press(android.view.KeyEvent.KEYCODE_BACK)
+            }
+        } finally { com.directgames.core.Words.take("en", "{}") }
+    }
+
+    @Test fun `the page on a small phone`() {
+        scene.close()
+        RuntimeEnvironment.setQualifiers(if (name == "wide") "w640dp-h360dp-land-xhdpi" else "w360dp-h640dp-port-xhdpi")
+        scene = ActivityScenario.launch(MainActivity::class.java); rule.waitForIdle()
+        shot("small-installed"); for (t in listOf("Play", "Options", "Details")) fits(t)
+        waking(); shot("small-page"); fits("Install")
+    }
+
+    @Test fun `the page with a controller`() {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        try {
+            waking()
+            rule.waitUntil(5_000) { rule.onAllNodes(isFocused() and hasText("Install")).fetchSemanticsNodes().isNotEmpty() }; shot("page-focus")
+            press(android.view.KeyEvent.KEYCODE_DPAD_DOWN); rule.onAllNodesWithContentDescription("Screenshot").onFirst().assertIsFocused()
+            press(android.view.KeyEvent.KEYCODE_DPAD_DOWN); rule.onNodeWithText("Controller").assertIsDisplayed(); shot("page-focus-end")
+            press(android.view.KeyEvent.KEYCODE_DPAD_UP); rule.mainClock.advanceTimeBy(500); rule.waitForIdle(); rule.onAllNodesWithText("Install").onLast().assertIsFocused().assertIsDisplayed()
+            press(android.view.KeyEvent.KEYCODE_DPAD_UP); rule.onNodeWithContentDescription("Back").assertIsFocused()
+            press(android.view.KeyEvent.KEYCODE_BUTTON_R1); rule.onNodeWithText("Controller").assertIsDisplayed()
+        } finally { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true) }
+    }
+
+    @Test fun `what is known about a game is kept for a month`() {
+        answers()
+        val g = GameEntry("x1", "Alan Wake", "", steam = 108710)
+        assertEquals(null, Details.known(g, null, "de"))
+        val i = Details.load(g, null, "de", now = 1_000)!!
+        assertEquals("Remedy Entertainment" to "de", i.developer to i.language)
+        fun old(language: String = "de", days: Int = 0) = Details.known(g, null, language, 1_000 + days * 86_400_000L)!!.let { assertEquals(i, it.info); it.old }
+        assertEquals(listOf(false, false, true, true), listOf(old(), old(days = 29), old(days = 31), old("fr")))
+        // Another game was chosen for the entry.
+        assertEquals(null, Details.known(g.copy(steam = 5), null, "de", 1_000))
+        // Without a connection what was known stays.
+        Artwork.pretend = { throw java.io.IOException("no net") }
+        assertTrue(runCatching { Details.load(g, null, "de") }.isFailure); assertEquals(false, old())
+        // The pictures looked at longest ago go first; a link is taken away, not what it leads to.
+        val dir = File(Paths.files, "details"); val mine = File(Paths.files, "mine.jpg").apply { writeBytes(ByteArray(100)) }
+        for (n in 1..4) File(dir, "$n.jpg").apply { writeBytes(ByteArray(1000)); setLastModified(System.currentTimeMillis() - n * 100_000L) }
+        java.nio.file.Files.createSymbolicLink(File(dir, "9.jpg").toPath(), mine.toPath()); mine.setLastModified(1)
+        Details.tidy(3_500 + File(dir, "x1.json").length())
+        assertEquals(listOf("1.jpg", "2.jpg", "3.jpg", "x1.json"), dir.list()!!.filter { it != "4.jpg" }.sorted()); assertTrue(mine.isFile)
+        Details.forget(g); assertEquals(null, Details.known(g, null, "de"))
     }
 }
