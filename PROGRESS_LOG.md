@@ -4,6 +4,12 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
+## 2026-12-25 — PhysX as a Windows component (feat/physx, not merged)
+10:32 PM EST. Why: Mirror's Edge (REF4IK, Telegram) ends 3 s after its PhysX loader; owner: yes to PhysX.
+- WindowsPart.PHYSX: NVIDIA's own installer (27 MB, from NVIDIA), unpacked by native/stores/src/seven.rs (sevenz-rust2); 8 versions 2.7.1 to 2.8.3, 54 MB, one copy for all games, told to a game's Windows through the registry. Comes by itself where a game has PhysXLoader.dll without PhysXCore.dll. Left out: what only works on an NVIDIA card.
+- Odin (55cd60de, run 51890025298 green): a test program that asks the loader for a physics world gets "not found" before and a working one with 2.7.3, 2.8.0, 2.8.1 and 2.8.3. Mirror's Edge itself is NOT proven.
+- feat/game-fixes is on main (87212789, backup refs/backup/20261225/main-before-game-fixes). New parts with the FEX for older processors: parts-32dedc0f.
+
 ## 2026-12-25 — Game fixes from DroidDeck, FEX for older processors (feat/game-fixes, not merged)
 10:18 PM EST. Why: the user picked DroidDeck's ready-made game fixes; chryss (Adreno 610) gets "Windows could not be set up".
 - Built (e2ece8e1, c2941f41): core/FileFixes.kt, rules by a game's own files; FEX values only while the usual preset is in use, with a code folder of their own; the user's arguments and variables count more. Left out: what is for gamescope, Proton's scripts or special FEX builds.

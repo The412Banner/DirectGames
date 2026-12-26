@@ -92,6 +92,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
         dir.mkdirs()
         Seven.unpack(installer.path, "PhysX/files/", "Common/\nEngine/v", dir.path)
         for (f in File(dir, "Common").listFiles().orEmpty()) File(dir, if ("64" in f.name) "system32" else "syswow64").let { it.mkdirs(); if (!f.renameTo(File(it, f.name))) throw IOException("Not enough space") }
+        File(dir, "Common").delete()
         // The installer gives this one another name.
         for (v in File(dir, "Engine").listFiles().orEmpty()) File(v, "NxCooking.dll").takeIf { it.isFile }?.renameTo(File(v, "PhysXCooking.dll"))
         if (!File(dir, "syswow64/PhysXLoader.dll").isFile || !File(dir, "Engine/v2.8.1/PhysXCore.dll").isFile) throw IOException("The installer holds something else")
