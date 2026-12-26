@@ -381,7 +381,9 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         Shelf.entry(o).logo.outputStream().use { sign.compress(Bitmap.CompressFormat.PNG, 90, it) }
         rule.waitForIdle()
         rule.onAllNodesWithText(w("Epic")).onFirst().performClick(); rule.waitForIdle()
-        rule.onAllNodesWithContentDescription("Alan Wake").onFirst().performClick(); rule.waitForIdle()
+        // Its logo, and below that its cover.
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Alan Wake").fetchSemanticsNodes().size == 2 }
+        rule.onAllNodesWithContentDescription("Alan Wake").onLast().performClick(); rule.waitForIdle()
         comes("Remedy Entertainment"); comes(w("8.0 GB"))
         pictures()
     }
