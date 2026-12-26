@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -61,7 +62,7 @@ class PageButton(val text: String, val sign: String? = null, val run: () -> Unit
 /** [lead] gives way when there is not enough room for both. */
 private class Fact(val name: String, val value: String, val lead: String = "")
 
-private val StoreId.colour get() = when (this) { StoreId.STEAM -> Color(0xFF1A6FA8); StoreId.EPIC -> Color(0xFF3F3F46); StoreId.GOG -> Color(0xFF86328A); StoreId.AMAZON -> Color(0xFFB45309); StoreId.XBOX -> Color(0xFF107C10) }
+private val StoreId.colour get() = when (this) { StoreId.STEAM -> Color(0xFF1A6FA8); StoreId.EPIC -> Color(0xFFE5E7EB); StoreId.GOG -> Color(0xFF86328A); StoreId.AMAZON -> Color(0xFFB45309); StoreId.XBOX -> Color(0xFF107C10) }
 private val PALE = Color(0xFFE2E8F2)
 
 /** Everything about one game. It shows what is known at once and fills in what the stores say. */
@@ -201,7 +202,7 @@ private fun Chips(game: GameEntry, info: Details.Info) {
     val store = game.origin?.store
     val all = listOfNotNull(info.genre, info.developer, info.year)
     if (store == null && all.isEmpty()) return
-    @Composable fun chip(text: String, colour: Color) = Name(text, Modifier.background(colour, RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 4.dp), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+    @Composable fun chip(text: String, colour: Color) = Name(text, Modifier.background(colour, RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 4.dp), color = if (colour.alpha == 1f && colour.luminance() > 0.5f) Night else Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         store?.let { chip(it.short, it.colour) }
         for (t in all) chip(t, Color.White.copy(alpha = 0.14f))

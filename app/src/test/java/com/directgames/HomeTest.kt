@@ -367,8 +367,10 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
     /** The first screenshots have come and are drawn. */
     private fun pictures() {
         rule.waitUntil(10_000) { File(Paths.files, "details").listFiles().orEmpty().count { it.extension == "jpg" } >= 2 }
-        repeat(4) { Thread.sleep(200); rule.waitForIdle() }
+        settle()
     }
+    /** From the file to the page it takes a few steps. */
+    private fun settle() = repeat(5) { Thread.sleep(200); rule.waitForIdle() }
 
     /** Alan Wake of Epic, not installed, with a wide picture of its own. */
     private fun waking() {
@@ -397,7 +399,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         // A picture that cannot be had leaves no gap.
         val shots = rule.onAllNodesWithContentDescription("Screenshot")
         shots.onFirst().performScrollTo().performClick(); rule.waitForIdle()
-        rule.waitUntil(10_000) { synchronized(asked) { asked.any { "s/1.1920" in it } } }; Thread.sleep(300); rule.waitForIdle(); shot("page-large")
+        rule.waitUntil(10_000) { synchronized(asked) { asked.any { "s/1.1920" in it } } }; settle(); shot("page-large")
+        scene.onActivity { val v = views().last(); val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); assertTrue("the screenshot is drawn", b.getPixel(v.width / 2, v.height / 2) and 0xFFFFFF > 0x202020) }
         press(android.view.KeyEvent.KEYCODE_BACK)
         rule.onNodeWithText("Remedy Entertainment").assertExists()
         rule.onNodeWithText("Controller").performScrollTo(); rule.waitForIdle(); shot("page-end")
@@ -445,13 +448,12 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
 
     @Test fun `the page in other languages`() {
         try {
-            for (l in listOf("de", "el", "ar")) {
-                speaks(l)
-                rule.onAllNodesWithText(w("All")).onFirst().performClick(); rule.waitForIdle(); shot("$l-installed"); for (t in listOf("Play", "Options", "Details")) fits(w(t))
+            val all = listOf("de", "el", "ar")
+            for (l in all) {
+                speaks(l); shot("$l-installed"); for (t in listOf("Play", "Options", "Details")) fits(w(t))
                 rule.onAllNodesWithText(w("Details")).onFirst().performClick(); rule.waitForIdle(); for (t in listOf("Play", "Options")) fits(w(t)); press(android.view.KeyEvent.KEYCODE_BACK)
-                waking(); shot("$l-page"); fits(w("Install"))
-                press(android.view.KeyEvent.KEYCODE_BACK)
             }
+            for (l in all) { speaks(l); waking(); shot("$l-page"); fits(w("Install")); press(android.view.KeyEvent.KEYCODE_BACK) }
         } finally { com.directgames.core.Words.take("en", "{}") }
     }
 
@@ -461,6 +463,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         scene = ActivityScenario.launch(MainActivity::class.java); rule.waitForIdle()
         shot("small-installed"); for (t in listOf("Play", "Options", "Details")) fits(t)
         waking(); shot("small-page"); fits("Install")
+        rule.onNodeWithText("Controller").performScrollTo(); rule.waitForIdle(); shot("small-page-end"); fits("Controller")
     }
 
     @Test fun `the page with a controller`() {
