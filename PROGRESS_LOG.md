@@ -4,7 +4,7 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 
 
 
-## 2026-12-25 8:52 PM EST: Xbox streaming, the whole Xbox library, own frame limit (feat/xbox-stream, being built, nothing tried on a phone)
+## 2026-12-25 8:44 PM EST: Xbox streaming, the whole Xbox library, own frame limit (feat/xbox-stream, being built, nothing tried on a phone)
 - Owner: "put on main, then Xbox streaming"; looks approved at 8:34 PM (Download/DirectGames-mockups). The library must be as complete as Bannerlator's, DroidDeck's and Even Better Xcloud's; Xbox drops down All, Owned, Game Pass, Installed, Cloud; a custom frame limit at the top of the list, left and right one by one.
 - Engine: catalog.rs has what only streams (two public lists of Microsoft's), what was bought on a console (only in the list of what may be streamed) and joins the PC and console editions of a game. stream.rs gets the console.
 - App: play/StreamActivity, play/Stream (the connection), org/webrtc/ScreenDecoders (each picture straight onto the screen), ui/StreamOverlay. Pads can now send elsewhere than to Windows. The large part of WebRTC (11 MB) is not in the APK.

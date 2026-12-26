@@ -178,9 +178,9 @@ class MenuTest {
         var limit by mutableStateOf<Int?>(0)
         open { LimitPick(limit, null, Look(), 0, listOf(60f, 120f)) { limit = it } }
         press(Key.Enter); press(Key.DirectionUp)
-        rule.onNodeWithText("›").performTouchInput { down(center); up() }; rule.waitForIdle()
+        rule.onNodeWithText("›", useUnmergedTree = true).performTouchInput { down(center); up() }; rule.waitForIdle()
         assertEquals(61, limit); assertEquals("Frame limit", picks.open)
-        rule.onNodeWithText("‹").performTouchInput { down(center); advanceEventTime(1000); up() }; rule.waitForIdle()
+        rule.onNodeWithText("‹", useUnmergedTree = true).performTouchInput { down(center); advanceEventTime(1000); up() }; rule.waitForIdle()
         assertTrue("held: $limit", limit!! < 60)
     }
 
