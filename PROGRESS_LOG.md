@@ -2,6 +2,13 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-26 1:28 AM EST: Presets as files, SteamLite v15 is out (feat/preset-files, on top of feat/steam-offline, not merged)
+- Why: owner: share presets as files and bring in those of other emulators. Bannerlator, WinNative, Orion and WinXclipse all write ".wbp" (three lines ID, Name, EnvVars), MiceWine ".mwp" (JSON list with fixed places).
+- core/PresetFiles.kt reads both and any text that names FEX_ or BOX64_ settings; folders, records and libraries in a file are left out; the translator is known from the settings. "Share" on the page of one's own preset writes DirectGames/Presets/*.wbp and opens Android's share menu; "Import" in the list shows the preset first, Save keeps it. "Make your own" is "New" now, so that three buttons fit.
+- Odin, 63d8a275 (run 51907327360, five jobs green): import of a .wbp and share proven on the device. A file from a real other app is not tried yet (written here in Bannerlator's form).
+- SteamLite v15 published 1:22 AM (owner: yes). Proven: with the old one in place and already looked for today, "Start offline" fetches v15 by itself; Left 4 Dead 2 reaches its main menu offline.
+- Saves: the app itself syncs before and after a game whenever the phone has internet, offline start or not. Achievements earned offline: Steam's client keeps them for the next online start of that game; not tested.
+
 ## 2026-12-26 1:00 AM EST: Steam offline, and one path for mod loaders (feat/steam-offline, not merged)
 - Why: Castle Crashers (IIIap) carries Steam's own copy protection and wants the real Steam; owner: a switch that starts SteamLite offline even with internet, only after one online start. Dante: GTA 4's mods work in Bannerlator, not here.
 - "Start offline" in the start sheet and the game's Steam lines; ready once Steam's client has kept its pass, its home settings and its receipt for this game, otherwise a note asks for one online start. Uses Steam's own offline mode; needs SteamLite agent p13 (Bannerlator branch feat/steamlite-offline, NOT published). With an older SteamLite the app looks for a new one at once and otherwise refuses, so it never goes online by mistake.
