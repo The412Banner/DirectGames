@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.concurrent.SynchronousQueue
 
-val StoreId.picture get() = when (this) { StoreId.STEAM -> R.drawable.store_steam; StoreId.EPIC -> R.drawable.store_epic; StoreId.GOG -> R.drawable.store_gog; StoreId.AMAZON -> R.drawable.store_amazon; StoreId.XBOX -> R.drawable.store_xbox; StoreId.EA -> R.drawable.store_ea }
+val StoreId.picture get() = when (this) { StoreId.STEAM -> R.drawable.store_steam; StoreId.EPIC -> R.drawable.store_epic; StoreId.GOG -> R.drawable.store_gog; StoreId.AMAZON -> R.drawable.store_amazon; StoreId.XBOX -> R.drawable.store_xbox; StoreId.EA -> R.drawable.store_ea; StoreId.UBISOFT -> R.drawable.store_ubisoft }
 
 fun size(bytes: Long) = when { bytes >= 10L shl 30 -> "${bytes / (1L shl 30)} GB"; bytes >= 1L shl 30 -> "%.1f GB".format(bytes / (1L shl 30).toFloat()); else -> "${maxOf(1, bytes shr 20)} MB" }
 
@@ -87,7 +87,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
                 Image(painterResource(s.picture), null, Modifier.size(34.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    val line = when { account == null || s == StoreId.EA -> Shelf.problems[s].takeIf { account != null }; Shelf.reading[s] == true -> "Looking…"; Shelf.problems[s] != null -> Shelf.problems[s]; else -> (Shelf.owned[s]?.size ?: 0).let { if (it == 1) "1 game" else "$it games" } }
+                    val line = when { account == null || !s.sells -> Shelf.problems[s].takeIf { account != null }; Shelf.reading[s] == true -> "Looking…"; Shelf.problems[s] != null -> Shelf.problems[s]; else -> (Shelf.owned[s]?.size ?: 0).let { if (it == 1) "1 game" else "$it games" } }
                     if (line != null) Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (account == null) Text("Sign in", color = Cyan, fontWeight = FontWeight.SemiBold) else Text(account, Modifier.widthIn(max = 150.dp), color = Color(0xFF34D399), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
@@ -100,9 +100,9 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
     signing?.let { s -> SignInSheet(activity, s, { signing = null }) { signing = null; scope.launch(Dispatchers.IO) { Shelf.signedIn(s) } } }
     open?.let { s ->
         Sheet(s.title, { open = null }) {
-            if (s != StoreId.EA) Line("Games", "${Shelf.owned[s]?.size ?: 0}") { open = null; onGames(s) }
+            if (s.sells) Line("Games", "${Shelf.owned[s]?.size ?: 0}") { open = null; onGames(s) }
             if (s == StoreId.STEAM || s == StoreId.GOG) Line("Friends") { open = null; friends = s }
-            if (s != StoreId.EA) Line("Refresh") { open = null; scope.launch(Dispatchers.IO) { Shelf.refresh(s) } }
+            if (s.sells) Line("Refresh") { open = null; scope.launch(Dispatchers.IO) { Shelf.refresh(s) } }
             Line("Sign out", warn = true) { open = null; scope.launch(Dispatchers.IO) { Shelf.signOut(s) } }
         }
     }
@@ -133,7 +133,7 @@ fun SignInSheet(activity: MainActivity, id: StoreId, onClose: () -> Unit, onDone
                         r.onSuccess { if (it) { over = true; onDone() } }.onFailure { over = true; problem = it.message ?: "That did not work" }
                     }
                 }
-                StorePage(h.getString("url"), if (h.isNull("agent")) null else h.optString("agent").ifEmpty { null }, h.optBoolean("reads"), Modifier.fillMaxWidth().heightIn(min = 420.dp).fillMaxHeight(0.92f).clip(RoundedCornerShape(16.dp)), { busy = it }, ::look)
+                StorePage(h.getString("url"), if (h.isNull("agent")) null else h.optString("agent").ifEmpty { null }, h.optBoolean("reads"), h.optString("script").ifEmpty { "document.body ? document.body.innerText : ''" }, Modifier.fillMaxWidth().heightIn(min = 420.dp).fillMaxHeight(0.92f).clip(RoundedCornerShape(16.dp)), { busy = it }, ::look)
             }
         }
     }
@@ -158,10 +158,11 @@ private fun WebView.browser(agent: String?) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun StorePage(url: String, agent: String?, reads: Boolean, modifier: Modifier, onBusy: (Boolean) -> Unit, onPage: (String, String?) -> Unit) = AndroidView({ context ->
+private fun StorePage(url: String, agent: String?, reads: Boolean, script: String, modifier: Modifier, onBusy: (Boolean) -> Unit, onPage: (String, String?) -> Unit) = AndroidView({ context ->
     val all = FrameLayout(context)
     // Whoever was signed in here before is forgotten.
     CookieManager.getInstance().removeAllCookies(null)
+    android.webkit.WebStorage.getInstance().deleteAllData()
     fun page(): WebView = WebView(context).apply {
         browser(agent)
         // "Sign in with Google" and the like open a window of their own, which lies on top here.
@@ -183,7 +184,9 @@ private fun StorePage(url: String, agent: String?, reads: Boolean, modifier: Mod
             override fun onPageStarted(v: WebView, u: String, icon: android.graphics.Bitmap?) { onBusy(true); onPage(u, null) }
             override fun onPageFinished(v: WebView, u: String) {
                 onBusy(false)
-                if (reads) v.evaluateJavascript("document.body ? document.body.innerText : ''") { t -> onPage(u, runCatching { org.json.JSONTokener(t).nextValue() as String }.getOrNull()) }
+                // A page may still be at work when it says that it is done.
+                fun read(left: Int) { if (v.url == u) v.evaluateJavascript(script) { t -> onPage(u, runCatching { org.json.JSONTokener(t).nextValue() as String }.getOrNull()); if (left > 0) v.postDelayed({ if (v.isAttachedToWindow) read(left - 1) }, 1000) } }
+                if (reads) read(8)
             }
         }
     }

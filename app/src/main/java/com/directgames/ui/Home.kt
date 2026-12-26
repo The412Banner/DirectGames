@@ -49,6 +49,7 @@ import com.directgames.stores.Ea
 import com.directgames.stores.Owned
 import com.directgames.stores.Shelf
 import com.directgames.stores.StoreId
+import com.directgames.stores.Ubisoft
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -122,7 +123,7 @@ fun Home(activity: MainActivity) {
     LaunchedEffect(visits, Shelf.accounts[StoreId.STEAM]) { activity.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { withContext(Dispatchers.IO) { Shelf.connect() }; delay(if (Shelf.steam == "online") 10_000 else 30_000) } } }
     var starting by remember { mutableStateOf<GameEntry?>(null) }
     var connection by remember { mutableStateOf(false) }
-    /** A game that waits for the sign-in to EA. */
+    /** A game that waits for the sign-in to EA or Ubisoft. */
     var waiting by remember { mutableStateOf<GameEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf<GameEntry?>(null) }
@@ -145,12 +146,13 @@ fun Home(activity: MainActivity) {
     fun install(g: GameEntry) = if (Downloads.items.any { it.id == g.id }) loading = true else files { installing = Shelf.find(g) }
     fun stream(g: GameEntry) { Shelf.find(g)?.cloud?.let { com.directgames.play.StreamActivity.open(activity, g, it) } }
 
+    fun asks(g: GameEntry) = if (Ea.on(g)) StoreId.EA else if (Ubisoft.on(g)) StoreId.UBISOFT else null
     fun play(g: GameEntry) {
         when {
             g.main == "Stream" -> stream(g)
             g.app != null -> if (!AndroidGames.open(activity, g)) Toast.makeText(activity, "${g.name} is no longer installed", Toast.LENGTH_LONG).show()
             g.exe.isEmpty() -> install(g)
-            Ea.on(g) -> if (StoreId.EA in Shelf.accounts && Shelf.problems[StoreId.EA] == null) GameActivity.open(activity, g) else waiting = g
+            asks(g) != null -> asks(g)!!.let { s -> if (s in Shelf.accounts && Shelf.problems[s] == null) GameActivity.open(activity, g) else waiting = g }
             g.origin?.store == StoreId.STEAM && g.origin.options["start"].isNullOrEmpty() -> starting = g
             else -> GameActivity.open(activity, g)
         }
@@ -200,7 +202,7 @@ fun Home(activity: MainActivity) {
     if (updating) UpdateSheet(activity, { updating = false }) { updating = false; loading = true }
     if (friends) FriendsSheet { friends = false }
     if (connection) ConnectionSheet { connection = false }
-    waiting?.let { g -> SignInSheet(activity, StoreId.EA, { waiting = null }) { waiting = null; signer.launch(Dispatchers.IO) { Shelf.signedIn(StoreId.EA) }; GameActivity.open(activity, g) } }
+    waiting?.let { g -> val s = asks(g)!!; SignInSheet(activity, s, { waiting = null }) { waiting = null; signer.launch(Dispatchers.IO) { Shelf.signedIn(s) }; GameActivity.open(activity, g) } }
     if (searching) TextSheet("Search", search, { searching = false }) { search = it; shown = null; searching = false }
     starting?.let { g -> StartSheet(g, { starting = null }) { how -> starting = null; reload(); GameActivity.open(activity, g, how = how) } }
 }

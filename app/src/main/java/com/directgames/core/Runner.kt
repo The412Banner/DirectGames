@@ -365,7 +365,9 @@ class Runner private constructor(private val process: Process, private val env: 
                 if (mine["WINEDEBUG"] == null) env["WINEDEBUG"] = "err+all,fixme+all,-ntoskrnl,fixme-keyboard,+loaddll,+timestamp"
                 env["DXVK_LOG_PATH"] = WindowsFolder.path(d)
             }
+            val ubisoft = com.directgames.stores.Ubisoft.on(game) && program == null && !desktop
             val what = when {
+                ubisoft -> com.directgames.stores.Ubisoft.start(context, game, store?.exe ?: exe, store?.dir ?: exe.parentFile!!, arguments, prefix, record.dir?.let { File(it, "ubisoft.log") }, say)
                 store?.instead != null -> store.instead
                 exe.extension.lowercase() in setOf("msi", "bat", "cmd") -> command(exe)
                 else -> command(store?.exe ?: exe) + if (program == null) arguments else emptyList()

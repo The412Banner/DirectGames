@@ -8,8 +8,11 @@ import java.io.IOException
 /** The game stores, with the short name that stands on a game's cover. */
 enum class StoreId(val title: String, val short: String = title) {
     STEAM("Steam"), EPIC("Epic Games", "Epic"), GOG("GOG"), AMAZON("Amazon Games", "Amazon"), XBOX("Xbox"),
-    /** Only an account so far: for EA's games from other stores, see [Ea]. */
-    EA("EA");
+    /** Only accounts so far: for games from other stores that ask for these, see [Ea] and [Ubisoft]. */
+    EA("EA"), UBISOFT("Ubisoft");
+
+    /** Has games of its own here. */
+    val sells get() = this != EA && this != UBISOFT
 
     val tag get() = name
 

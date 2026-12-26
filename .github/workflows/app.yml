@@ -36,6 +36,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             native/target
+            native/ubi/target
             native/stores/target
           key: rust-${{ hashFiles('native/Cargo.lock') }}-${{ hashFiles('native/**/*.rs') }}
           restore-keys: |
@@ -72,11 +73,15 @@ jobs:
           cp target/aarch64-linux-android/release/lib{dgvk,dgscreen,dgpads}.so ../app/src/main/jniLibs/arm64-v8a/
           # The stores' engine has its own list of packages.
           (cd stores && cargo build --release --locked --target aarch64-linux-android && cp target/aarch64-linux-android/release/libdgstores.so ../../app/src/main/jniLibs/arm64-v8a/)
+          # The Windows half of Ubisoft's games: a Windows program, carried like a library.
+          sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64 >/dev/null
+          rustup target add x86_64-pc-windows-gnu
+          (cd ubi && RUSTFLAGS= cargo build --release --locked --target x86_64-pc-windows-gnu && cp target/x86_64-pc-windows-gnu/release/dgubi.exe ../../app/src/main/jniLibs/arm64-v8a/libdgubi.so)
           cmake -S extra -B "$RUNNER_TEMP/extra" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static
           cmake --build "$RUNNER_TEMP/extra"
           $N/llvm-strip -o ../app/src/main/jniLibs/arm64-v8a/liblsfg4fp16.so ../half/liblsfg4fp16.so
           cp "$RUNNER_TEMP"/extra/lib{dgextra,gpuclock,dgshare,dgnet4}.so ../app/src/main/jniLibs/arm64-v8a/
-          $N/llvm-readelf -d ../app/src/main/jniLibs/arm64-v8a/*.so | grep NEEDED
+          $N/llvm-readelf -d $(ls ../app/src/main/jniLibs/arm64-v8a/*.so | grep -v libdgubi) | grep NEEDED
           # Would only be in the way of the two hashes.
           cd .. && git status --short native | head
       - uses: actions/cache/save@v4

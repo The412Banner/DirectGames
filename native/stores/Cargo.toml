@@ -39,6 +39,9 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # base content depots and zeroes a game's download/install size. C++ emitted
 # source order; match it.
 serde_json = { version = "1", features = ["preserve_order"] }
+# The line to Ubisoft's servers; both are here already for the web.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 # NVIDIA packs PhysX this way.
 sevenz-rust2 = { version = "0.30", default-features = false }
 sha1 = "0.10"

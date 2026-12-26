@@ -50,6 +50,8 @@ android {
         jniLibs.useLegacyPackaging = true
         // 11 MB for streaming from Xbox alone; who does that gets it then (native/stores/src/shop/xbox/stream.rs, same version).
         jniLibs.excludes += "**/libjingle_peerconnection_so.so"
+        // A Windows program (native/ubi); nothing to strip there.
+        jniLibs.keepDebugSymbols += "**/libdgubi.so"
     }
     androidResources { noCompress += listOf("tzst") }
     testOptions { unitTests { isIncludeAndroidResources = true; all { it.inputs.dir("../docs/releases"); it.inputs.dir("../pack"); providers.gradleProperty("group").orNull?.split('-')?.let { g -> g.getOrNull(1)?.let { s -> it.systemProperty("screen", s) }; it.filter { if (g[0] == "rest") { excludeTestsMatching("*.HomeTest"); excludeTestsMatching("*.MenuTest") } else includeTestsMatching("*.${g[0]}") } }; it.testLogging.events("passed", "failed"); it.maxHeapSize = "2g"; it.maxParallelForks = 3; it.testLogging.showStandardStreams = false; it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2") } } }

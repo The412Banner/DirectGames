@@ -1117,7 +1117,7 @@ class CoreTest {
     /** What the pages show has to be in the list; a new text without translations is noticed here. */
     @Test fun `every text of the pages is in the list`() {
         val all = words("en").keys
-        val names = setOf("DirectGames", "Steam", "EA", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Steam Input", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
+        val names = setOf("DirectGames", "Steam", "EA", "Ubisoft", "Xbox", "Android", "HDR", "HUD", "Mali", "FEXCore", "Box64", "SteamLite", "Steam Input", "Goldberg", "ColdClient", "Name", "SGSR 1.0", "SGSR HQ", "Lossless.dll (Steam)", "Lossless.dll")
         val call = Regex("(?:Line|Sheet|PillButton|Text|Pick|PickSome|Fold|Option|TextSheet|FilePicker|Heading)(?:<[^>]*>)?\\(\"((?:[^\"\\\\$]|\\\\.)*)\"")
         val missing = File("src/main/java/com/directgames/ui").listFiles()!!.filter { it.extension == "kt" }.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.filter { t -> Regex("[A-Za-z]{3}").containsMatchIn(t) && t !in all && t !in names }.map { "${f.name}: $it" } }
         assertEquals(emptyList<String>(), missing)
@@ -1215,6 +1215,15 @@ class CoreTest {
         val usual = Presets.usual(Engine.FEX); val fex = Part(PartType.FEX, "FEX 2612", File("/c/FEX-2612"), true, false)
         val plain = Runner.codeFolder(root, fex, usual, root).name; val told = Runner.codeFolder(root, fex, usual, root, mapOf("FEX_X87REDUCEDPRECISION" to "0")).name
         assertEquals("code-FEX-2612", plain); assertTrue(told.startsWith("code-FEX-2612-game-"))
+    }
+
+    @Test fun `games of Ubisoft are known by their loader`() {
+        val d = temp.newFolder("ubi")
+        fun game(name: String, file: String?) = File(d, name).apply { mkdirs(); file?.let { File(this, it).writeText("") } }.let { GameEntry("g", name, File(it, "a.exe").path, origin = com.directgames.stores.Origin(com.directgames.stores.StoreId.STEAM, "1")) }
+        val on = { n: String, f: String? -> com.directgames.stores.Ubisoft.on(game(n, f)) }
+        assertTrue(on("a", "upc_r2_loader64.dll") && on("b", "uplay_r1_loader.dll") && on("c", "ubiorbitapi_r2_loader64.dll")); assertFalse(on("d", "steam_api64.dll") || on("e", null) || on("f", "uplay_r1.dll"))
+        assertEquals("exe", com.directgames.stores.Ubisoft.plain(game("a", null).origin!!).options["start"])
+        assertEquals(listOf("-windowed", "/x"), com.directgames.stores.Ubisoft.own(listOf("-upc_steam_free_package_id", "62710", "-uplay_steam_mode", "-windowed", "-upc_ucs_mode", "/x")))
     }
 
     @Test fun `PhysX comes where a game has only its loader`() {

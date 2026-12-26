@@ -14,6 +14,7 @@ pub mod http;
 pub mod parts;
 pub mod qr;
 pub mod steam;
+mod ubisoft;
 pub mod steam_start;
 pub mod sync;
 #[cfg(test)]
@@ -88,6 +89,8 @@ pub struct Installed { pub version: String, pub exe: Option<String>, pub argumen
 pub enum SignIn {
     /// The store's own page in a panel of the app; [`Shop::signed`] sees every address, and the page's text when `reads`.
     Web { url: String, agent: Option<String>, reads: bool },
+    /// The same, but it is a script of ours that says what the page holds.
+    Asked { url: String, script: &'static str },
     /// Steam: name and password, or a code for the phone app; see `more`.
     Steam,
     /// Xbox: pages that talk with the engine while they are shown; see `xbox`.
@@ -213,7 +216,7 @@ pub fn call(shop: &dyn Shop, what: &str, args: &Value, task: &dyn Task) -> Res<V
     let game = || Owned::read(&args["game"]);
     Ok(match what {
         "account" => json!(shop.account()),
-        "sign_in" => match shop.sign_in() { SignIn::Web { url, agent, reads } => json!({ "url": url, "agent": agent, "reads": reads }), SignIn::Steam => json!({}), SignIn::Pages => json!({ "pages": true }) },
+        "sign_in" => match shop.sign_in() { SignIn::Web { url, agent, reads } => json!({ "url": url, "agent": agent, "reads": reads }), SignIn::Asked { url, script } => json!({ "url": url, "agent": null, "reads": true, "script": script }), SignIn::Steam => json!({}), SignIn::Pages => json!({ "pages": true }) },
         "signed" => json!(shop.signed(&text(args, "url"), args["page"].as_str())?),
         "sign_out" => { shop.sign_out(); Value::Null }
         "owned" => shop.owned()?.iter().map(Owned::write).collect(),

@@ -34,6 +34,7 @@ import com.directgames.stores.Shelf
 import com.directgames.stores.Start
 import com.directgames.stores.Ea
 import com.directgames.stores.StoreId
+import com.directgames.stores.Ubisoft
 import com.directgames.ui.GameOverlay
 import com.directgames.ui.LineMemory
 import com.directgames.ui.ListPlace
@@ -208,7 +209,7 @@ class GameActivity : ComponentActivity() {
     /** Why Steam would not have it. */
     @Volatile private var refused: String? = null
     private val news = { s: StoreId, what: String, o: org.json.JSONObject ->
-        if (s == game?.origin?.store) ui.post { when (what) {
+        if (s == game?.origin?.store || s == StoreId.UBISOFT) ui.post { when (what) {
             "achievement" -> if (Settings.popups) { notes += Note(o.optString("name"), o.optString("text"), o.optString("icon"), earned = true); chime() }
             "message" -> if (!menu && Settings.popups) notes += Note(o.optString("name"), o.optString("text"), null)
             "start" -> if (!leaving) { if (o.optBoolean("wrong")) refused = o.optString("text"); if (loading) step = o.optString("text") }
@@ -258,6 +259,7 @@ class GameActivity : ComponentActivity() {
             r.stop()
             if (entry.origin?.store == StoreId.GOG) runCatching { Shelf.store(StoreId.GOG).ask("ended") }
             if (Ea.on(entry)) Ea.ended()
+            if (Ubisoft.on(entry)) Ubisoft.ended()
             Logs.end(this, r.record, entry, frames, if (ending) ended else if (shown) "by itself" else why)
             // The log names a file we can bring: get it and try once more.
             if (!shown && !ending && !desktop && missing != null && missing !in extra && missing !in Runner.windowsParts(entry)) {
@@ -277,6 +279,7 @@ class GameActivity : ComponentActivity() {
         } catch (e: Exception) {
             android.util.Log.e("DirectGames", "start", e)
             if (Ea.on(entry)) Ea.ended()
+            if (Ubisoft.on(entry)) Ubisoft.ended()
             if (entry.origin != null && entry.origin.store in setOf(StoreId.STEAM, StoreId.XBOX, StoreId.GOG)) runCatching { Shelf.store(entry.origin.store).ask("ended", Launch.args(entry)) }
             if (runner == null && !ending) Logs.failed(this, entry, e)
             // What Android says about files ("symlink failed: ENOENT") helps nobody; it stands in the log.

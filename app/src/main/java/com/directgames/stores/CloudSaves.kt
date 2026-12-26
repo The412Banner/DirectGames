@@ -19,7 +19,7 @@ object CloudSaves {
     private fun read(g: GameEntry) = runCatching { JSONObject(file(g).readText()) }.getOrDefault(JSONObject())
     private fun write(g: GameEntry, how: JSONObject.() -> Unit) { file(g).apply { parentFile!!.mkdirs() }.writeText(read(g).apply(how).toString()) }
 
-    fun possible(g: GameEntry) = g.origin != null && g.origin.store != StoreId.AMAZON && g.origin.store != StoreId.XBOX && g.origin.store != StoreId.EA
+    fun possible(g: GameEntry) = g.origin != null && g.origin.store != StoreId.AMAZON && g.origin.store != StoreId.XBOX && g.origin.store.sells
     fun on(g: GameEntry) = possible(g) && g.origin!!.options["cloud"] != "off"
     fun state(g: GameEntry): State? = if (!possible(g)) null else read(g).takeIf { !it.optBoolean("none") }?.let { State(it.optLong("at"), if (it.isNull("problem")) null else it.optString("problem").ifEmpty { null }, it.optBoolean("both")) }
 
