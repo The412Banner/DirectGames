@@ -2,6 +2,10 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-26 — Release 0.7.4 (release/0.7.4)
+2:30 AM EST. Owner: "push a new release" (2:25 AM), "worst case we fix it if users report issues" (Dante has not answered about GTA 4's mods). versionCode 34. Same app as c092212c, which is installed on the Odin, but for the version; app run 51915284526, five jobs green. SteamLite v15, which Start offline needs, is out since 1:22 AM.
+- IIIap: "castle crashers worked offline" (Retroid Pocket Duo, build 63d8a275).
+
 ## 2026-12-26 1:44 AM EST: Battlefield 1, and right words when a game does not start (on main, owner: yes, 1:52 AM; not released)
 - Owner: Battlefield 1 says "The screen did not answer". That line came from setting up Windows on the first start, before the game; the 2nd and 3rd start said "ended before it showed a picture". Only what comes after the last wineserver start counts now.
 - EA's pass and licence were given. bf1.exe ends 0.3 s after EA's Activation64.dll, without an error. The game has had EA's kernel anti-cheat since autumn 2024 and has not run under Wine or on the Steam Deck since. Cause = most likely that; not proven in the log. The anti-cheat is not worked around.
