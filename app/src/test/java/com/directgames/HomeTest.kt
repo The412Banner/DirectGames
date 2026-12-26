@@ -349,7 +349,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
                 else -> """{"data":[],"items":[]}""".byteInputStream()
             }
         }
-        Details.offer = { _, _ -> Offer("1", 8_600_000_000, 5_000_000_000, emptyList(), emptyList()) }
+        Details.offer = { _, _ -> com.directgames.stores.Offer("1", 8_600_000_000, 5_000_000_000, emptyList(), emptyList()) }
         Details.room = { "Internal storage" to (212L shl 30) }
     }
 
