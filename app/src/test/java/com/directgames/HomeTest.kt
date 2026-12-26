@@ -137,6 +137,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onNodeWithText("Pin").performClick(); rule.waitForIdle(); shot("xbox-pinned")
         rule.onNodeWithText("Unpin").assertExists(); assertEquals(1, Settings.streams.size)
         press(android.view.KeyEvent.KEYCODE_BACK)
+        // Upright the chosen store has pushed it out of sight.
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Installed")); rule.waitForIdle()
         rule.onAllNodesWithText("Installed").onFirst().performClick(); rule.waitForIdle(); shot("xbox-kept")
         rule.onNodeWithContentDescription("Halo 5").assertExists(); rule.onNodeWithContentDescription("Forza Horizon 5").assertDoesNotExist()
         Settings.streams = emptyMap()
