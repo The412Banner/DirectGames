@@ -308,6 +308,7 @@ private fun ConsoleSheet(c: Console, onClose: () -> Unit, first: Int = 0, look: 
             when (tab) {
                 0 -> {
                     Line("Go on where you stopped", onOff(RetroGames.value(c.id, "resume") == "on")) { RetroGames.value(c.id, "resume", if (RetroGames.value(c.id, "resume") == "on") null else "on"); version++ }
+                    TurnPick(RetroGames.value(c.id, "turn")) { RetroGames.value(c.id, "turn", it); version++ }
                     Pick("Shape", named(RetroScreen.SHAPES), RetroGames.value(c.id, "shape")?.toIntOrNull() ?: 0) { RetroGames.value(c.id, "shape", "$it"); version++ }
                     Pick("Screen", named(RetroScreen.LOOKS), RetroGames.value(c.id, "look")?.toIntOrNull() ?: 0) { RetroGames.value(c.id, "look", "$it"); version++ }
                     val now = remember(version, core) { core.start + RetroGames.settings(c.id, core) }

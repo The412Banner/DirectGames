@@ -83,7 +83,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:process=":retro"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="behind"
             android:theme="@style/Game"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
         <service android:name=".retro.RetroService" android:exported="false" android:process=":retro" />

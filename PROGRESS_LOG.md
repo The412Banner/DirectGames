@@ -2,6 +2,13 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-29 2:30 PM EST — Old consoles with the phone held upright (feat/retro-portrait, not merged)
+- Why: asked for by iamTooShaar (Discord, 1:28 PM), who thinks of a GameSir Pocket Taco, a controller on the lower half of an upright phone. Owner: yes, 2:06 PM.
+- Orientation (Auto, Landscape, Portrait; landscape as before without a choice) for a game or its console, in the menu (Picture) and in a console's settings. Upright the picture lies at the top under the camera, the buttons below it: only the console's own, under their names there (retro/Upright.kt; names from the engines' lists). Without buttons (a controller) nothing is kept free for them. An own layout, the buttons' and the HUD's place are kept apart from those for landscape. The menu lies at the bottom, the picture stays in view.
+- The screen starts as the app is held ("behind") and turns from there; fixed to landscape in the manifest it stayed letterboxed on a display that cannot turn.
+- Found on the way: with the buttons shown a finger on the picture went nowhere (`Touch` without a receiver), so the DS had no touch then, in landscape either. OnScreen.direct.
+- Shown on the Odin, hidden display of 720x1560 (cb492120, run 52594899916 green): Super Mario World (Start works, menu), New Super Mario Bros. DS (a touch on "Options" opens it), 60 pictures a second. With cfad6d02 (run 52595983952 green; the HUD lies below the picture where there is room): Tekken 3 upright with upscaling and WFG, turned to landscape from the menu in the middle of it, the game went on, no crash. NOT tried: a phone turned by hand (Auto), a real controller, the layout editor upright.
+
 ## 2026-12-29 1:56 PM EST — 0.8.2 RELEASED (Latest)
 - Tag v0.8.2 -> d4054ff0, release run 52590238998, app run 52589027966 (97b0ea41, version 42), 7 files, plain one 110,049,428 bytes. Text docs/releases/0.8.2.md. Backup main-before-0.8.2.
 - Next: portrait for old consoles (owner: after 0.8.2 or not, open), answer issue #20 and look at its Street Fighter IV log, testers' answers.

@@ -43,6 +43,9 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
     private val caps = HashMap<String, Cap>()
     private val strangers = ArrayList<Int>()
 
+    /** Where a finger goes that is on none of them, instead of being a mouse: x, y and whether it is down. */
+    var direct: ((Float, Float, Boolean) -> Unit)? = null
+
     var layout: Layout = Layout.of(null)
         set(v) { field = v; build() }
 
@@ -136,7 +139,7 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
         }
     }
 
-    fun release() { fingers.release(); if (strangers.isNotEmpty()) { strangers.clear(); free.cancel() } }
+    fun release() { fingers.release(); if (strangers.isNotEmpty()) { strangers.clear(); direct?.invoke(-1f, -1f, false); free.cancel() } }
 
     override fun onInterceptTouchEvent(e: MotionEvent) = true
 
@@ -153,18 +156,21 @@ class OnScreen(context: Context, private val send: (PadState) -> Unit, private v
                 // What is no control goes to the game as a mouse.
                 if (!fingers.down(id, e.getX(i) / dp, e.getY(i) / dp)) {
                     strangers += id
-                    if (strangers.size == 1) free.down(e.getX(i), e.getY(i), e.eventTime, touchpad()) else if (strangers.size == 2) free.second(e.getX(i), e.getY(i), e.eventTime)
+                    val d = direct
+                    if (d != null) { if (strangers.size == 1) d(e.getX(i), e.getY(i), true) } else if (strangers.size == 1) free.down(e.getX(i), e.getY(i), e.eventTime, touchpad()) else if (strangers.size == 2) free.second(e.getX(i), e.getY(i), e.eventTime)
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 for (n in 0 until e.pointerCount) if (e.getPointerId(n) !in strangers) fingers.move(e.getPointerId(n), e.getX(n) / dp, e.getY(n) / dp)
                 val at = strangers.take(2).map { e.findPointerIndex(it) }.filter { it >= 0 }
-                if (at.size == 2) free.move(e.getX(at[0]), e.getY(at[0]), e.getX(at[1]), e.getY(at[1]), minOf(width, height).toFloat())
+                val d = direct
+                if (d != null) at.firstOrNull()?.let { d(e.getX(it), e.getY(it), true) }
+                else if (at.size == 2) free.move(e.getX(at[0]), e.getY(at[0]), e.getX(at[1]), e.getY(at[1]), minOf(width, height).toFloat())
                 else if (at.size == 1) free.move(e.getX(at[0]), e.getY(at[0]))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val id = e.getPointerId(i)
-                if (id in strangers) { val n = strangers.indexOf(id); strangers -= id; if (strangers.isEmpty()) free.up(e.eventTime) else if (n < 2) free.fewer(n == 0, e.eventTime) } else fingers.up(id)
+                if (id in strangers) { val n = strangers.indexOf(id); strangers -= id; val d = direct; if (d != null) { if (strangers.isEmpty()) d(e.getX(i), e.getY(i), false) } else if (strangers.isEmpty()) free.up(e.eventTime) else if (n < 2) free.fewer(n == 0, e.eventTime) } else fingers.up(id)
             }
             MotionEvent.ACTION_CANCEL -> release()
         }

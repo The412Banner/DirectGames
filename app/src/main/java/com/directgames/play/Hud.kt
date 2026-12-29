@@ -11,7 +11,7 @@ import com.winlator.star.widget.fusionhud.FusionHudView
 import com.winlator.star.widget.fusionhud.FusionSize
 
 /** Our FusionHUD (github.com/The412Banner/FusionHUD), fed with the times frames really appeared. */
-class Hud(context: Context, gpu: String, wine: String, private val place: Pair<Float, Float>?, moved: (Float, Float) -> Unit) {
+class Hud(context: Context, gpu: String, wine: String, private var place: Pair<Float, Float>?, moved: (Float, Float) -> Unit) {
     private val times = DisplayTimes()
     val holder = FrameLayout(context)
     private val view: FusionHudView
@@ -42,6 +42,9 @@ class Hud(context: Context, gpu: String, wine: String, private val place: Pair<F
     }
 
     fun read(s: Screen.Stats) = times.set(if (s.made) s.shown else s.fps, s.frames, s.slowMs, s.slow01Ms, s.slow001Ms)
+
+    /** To its place on a display that has been turned. */
+    fun turn(to: Pair<Float, Float>?) { place = to ?: (0f to 0f); placed = false; view.requestLayout() }
 
     fun engine(label: String) = view.setEngineLabel(label)
 

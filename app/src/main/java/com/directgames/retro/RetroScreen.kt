@@ -2,6 +2,7 @@ package com.directgames.retro
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
 import android.os.Bundle
@@ -74,6 +75,8 @@ class RetroScreen : ComponentActivity() {
         const val SLOTS = 5
         val LOOKS = listOf("Sharp", "Smooth", "Plain pixels", "Tube TV", "Handheld screen", "TV cable")
         val SHAPES = listOf("Console's", "Stretched", "Fill screen", "4:3", "16:9", "Whole pixels")
+        /** How the display is held; null: across. */
+        val TURNS = listOf("Auto" to "auto", "Landscape" to null, "Portrait" to "up")
         val SPEEDS = listOf(1f, 1.5f, 2f, 3f, 4f, 8f)
     }
 
@@ -128,6 +131,7 @@ class RetroScreen : ComponentActivity() {
         if (g == null || state != null) { finish(); return }
         game = g; core = RetroGames.core(g)
         val e = RetroGames.entry(g); entry = e
+        turnTo(turnNow)
         Handling.now = Handling.kept(e.controls) { m -> keep { it.copy(controls = m) } }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setDecorFitsSystemWindows(false)
@@ -151,8 +155,9 @@ class RetroScreen : ComponentActivity() {
         pad = RetroPad(g).apply { chord = { b -> if (b and (1 shl 5) != 0) { ui.post { fast() }; true } else false } }
         buttons = OnScreen(this, { s -> if (inGame && buttons.layout.pad) pads?.screen(s) }, finger, { !buttons.layout.pad }, {}) { open() }
         buttons.layout = Layout.of(e.layout); buttons.visibility = View.GONE
+        buttons.direct = { x, y, down -> point(x - view.left, y - view.top, down) }
         cover = ComposeView(this).apply { setContent { RetroOverlay(this@RetroScreen) } }
-        hud = Hud(this, Phone.current.shortName, g.system.title, e.hudPlace ?: Settings.hudPlace) { x, y -> Settings.hudPlace = x to y; keep { it.copy(hudPlace = x to y) } }
+        hud = Hud(this, Phone.current.shortName, g.system.title, e.hudPlace ?: Settings.hudPlace) { x, y -> if (upright) RetroGames.value("app", "hudUp", "$x $y") else { Settings.hudPlace = x to y; keep { it.copy(hudPlace = x to y) } } }
         hud.holder.visibility = View.GONE
         val now = display?.mode
         modes = display?.supportedModes.orEmpty().filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now.physicalHeight }
@@ -163,7 +168,7 @@ class RetroScreen : ComponentActivity() {
             addView(buttons, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(hud.holder, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
             addView(cover, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-            addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) { turned(r - l, b - t); fit() } }
+            addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) { stood(r - l, b - t); turned(r - l, b - t); post { fit(); post { if (working) route() } } } }
         })
         runCatching { startForegroundService(Intent(this, RetroService::class.java).putExtra("name", g.name)) }
         pads = Pads(this, pad).apply { connect() }
@@ -312,10 +317,38 @@ class RetroScreen : ComponentActivity() {
     fun surfaceLook(v: Int) { put("look", "$v"); Retro.order(Retro.LOOK, v.toFloat(), "") }
     private fun put(name: String, v: String?) { if (whole) { RetroGames.value(game.console, name, v); RetroGames.value(game.id, name, null) } else RetroGames.value(game.id, name, v) }
 
+    // ---- held upright: the picture at the top, the buttons below it
+
+    var upright by mutableStateOf(false); private set
+    val turnNow get() = RetroGames.value(game.id, "turn") ?: RetroGames.value(game.console, "turn")
+    fun turn(v: String?) { put("turn", v ?: if (!whole && RetroGames.value(game.console, "turn") != null) "across" else null); turnTo(v) }
+    private fun turnTo(v: String?) { requestedOrientation = when (v) { "auto" -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER; "up" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE } }
+    private val dp get() = resources.displayMetrics.density
+    /** Where the picture ends, in dp. */
+    private var end = 0f
+
+    private fun buttonsNow(): Layout = if (!upright) Layout.of(entry?.layout) else ownUp?.let { Layout.of(it) }?.takeIf { it.id != Layout.PAD } ?: Upright.layout(game.console, core.id) { end }
+    private val ownUp get() = RetroGames.value(game.id, "buttonsUp") ?: RetroGames.value(game.console, "buttonsUp")
+
+    private val hudUp get() = RetroGames.value("app", "hudUp")?.split(' ')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    private var hudAt = -1f
+
+    private fun stood(w: Int, h: Int) {
+        val now = h > w; if (now == upright) return
+        upright = now; release(); pads?.screen(null)
+        buttons.layout = buttonsNow()
+        hudAt = -1f
+        if (!now) hud.turn(entry?.hudPlace ?: Settings.hudPlace) else hudUp?.let { hud.turn(it) }
+    }
+
     private fun fit() {
         val box = view.parent as? View ?: return
-        val w = box.width; val h = box.height
-        if (w <= 0 || h <= 0) return
+        val w = box.width
+        if (w <= 0 || box.height <= 0) return
+        val top = if (upright) box.rootWindowInsets?.displayCutout?.safeInsetTop ?: 0 else 0
+        // A controller needs no room; on the screen the buttons get theirs first.
+        val room = if (upright && buttons.visibility == View.VISIBLE) (Upright.of(game.console, core.id).room(w / dp, Handling.now.touchSize / 100f) * dp).roundToInt() else 0
+        val h = (box.height - top - room).coerceAtLeast(box.height / 3)
         val a = when (shapeNow) { 3 -> 4f / 3; 4 -> 16f / 9; else -> shape.takeIf { it > 0.1f } ?: (4f / 3) }
         val to = when (shapeNow) {
             1 -> w to h
@@ -323,7 +356,12 @@ class RetroScreen : ComponentActivity() {
             5 -> { val lines = stats[5].toInt().coerceAtLeast(1); val k = (h / lines).coerceAtLeast(1); val high = lines * k; minOf(w, (high * a).roundToInt()) to minOf(h, high) }
             else -> if (w > h * a) (h * a).roundToInt() to h else w to (w / a).roundToInt()
         }
-        for (v in listOf(view, glass)) if (v.layoutParams.width != to.first || v.layoutParams.height != to.second) v.layoutParams = v.layoutParams.apply { width = to.first; height = to.second }
+        val at = if (upright) android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL else android.view.Gravity.CENTER
+        for (v in listOf(view, glass)) (v.layoutParams as FrameLayout.LayoutParams).let { p -> if (p.width != to.first || p.height != to.second || p.gravity != at || p.topMargin != top) v.layoutParams = p.apply { width = to.first; height = to.second; gravity = at; topMargin = top } }
+        val low = (top + to.second) / dp
+        if (upright && low != end) { end = low; buttons.build() } else end = low
+        // Its own place upright: below the picture where the buttons leave room, else in the corner.
+        if (upright && hudUp == null) { val y = if (box.height - top - to.second - room > 84 * dp) top + to.second + 8 * dp else top + 4 * dp; if (y != hudAt) { hudAt = y; hud.turn(4 * dp to y) } }
     }
 
     // ---- choices
@@ -502,13 +540,15 @@ class RetroScreen : ComponentActivity() {
         if (want == (buttons.visibility == View.VISIBLE)) return
         if (!want) { buttons.release(); pads?.screen(null) }
         buttons.visibility = if (want) View.VISIBLE else View.GONE
+        if (upright) { fit(); view.post { if (working) route() } }
     }
-    fun redrawButtons() = buttons.build()
-    val layout get() = entry?.layout
-    fun layout(id: String?) { release(); pads?.screen(null); keep { it.copy(layout = id) }; buttons.layout = Layout.of(id) }
+    fun redrawButtons() { if (upright) fit(); buttons.build() }
+    /** Upright has buttons of its own. */
+    val layout get() = if (upright) ownUp ?: Layout.PAD else entry?.layout
+    fun layout(id: String?) { release(); pads?.screen(null); if (upright) put("buttonsUp", id ?: Layout.PAD) else keep { it.copy(layout = id) }; buttons.layout = buttonsNow() }
     fun editLayout() {
         menu = false
-        val (w, h) = buttons.sizeDp; val l = Layout.of(entry?.layout)
+        val (w, h) = buttons.sizeDp; val l = buttons.layout
         if (!l.own && w > 0) layout(Layout.copy(l, w, h).id)
         editor = LayoutEditor(buttons) { editor = null; showButtons(); settle() }
         showButtons(); settle()
@@ -551,11 +591,20 @@ class RetroScreen : ComponentActivity() {
 
     private val finger = Touch({ _, _, _, _ -> }, { ms, then -> ui.postDelayed(then, ms) }) { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
 
+    private var pointing = false
+    /** From the picture's own corner. A finger that came down beside it is none. */
+    private fun point(x: Float, y: Float, down: Boolean) {
+        if (!inGame || view.width <= 0) { pointing = false; return }
+        val px = x / view.width; val py = y / view.height
+        if (down && !pointing && (px !in 0f..1f || py !in 0f..1f)) return
+        if (!down && !pointing) return
+        pointing = down
+        Retro.pointer(px.coerceIn(0f, 1f), py.coerceIn(0f, 1f), down)
+    }
+
     /** A finger on the picture is one on the console's own screen, or a light gun's shot. */
     private fun touch(e: MotionEvent) {
-        if (!inGame || view.width <= 0) return
-        val down = e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
-        Retro.pointer(e.x / view.width, e.y / view.height, down)
+        point(e.x, e.y, e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL)
     }
 }
 

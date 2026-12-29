@@ -82,7 +82,8 @@ private fun BoxScope.Menu(a: RetroScreen) {
     if (keys) KeysSheet(game.system, a.about, { keys = false }) { ours, theirs -> a.keys(ours, theirs) }
     FocusFirst(list, tab to a.lost, a.lines[tab].focus)
     Column(
-        Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp).widthIn(max = 470.dp).fillMaxWidth()
+        // Upright it lies over the buttons, and the picture stays in view.
+        (if (a.upright) Modifier.align(Alignment.BottomCenter).fillMaxHeight(0.62f).wrapContentHeight(Alignment.Bottom) else Modifier.align(Alignment.TopEnd)).safeDrawingPadding().padding(12.dp).widthIn(max = 470.dp).fillMaxWidth()
             .onPreviewKeyEvent { e -> val step = shoulder(e); if (step != 0 && e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) go((tab + step + names.size) % names.size); step != 0 }
             .onFocusChanged { a.selected = it.hasFocus }
             .background(Color(0xF2121828), RoundedCornerShape(24.dp)).glass(RoundedCornerShape(24.dp), 0.6f).padding(14.dp),
@@ -132,6 +133,7 @@ private fun BoxScope.Menu(a: RetroScreen) {
                             }
                             4 -> {
                                 ForPick(a)
+                                TurnPick(a.turnNow) { a.turn(it); version++ }
                                 Pick("Shape", named(RetroScreen.SHAPES), a.shapeNow) { a.shape(it); version++ }
                                 Pick("Screen", named(RetroScreen.LOOKS), a.lookNow) { a.surfaceLook(it); version++ }
                                 PictureLines(null, entry.look, {}) { a.look(it) }
@@ -144,6 +146,10 @@ private fun BoxScope.Menu(a: RetroScreen) {
         }
     }
 }
+
+/** How the display is held; across unless the user says otherwise. */
+@Composable
+internal fun TurnPick(now: String?, set: (String?) -> Unit) = Pick("Orientation", RetroScreen.TURNS.map { (n, v) -> Option<String?>(n, v) }, now.takeIf { it != "across" }) { set(it) }
 
 /** For whom a change counts. */
 @Composable
