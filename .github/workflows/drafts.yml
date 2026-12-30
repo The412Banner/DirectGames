@@ -1,6 +1,7 @@
 # Clears away packed parts nobody needs any more, see pack/drafts.sh.
 name: drafts
 on:
+  push: { branches: [tmp/drafts-ci] }
   schedule: [{ cron: '41 8 * * *' }]
   workflow_dispatch:
     inputs:
