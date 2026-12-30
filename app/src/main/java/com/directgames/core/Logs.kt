@@ -82,6 +82,9 @@ object Logs {
         for (d in home.listFiles().orEmpty().filter { it.isDirectory && stamped.matches(it.name) }.sortedByDescending { it.name }.drop(keep)) { d.listFiles().orEmpty().forEach { it.delete() }; d.delete() }
     }
 
+    /** What Steam's browser writes: it may name the pages of a sign-in. */
+    internal fun browser(name: String) = name.startsWith("webhelper", true) || name.startsWith("cef_", true)
+
     /** The logs of a game that is taken out. */
     fun remove(game: GameEntry) {
         val home = folder(game)
@@ -106,7 +109,7 @@ object Logs {
 
     /** What Steam has written since [since], ours and its own. */
     private fun steam(c: File, since: Long, dir: File) {
-        for (f in listOf(File(c, "wn-launcher.log")) + File(c, "Program Files (x86)/Steam/logs").listFiles().orEmpty()) if (f.isFile && f.length() > 0 && f.lastModified() >= since) runCatching { f.copyTo(File(dir, if (f.name.startsWith("wn-")) "steam-lite.log" else "steam-${f.nameWithoutExtension.removeSuffix("_log")}.log"), overwrite = true) }
+        for (f in listOf(File(c, "wn-launcher.log")) + File(c, "Program Files (x86)/Steam/logs").listFiles().orEmpty()) if (f.isFile && f.length() > 0 && f.lastModified() >= since && !browser(f.name)) runCatching { f.copyTo(File(dir, if (f.name.startsWith("wn-")) "steam-lite.log" else "steam-${f.nameWithoutExtension.removeSuffix("_log")}.log"), overwrite = true) }
     }
 
     /** Android's own log of this app since [from]. */

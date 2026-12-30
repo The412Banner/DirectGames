@@ -55,14 +55,14 @@ object EasyAntiCheat {
     }
 
     /** A Linux program names its loader by the full path, so FEX is told where it lies in this copy of the app. */
-    internal fun place(f: File, name: String) {
-        val b = f.readBytes()
+    internal fun place(f: File, name: String) { val b = f.readBytes(); if (place(b, name)) f.writeBytes(b) }
+    private fun place(b: ByteArray, name: String): Boolean {
         val from = "/data/data/com.directgames${"/".repeat(32)}files/".toByteArray()
         val to = "/data/data/$name".padEnd(from.size - 6, '/').toByteArray() + "files/".toByteArray()
         if (to.size != from.size) throw IOException("$name is too long")
         var n = 0; var i = 0
         while (i <= b.size - from.size) if (b[i] == from[0] && from.indices.all { b[i + it] == from[it] }) { to.copyInto(b, i); n++; i += from.size } else i++
-        if (n > 0) f.writeBytes(b)
+        return n > 0
     }
 
     // ---- the games
@@ -138,19 +138,23 @@ object EasyAntiCheat {
         val etc = File(linux, "root/etc")
         File(etc, "resolv.conf").writeText(Net.resolver(Net.servers(context), env["DG_IPV4"] == "1"))
         File(etc, "hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
-        for ((folder, name) in RENEWED) renew(File(linux, "$FOLDER/lib/wine/$folder/$name"), context.assets.open("linux/$name").use { it.readBytes() })
+        for (path in RENEWED) File(linux, path).let { f ->
+            val program = f.parentFile!!.name == "bin"
+            renew(f, context.assets.open("linux/${f.name}").use { it.readBytes() }.also { if (program) place(it, Paths.name) }, program)
+        }
     }
 
     /**
      * Newer than in the package (wine/fixes.py, workflow fexwine). Wine's list of network cards: the old one never answered
      * on phones that keep strictly to Android's rules, and Steam waited for ever (native/fexlinux/addresses.c). And lists
-     * that several threads add to: Halo Infinite got one's unfinished part and crashed.
+     * that several threads add to: Halo Infinite got one's unfinished part and crashed. And FEX (workflow fexlinux, then
+     * as native/fexlinux/pack.sh does it): Steam's browser took half a minute for its first page.
      */
-    private val RENEWED = listOf("x86_64-unix" to "nsiproxy.so", "x86_64-windows" to "concrt140.dll")
+    private val RENEWED = listOf("$FOLDER/lib/wine/x86_64-unix/nsiproxy.so", "$FOLDER/lib/wine/x86_64-windows/concrt140.dll", "fex/bin/FEX")
 
-    internal fun renew(f: File, new: ByteArray) {
+    internal fun renew(f: File, new: ByteArray, program: Boolean = false) {
         if (f.length() == new.size.toLong() && f.readBytes().contentEquals(new)) return
-        val beside = File(f.path + ".new").apply { writeBytes(new) }
+        val beside = File(f.path + ".new").apply { writeBytes(new); if (program) setExecutable(true, true) }
         if (!beside.renameTo(f)) throw IOException("${f.name}: not written")
     }
 

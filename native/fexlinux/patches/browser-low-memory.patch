@@ -1,0 +1,24 @@
+Steam's browser gets no memory above the host's address limit: it takes any other, and does not need two signals per access.
+
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/GuestHighMemory.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/GuestHighMemory.cpp
+@@ -2268,8 +2268,18 @@
+ bool Contains(uint64_t Address) {
+   return Address >= HostLimit() && Address < TaskTop;
+ }
+ 
++// Whether this program takes any other address when it does not get the one it asked for, and runs far better so: Chromium
++// puts its whole heap at a random high address, and each access there costs two signals. Steam's browser is one.
++bool TakesOtherAddresses() {
++  static const bool Takes = [] {
++    FEX_CONFIG_OPT(Name, APP_CONFIG_NAME);
++    return Name() == "steamwebhelper.exe";
++  }();
++  return Takes;
++}
++
+ bool ClaimsMapping(uint64_t Address, uint64_t Length, int Flags) {
+-  if (!(Flags & MAP_FIXED) || (Flags & MAP_FIXED_NOREPLACE) || Length == 0) {
++  if (TakesOtherAddresses() || !(Flags & MAP_FIXED) || (Flags & MAP_FIXED_NOREPLACE) || Length == 0) {
+     return false;
+   }

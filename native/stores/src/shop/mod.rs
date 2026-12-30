@@ -15,6 +15,7 @@ pub mod parts;
 pub mod qr;
 mod rockstar;
 pub mod steam;
+mod steam_browser;
 mod ubisoft;
 pub mod steam_start;
 pub mod sync;
