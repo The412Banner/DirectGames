@@ -37,7 +37,7 @@ jobs:
           rm -rf .git
       - name: Build
         run: |
-          rsync -rc --exclude='*.o' dg/wine/winedirect.drv/ wine/dlls/winedirect.drv/; python3 dg/wine/fixes.py wine; cd wine; f=dlls/nsiproxy.sys/ndis.c; grep -q '<errno.h>' $f || sed -i '1i #include <errno.h>' $f; D=dlls/winedirect.drv
+          rsync -rc --exclude='*.o' dg/wine/winedirect.drv/ wine/dlls/winedirect.drv/; python3 dg/wine/fixes.py wine; python3 dg/wine/diag.py wine; cd wine; f=dlls/nsiproxy.sys/ndis.c; grep -q '<errno.h>' $f || sed -i '1i #include <errno.h>' $f; D=dlls/winedirect.drv
           O="$(for f in clipboard edid link main opengl pointer window; do echo $D/$f.o; done)"
           N="$(for f in icmp_echo ip ndis nsi tcp udp; do echo dlls/nsiproxy.sys/$f.o; done)"
           make -j$(nproc) $O $N dlls/winedirectaudio.drv/directaudio.o > build.log 2>&1 || { grep -E 'error|Error|No rule' -A4 build.log | tail -70; exit 1; }
@@ -51,9 +51,10 @@ jobs:
           nm -D -u ../out/x86_64-unix/nsiproxy.so | grep -v GLIBC; nm -D ../out/x86_64-unix/nsiproxy.so | grep -E 'ifaddrs|unix_call_funcs'
           if nm -D -u ../out/x86_64-unix/nsiproxy.so | grep -E 'U (getifaddrs|if_nametoindex)'; then exit 1; fi
           # Windows libraries with our fixes; the app puts them into their places.
-          make -j$(nproc) dlls/concrt140/x86_64-windows/concrt140.dll dlls/advapi32/x86_64-windows/advapi32.dll > build2.log 2>&1 || { grep -E 'error|Error|No rule' -A4 build2.log | tail -40; exit 1; }
+          make -j$(nproc) dlls/concrt140/x86_64-windows/concrt140.dll dlls/advapi32/x86_64-windows/advapi32.dll dlls/winhttp/x86_64-windows/winhttp.dll > build2.log 2>&1 || { grep -E 'error|Error|No rule' -A4 build2.log | tail -40; exit 1; }
           mkdir -p ../out/x86_64-windows; cp dlls/concrt140/x86_64-windows/concrt140.dll ../out/x86_64-windows/; x86_64-w64-mingw32-strip --strip-debug ../out/x86_64-windows/concrt140.dll
           grep -q 'Wine builtin DLL' ../out/x86_64-windows/concrt140.dll || tools/winebuild/winebuild --builtin ../out/x86_64-windows/concrt140.dll; grep -q 'Wine builtin DLL' ../out/x86_64-windows/concrt140.dll
+          D3=../out/x86_64-windows/winhttp.dll; mkdir -p ../out/x86_64-windows; cp dlls/winhttp/x86_64-windows/winhttp.dll $D3; x86_64-w64-mingw32-strip --strip-debug $D3; grep -q 'Wine builtin DLL' $D3 || tools/winebuild/winebuild --builtin $D3
           D2=../out/x86_64-windows/advapi32.dll; cp dlls/advapi32/x86_64-windows/advapi32.dll $D2; x86_64-w64-mingw32-strip --strip-debug $D2; grep -q 'Wine builtin DLL' $D2 || tools/winebuild/winebuild --builtin $D2; grep -q 'Wine builtin DLL' $D2
           x86_64-w64-mingw32-objdump -p ../out/x86_64-windows/concrt140.dll | grep -E 'DLL Name|_Internal_push_back'; ls -l ../out/x86_64-windows
           readelf -d ../out/x86_64-unix/winedirect.so | grep -E 'NEEDED|RUNPATH|RPATH'; nm -D -u ../out/x86_64-unix/winedirect.so | grep -v GLIBC | head -80
