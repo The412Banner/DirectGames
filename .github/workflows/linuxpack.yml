@@ -6,14 +6,14 @@ on:
     inputs:
       fexlinux: { description: 'Number of the fexlinux run', default: '52682603219' }
       fexwine: { description: 'Number of the fexwine run', default: '52743583271' }
-      driver: { description: 'Number of the Banners-Turnip run', default: '52813528926' }
+      driver: { description: 'Number of the Banners-Turnip run', default: '52838307128' }
 env:
   FEXLINUX: ${{ inputs.fexlinux || '52682603219' }}
   FEXWINE: ${{ inputs.fexwine || '52743583271' }}
-  VERSION: '3'
+  VERSION: '4'
   PROTON: https://gitlab.com/api/v4/projects/droiddeck%2FDroidDeck-Proton/packages/generic/release-files/DroidDeck-Proton-11-19.12/DroidDeck-Proton-11-19.12-x86_64.tar.gz
   PROTON_SHA: c8d08998006bf607c80fde0198994bb20c3c559684336f623ccec774709d08d5
-  DRIVER: ${{ inputs.driver || '52813528926' }}
+  DRIVER: ${{ inputs.driver || '52838307128' }}
 permissions: { contents: read, actions: read }
 jobs:
   pack:
