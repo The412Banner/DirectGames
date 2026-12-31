@@ -131,7 +131,7 @@ enum class WindowsPart(val title: String, val id: String, val bytes: Long, val s
             // A game may be no .NET program itself but load a helper that is one (Hades, its error reporter).
             // Only one that another file asks for by name: what merely lies there may never be used.
             // Slay the Spire 2 brings a .NET of its own, which loads the game's sts2.dll by Windows' way, and that asks for this one. Its folder
-            // for it is not looked into above, and trying again with .NET is only for games that never showed a picture: with Vulkan it shows one.
+            // for it is not looked into above.
             val net = ExeInfo.isDotNet(exe) || exe.name.equals("SlayTheSpire2.exe", true) || named.any { (n, i) -> NET in i && n in all }
             return all.filter { it !in there && it != CONCRT_DLL }.mapNotNull { n -> bringing(n)?.takeIf { it != DOTNET && (it == DIRECT3D || it == ICU || !has(n)) } }.toSet() + setOfNotNull(DOTNET.takeIf { net }, PHYSX.takeIf { asksPhysX(there) },
                 CONCRT.takeIf { CONCRT_DLL !in there && named.any { (n, i) -> CONCRT_DLL in i } && programs.any { ExeInfo.is64Bit(it) == true && walks(it) } })
