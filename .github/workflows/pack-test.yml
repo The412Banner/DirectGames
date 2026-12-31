@@ -1,0 +1,40 @@
+# A finished build of the app and the packed parts, put together as a test build. Not published.
+name: pack-test
+on: { push: { branches: ['tmp/pack-*'] } }
+permissions: { contents: write, actions: read }
+jobs:
+  pack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', RUN: '52989084319', SHA: '21fbdd5ab9ad4339056c7c88b15257ad069d9953', VARIANT: '', MACRUN: '' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put together
+        env: { KS: '${{ secrets.DIRECTGAMES_KEYSTORE_B64 }}', DG_KEYSTORE_PASSWORD: '${{ secrets.DIRECTGAMES_KEYSTORE_PASSWORD }}' }
+        run: |
+          test "$(gh run view "$RUN" --json conclusion,headSha -q '.conclusion+" "+.headSha')" = "success $SHA"
+          read -r name sum < pack/PARTS
+          gh run download "$RUN" -n DirectGames-app-only -D "$RUNNER_TEMP/app"
+          gh release download "$name" -D "$RUNNER_TEMP/base"
+          echo "$sum  $RUNNER_TEMP/base/base.json" | sha256sum -c
+          export DG_KEYSTORE="$RUNNER_TEMP/key.p12"; (umask 077; printf %s "$KS" | base64 -d > "$DG_KEYSTORE"); test -s "$DG_KEYSTORE"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); export PATH="$tools:$PATH"
+          # The part for Mac games, from a green run of mac.yml.
+          extra=
+          if [ -n "$MACRUN" ]; then
+            test "$(gh run view "$MACRUN" --json conclusion -q .conclusion)" = success
+            gh run download "$MACRUN" -n mac -D "$RUNNER_TEMP/mac"; mkdir "$RUNNER_TEMP/parts"
+            tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=2026-01-01 -C "$RUNNER_TEMP/mac" -cf - . | zstd --ultra -22 -q -o "$RUNNER_TEMP/parts/mac-engine.tar.zst"
+            ls -l "$RUNNER_TEMP/parts"; extra="$RUNNER_TEMP/parts"
+          fi
+          mkdir out; sh pack/apk.sh "$RUNNER_TEMP/app/DirectGames.apk" "$RUNNER_TEMP/base" out/DirectGames-test.apk $extra
+          # VARIANT: another name from pack/variants, for a tester who has that one.
+          cp out/DirectGames-test.apk out/DirectGames-plain.apk
+          if [ -n "$VARIANT" ]; then
+            grep -q "^$VARIANT " pack/variants
+            python3 -I pack/variant.py "$RUNNER_TEMP/app/DirectGames.apk" "$VARIANT" "$RUNNER_TEMP/app/v.apk"
+            sh pack/apk.sh "$RUNNER_TEMP/app/v.apk" "$RUNNER_TEMP/base" out/DirectGames-test.apk $extra
+          fi
+          rm "$DG_KEYSTORE"; aapt2 dump badging out/DirectGames-test.apk | head -1
+      - uses: actions/upload-artifact@v4
+        with: { name: DirectGames-test, path: out, retention-days: 7, compression-level: 0 }
