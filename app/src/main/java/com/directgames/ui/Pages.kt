@@ -529,6 +529,7 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit, f
                         ShareLog(Logs.of(game.name, game.id))
                         Line("Use recommended") { save { it.copy(size = null, limit = null, hz = 0, vsync = 0, shape = 0, graph = false, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), sync = null, windowsParts = null, presets = emptyMap(), boxed = null, directX = emptyMap(), mali = emptyMap(), layout = null, controls = emptyMap()) } }
                     }
+                    ToHomeScreen(activity, game)
                     Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open = "remove" }
                 }
                 "Controls" -> {
@@ -575,6 +576,13 @@ fun GameOptions(activity: MainActivity, start: GameEntry, onClose: () -> Unit, f
             }
         } }
     }
+}
+
+/** Puts the game on the phone's home screen, where that takes something. */
+@Composable
+private fun ToHomeScreen(activity: MainActivity, game: GameEntry) {
+    val scope = rememberCoroutineScope()
+    if (remember { HomeScreen.takes(activity) }) Line("Add to home screen") { scope.launch { withContext(Dispatchers.IO) { HomeScreen.add(activity, game) } } }
 }
 
 /** Takes a game out of the library, and its files with it where our own list has put them there. */
@@ -626,6 +634,7 @@ private fun MacOptions(activity: MainActivity, game: GameEntry, rates: List<Floa
                     ShareLog(Logs.of(game.name, game.id))
                     Line("Use recommended") { keep { it.copy(size = null, limit = null, hz = 0, shape = 0, look = Look(), plainLimit = null, lookDriver = null, parts = emptyMap(), cores = null) } }
                 }
+                ToHomeScreen(activity, game)
                 Line(if (Downloads.ours(game) != null) "Uninstall" else "Remove", warn = true) { open("remove") }
             }
             "Controls" -> {

@@ -77,13 +77,17 @@ fun Home(activity: MainActivity) {
     fun reload() { games = Library.load() }
     val signer = rememberCoroutineScope()
     var shown by remember { mutableStateOf<String?>(null) }
+    // Who is signed in is known.
+    var opened by remember { mutableStateOf(false) }
     // What the accounts own and what is installed make one library.
     LaunchedEffect(Unit) {
         Downloads.open(activity)
         Downloads.finished = { activity.runOnUiThread { reload() } }
         Move.ended = { _, problem -> reload(); if (problem != null) Toast.makeText(activity, problem, Toast.LENGTH_LONG).show() }
         Ports.open(activity); PortPlay.init(activity)
-        withContext(Dispatchers.IO) { Shelf.open(); if (Shelf.old) Shelf.refresh() }
+        withContext(Dispatchers.IO) { Shelf.open() }
+        opened = true
+        withContext(Dispatchers.IO) { if (Shelf.old) Shelf.refresh() }
     }
     LaunchedEffect(visits) { Ports.look(); PortPlay.back() }
     // The ports whose own page is open, and what is looked for among all.
@@ -186,6 +190,16 @@ fun Home(activity: MainActivity) {
             g.origin?.store == StoreId.STEAM && g.origin.options["start"].isNullOrEmpty() -> starting = g
             else -> GameActivity.open(activity, g)
         }
+    }
+
+    // From its sign on the home screen: what the Play button does, with its questions.
+    val asked by activity.asked
+    LaunchedEffect(asked, opened) {
+        val (id, name) = asked ?: return@LaunchedEffect
+        if (!opened) return@LaunchedEffect
+        activity.asked.value = null
+        val g = Library.load().firstOrNull { it.id == id }
+        if (g == null) Toast.makeText(activity, Words.of("{} is no longer installed", name), Toast.LENGTH_LONG).show() else { page = 0; play(g) }
     }
 
     Box(Modifier.fillMaxSize()) {
