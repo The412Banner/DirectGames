@@ -14,6 +14,16 @@ class TestDoor : Activity() {
         super.onCreate(state)
         val name = intent.getStringExtra("game") ?: ""
         val g = Library.load().firstOrNull { it.id == name || it.name.startsWith(name) }
+        // A settings file of the game's own, below its home: --es file REL --es set "\"key\": 1;..." (number after a key), the first copy is kept; --es restore 1 puts it back.
+        if (g != null) intent.getStringExtra("file")?.let { rel ->
+            val f = java.io.File(com.directgames.core.Mac.home(g), rel); val keep = java.io.File(f.path + ".keep")
+            if (f.isFile) {
+                if (!keep.isFile) f.copyTo(keep)
+                if (intent.hasExtra("restore")) { keep.copyTo(f, overwrite = true); keep.delete() }
+                else { var t = keep.readText(); intent.getStringExtra("set")?.split(';')?.filter { '=' in it }?.forEach { l -> val (n, v) = l.split('='); t = t.replace(Regex("(\"$n\"\\s*:\\s*)[^,\\n]+"), "$1$v") }; f.writeText(t) }
+            }
+            java.io.File("/sdcard/Download/.testdoor.txt").writeText("${f.path} ${f.isFile} ${keep.isFile}\n" + (if (f.isFile) f.readText() else com.directgames.core.Mac.home(g).walk().maxDepth(6).filter { it.isFile }.joinToString("\n")))
+        }
         if (intent.hasExtra("list")) Library.load().forEach { android.util.Log.i("TestDoor", "${it.id} | ${it.name} | ${it.exe} | ${it.variables} | ${it.parts[PartType.DRIVER]} | ${it.size}") }
         else if (g != null) Library.change(g.id) { e ->
             var r = e
