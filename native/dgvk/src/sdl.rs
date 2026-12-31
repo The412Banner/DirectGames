@@ -17,6 +17,9 @@ fn insisted(f: &mut vk::PhysicalDeviceFeatures) -> [&mut vk::Bool32; 2] {
 }
 
 pub fn tell(f: &mut vk::PhysicalDeviceFeatures) {
+    for x in insisted(f) { *x = vk::FALSE; }
+    log!("PROOF: SDL asks, fix {}", !std::env::var("DG_SDL_OFF").is_ok_and(|v| v == "1"));
+    if std::env::var("DG_SDL_OFF").is_ok_and(|v| v == "1") { return; }
     for x in insisted(f) { *x = vk::TRUE; }
 }
 
@@ -31,6 +34,7 @@ pub unsafe fn take(info: &mut vk::DeviceCreateInfo, own: &mut vk::PhysicalDevice
             own
         }
     };
+    for x in insisted(&mut has) { *x = vk::FALSE; }
     let mut without = false;
     for (a, h) in insisted(asked).into_iter().zip(insisted(&mut has)) { if *a != vk::FALSE && *h == vk::FALSE { *a = vk::FALSE; without = true; } }
     if without { log!("SDL insists on features this driver does not have, going on without"); }
