@@ -261,10 +261,11 @@ private fun RowsView(g: Games, aim: Aim, height: Dp) {
 private fun WallView(g: Games, aim: Aim, height: Dp, bar: Bar?) {
     val grid = rememberLazyGridState(aim.at)
     aim.Follow { grid.scrollToItem(it) }
+    val rows = rememberGridKeys(grid)
     val covers = @Composable { modifier: Modifier ->
-        LazyVerticalGrid(GridCells.Adaptive(if (g.wide) 108.dp else 104.dp), modifier, grid, PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-            itemsIndexed(g.all, key = { _, x -> x.id }) { i, x -> Cover(g, x, null, Modifier.fillMaxWidth().aspectRatio(2f / 3f), aim.on(i)) }
-            item("add") { AddCard(Modifier.fillMaxWidth().aspectRatio(2f / 3f), if (g.all.isEmpty()) aim.focus else null, 1f, g.onAdd) }
+        LazyVerticalGrid(GridCells.Adaptive(if (g.wide) 108.dp else 104.dp), modifier.then(rows.keys), grid, PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(11.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            itemsIndexed(g.all, key = { _, x -> x.id }) { i, x -> Cover(g, x, null, rows.tile(i).fillMaxWidth().aspectRatio(2f / 3f), aim.on(i)) }
+            item("add") { AddCard(rows.tile(g.all.size).fillMaxWidth().aspectRatio(2f / 3f), if (g.all.isEmpty()) aim.focus else null, 1f, g.onAdd) }
         }
     }
     if (g.wide) Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 10.dp, top = 6.dp), Arrangement.spacedBy(10.dp)) {

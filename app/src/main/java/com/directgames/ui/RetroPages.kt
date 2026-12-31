@@ -119,8 +119,9 @@ internal fun RetroPage(activity: MainActivity, view: RetroView, search: String, 
                 ConsoleShelf(view, shown, first, { settings = it }) { view.console = it.id; view.recent = false }
             } else {
                 FocusFirst(first, view.maker to false)
-                LazyVerticalGrid(GridCells.Adaptive(118.dp), Modifier.fillMaxSize(), view.consoles, PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(shown, key = { _, c -> c.first.id }) { i, (c, n) -> ConsoleTile(c, n, Modifier.fillMaxWidth(), if (i == 0) first else null, { settings = c }) { view.console = c.id; view.recent = false } }
+                val rows = rememberGridKeys(view.consoles)
+                LazyVerticalGrid(GridCells.Adaptive(118.dp), rows.keys.fillMaxSize(), view.consoles, PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(shown, key = { _, c -> c.first.id }) { i, (c, n) -> ConsoleTile(c, n, rows.tile(i).fillMaxWidth(), if (i == 0) first else null, { settings = c }) { view.console = c.id; view.recent = false } }
                 }
             }
         } else {
@@ -138,8 +139,10 @@ internal fun RetroPage(activity: MainActivity, view: RetroView, search: String, 
             if (mine.isEmpty()) Text("No games found", Modifier.fillMaxWidth().padding(24.dp), color = Color.White, textAlign = TextAlign.Center)
             else {
                 FocusFirst(first, view.console to view.recent)
-                LazyVerticalGrid(GridCells.Adaptive(118.dp), Modifier.fillMaxSize(), view.grids.getOrPut(console?.id ?: "") { LazyGridState() }, PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(mine, key = { _, g -> g.id }) { i, g -> RetroTile(g, console == null, if (i == 0) first else null, { options = g }) { files { play(g) } } }
+                val grid = view.grids.getOrPut(console?.id ?: "") { LazyGridState() }
+                val rows = rememberGridKeys(grid)
+                LazyVerticalGrid(GridCells.Adaptive(118.dp), rows.keys.fillMaxSize(), grid, PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(mine, key = { _, g -> g.id }) { i, g -> RetroTile(g, console == null, rows.tile(i), if (i == 0) first else null, { options = g }) { files { play(g) } } }
                 }
             }
         }
@@ -240,9 +243,9 @@ internal fun ConsoleTile(c: Console, games: Int, modifier: Modifier, focus: Focu
 }
 
 @Composable
-private fun RetroTile(g: RetroGame, says: Boolean, focus: FocusRequester?, onLong: () -> Unit, onClick: () -> Unit) {
+private fun RetroTile(g: RetroGame, says: Boolean, modifier: Modifier, focus: FocusRequester?, onLong: () -> Unit, onClick: () -> Unit) {
     val colour = Color(g.system.colour)
-    Column(Modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.04f, focus, onLong = onLong, onClick = onClick).background(Color.White.copy(alpha = 0.05f))) {
+    Column(modifier.fillMaxWidth().choice(RoundedCornerShape(14.dp), 1.04f, focus, onLong = onLong, onClick = onClick).background(Color.White.copy(alpha = 0.05f))) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.74f).background(Brush.verticalGradient(listOf(colour.copy(alpha = 0.75f), colour.copy(alpha = 0.25f)))), contentAlignment = Alignment.Center) {
             val picture = rememberPicture(g.cover.takeIf { it.isFile }, 400, RetroGames.art)
             if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = if (picture.width > picture.height * 0.9f) ContentScale.Fit else ContentScale.Crop)

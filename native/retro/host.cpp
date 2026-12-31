@@ -541,7 +541,7 @@ std::string host::run(const Start& start) {
     c.retro_unload_game();
     c.retro_deinit();
     repeated();
-    say("over after %lld pictures, %d times without sound", static_cast<long long>(s.frames), s.audio.starved.load());
+    say("over after %lld pictures, %d times without sound, %d times too much of it", static_cast<long long>(s.frames), s.audio.starved.load(), s.audio.skipped.load());
     (void)mine;
     return over("");
 }

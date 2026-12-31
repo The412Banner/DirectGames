@@ -27,8 +27,13 @@ class Audio {
         uint32_t r = out.load(std::memory_order_relaxed);
         const uint32_t w = in.load(std::memory_order_acquire);
         const int want = static_cast<int>(rate * latency.load() / 1000);
-        const int have = static_cast<int>(w - r);
+        int have = static_cast<int>(w - r);
         if (filling && have >= want) filling = false;
+        // Far too much waits, after running fast or a stop of the phone's sound: half a percent would take minutes
+        // to catch up, and all that time the sound would come late. So the oldest goes.
+        // What this call takes stays in any case.
+        const int keep = std::max(want, static_cast<int>(n * rate / device * 1.005) + 8);
+        if (const int most = keep + std::max(want, static_cast<int>(rate * 0.1)); have > most) { r += static_cast<uint32_t>(have - keep); have = keep; skipped++; }
         const double lean = std::clamp((have - want) / double(std::max(want, 1)), -1.0, 1.0) * 0.005;
         const double step = rate / device * (1 + lean);
         const float v = volume.load();
@@ -55,6 +60,8 @@ public:
     /** Milliseconds kept ready. */
     std::atomic<int> latency{64};
     std::atomic<int> starved{0};
+    /** How often too much was waiting. */
+    std::atomic<int> skipped{0};
     std::atomic<long long> frames{0};
 
     void open(double r) {

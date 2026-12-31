@@ -622,6 +622,28 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         assertEquals("the same in the copy", Paths.library.readText(), File(Paths.library.path + ".bak").readText())
     }
 
+    @Test fun `up and down stay in their column when the next row is out of sight`() {
+        val all = (0 until 90).map { "Game %02d".format(it) }
+        Shelf.owned[StoreId.EPIC] = all.mapIndexed { i, n -> Owned(StoreId.EPIC, JSONObject().put("app", "e$i").put("title", n)) }
+        for (w in listOf(true, false)) Settings.setGameLayout(w, GameLayout.WALL)
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        try {
+            store("Epic"); scene.close(); scene = ActivityScenario.launch(MainActivity::class.java); rule.waitForIdle()
+            fun now() = rule.onAllNodes(isFocused()).fetchSemanticsNodes().firstNotNullOfOrNull { n -> Regex("Game \\d\\d").find(n.config.toString())?.value?.takeLast(2)?.toInt() }
+            fun go(key: Int): Int { val was = now(); press(key); runCatching { rule.waitUntil(3_000) { now().let { it != null && it != was } } }; settle(); return now() ?: -1 }
+            rule.waitUntil(5_000) { now() == 0 }
+            assertEquals(1, go(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)); assertEquals(2, go(android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+            val wide = go(android.view.KeyEvent.KEYCODE_DPAD_DOWN) - 2
+            assertTrue("$wide in a row", wide > 2)
+            for (row in 2..8) assertEquals("down, row $row", 2 + row * wide, go(android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+            for (row in 7 downTo 1) assertEquals("up, row $row", 2 + row * wide, go(android.view.KeyEvent.KEYCODE_DPAD_UP))
+            // Another game comes in before the chosen one, which moves on by one place.
+            Shelf.owned[StoreId.EPIC] = listOf(Owned(StoreId.EPIC, JSONObject().put("app", "new").put("title", "A new one"))) + Shelf.owned[StoreId.EPIC]!!
+            rule.waitForIdle(); settle(); assertEquals(2 + wide, now())
+            for (row in 2..8) assertEquals("down after a new one, row $row", 2 + row * wide, go(android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+        } finally { androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().setInTouchMode(true); for (w in listOf(true, false)) Settings.setGameLayout(w, GameLayout.SHELF) }
+    }
+
     @Test fun `a game has controls of its own`() {
         rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
         rule.onAllNodesWithText("Controls").onFirst().performClick(); rule.waitForIdle(); shot("options-controls")

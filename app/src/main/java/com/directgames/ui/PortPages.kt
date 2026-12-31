@@ -123,8 +123,9 @@ internal fun RecompsPage(view: PortView, search: String, onClear: () -> Unit, on
             }
             else -> {
                 FocusFirst(first, view.filter to view.sort)
-                LazyVerticalGrid(GridCells.Adaptive(112.dp), Modifier.fillMaxSize(), view.grid, PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(shown, key = { _, l -> l.port.id }) { i, l -> PortTile(l, if (i == 0) first else null) { onOpen(l.port.id) } }
+                val rows = rememberGridKeys(view.grid)
+                LazyVerticalGrid(GridCells.Adaptive(112.dp), rows.keys.fillMaxSize(), view.grid, PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    itemsIndexed(shown, key = { _, l -> l.port.id }) { i, l -> PortTile(l, rows.tile(i), if (i == 0) first else null) { onOpen(l.port.id) } }
                 }
             }
         }
@@ -144,14 +145,14 @@ internal fun PortChip(name: String?, picture: Int?, on: Boolean, more: String? =
 }
 
 @Composable
-private fun PortTile(l: PortLine, focus: FocusRequester?, onClick: () -> Unit) {
+private fun PortTile(l: PortLine, modifier: Modifier, focus: FocusRequester?, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     val working = Ports.Kind.entries.any { Ports.job(l.port, it) != null }
     val (word, colour) = when {
         working -> "Working" to Cyan; l.update != null -> "Update" to AMBER; l.installed != null -> "Installed" to GREEN
         l.found.any { it.installed } -> "Files are here" to Cyan; l.found.isNotEmpty() -> "Owned" to Color(0xFFB6C2D9); else -> null to Color.White
     }
-    Column(Modifier.fillMaxWidth().choice(shape, 1.04f, focus, onClick = onClick).background(Color.White.copy(alpha = 0.05f))) {
+    Column(modifier.fillMaxWidth().choice(shape, 1.04f, focus, onClick = onClick).background(Color.White.copy(alpha = 0.05f))) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.72f).background(Brush.verticalGradient(listOf(Color(0xFF26324F), Color(0xFF151C2E)))), contentAlignment = Alignment.Center) {
             val picture = netPicture(l.port.cover)
             if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
