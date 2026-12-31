@@ -176,6 +176,9 @@ class Runner private constructor(private val process: Process, private val env: 
             ?: WindowsPart.DOTNET.takeIf { NO_DOTNET in text } ?: WindowsPart.ICU.takeIf { WindowsPart.noIcu in text }
     }
 
+    /** The game did not end, it fell over. */
+    fun crashed(): Boolean = fell(runCatching { log.readText() }.getOrDefault(""))
+
     /** What the log says about a start that failed, in plain words. */
     fun reason(place: File? = null) = why(runCatching { log.readText() }.getOrDefault(""), place)
 
@@ -503,13 +506,32 @@ class Runner private constructor(private val process: Process, private val env: 
             WindowsFolder.prepare(game, wine, fex, part(PartType.BOX64), Components.directX(PartType.DXVK, game.parts[PartType.DXVK], wine, phoneDriver = part(PartType.DRIVER) == null), Components.directX(PartType.VKD3D, game.parts[PartType.VKD3D], wine), windowsParts(game).filter { it.installed }.toSet())
         }
 
-        /** The Windows components a game gets: the user's choice, or what its files ask for. */
+        /** Pictures a start may have shown and still count as failed, if the game fell over: some show one before they load what is missing. */
+        private const val FEW = 60L
+        private val FELL = Regex("Unhandled (?:page fault|exception)")
+        internal fun fell(text: String) = FELL.containsMatchIn(text)
+
+        /** Whether a start that ended after [frames] pictures came to nothing. */
+        internal fun failed(frames: Long, crashed: Boolean) = frames == 0L || frames < FEW && crashed
+        /** Whether a start with [frames] pictures so far has gone well. */
+        internal fun wentWell(frames: Long) = frames >= FEW
+
+        /** Components a start was seen to miss, and with which the next one ran. No file of the game says so beforehand. */
+        internal fun learned(folder: File): Set<WindowsPart> =
+            runCatching { File(folder, LEARNED).readLines() }.getOrDefault(emptyList()).mapNotNull { l -> WindowsPart.entries.firstOrNull { it.id == l.trim() } }.toSet()
+        internal fun learn(folder: File, parts: Set<WindowsPart>) {
+            val all = learned(folder) + parts
+            if (parts.isNotEmpty() && all != learned(folder)) runCatching { File(folder, LEARNED).writeText(all.joinToString("\n") { it.id }) }
+        }
+        private const val LEARNED = "components.txt"
+
+        /** The Windows components a game gets: the user's choice, or what its files ask for and what earlier starts have shown. */
         fun windowsParts(game: GameEntry): Set<WindowsPart> {
             game.windowsParts?.let { return it }
             val wine = Components.chosen(PartType.WINE, game.parts[PartType.WINE]) ?: return emptySet()
             val exe = File(game.exe)
             val builtin = if (ExeInfo.is64Bit(exe) == false) "i386-windows" to "syswow64" else wine.kind.windows to "system32"
-            return WindowsPart.needed(exe) { File(wine.dir, "lib/wine/${builtin.first}/$it").isFile || File(Paths.files, "extras/${builtin.second}/$it").isFile }
+            return WindowsPart.needed(exe) { File(wine.dir, "lib/wine/${builtin.first}/$it").isFile || File(Paths.files, "extras/${builtin.second}/$it").isFile } + learned(game.folder)
         }
 
         /** The files Bannerlator's "Prefer game-folder DLLs" is for, where a game brings them; graphics ones are DXVK's. */
