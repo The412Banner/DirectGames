@@ -106,6 +106,12 @@ class MacTest {
         } finally { com.directgames.core.Details.askMac = usual }
     }
 
+    @Test fun `a driver of ours with the fix draws whole`() {
+        fun of(name: String) = Mac.drawsWhole(org.json.JSONObject().put("name", name).toString())
+        assertTrue(of("Banners-AIO (all SoC) v27.0.0-20261230-r4") && of("Banners-AIO (all SoC) v27.0.0-20261213"))
+        assertFalse(of("Banners-AIO (all SoC) v27.0.0-20261210-r2") || of("Turnip v27.0.0-20261230") || of("Banners-AIO") || Mac.drawsWhole("no json"))
+    }
+
     @Test fun `a tap lets the game see the pointer before the click`() {
         var clock = 1000L
         val plans = ArrayList<Pair<Long, () -> Unit>>()

@@ -243,6 +243,7 @@ class MacScreen : PlayScreen() {
                 e.nativeSetUserEnv(Runner.variables(entry.variables).map { "${it.key}=${it.value}" }.toTypedArray())
                 ui.post { pads = Pads(this, pad, keys = PadKeys.ToGame({ arrow.used = true }) { if (inGame) keyboard() }).apply { connect() } }
                 val driver = Components.chosen(PartType.DRIVER, entry.parts[PartType.DRIVER])?.let { Components.driverFile(it.dir) }
+                if (driver != null && Mac.drawsWhole(runCatching { File(driver.parentFile, "meta.json").readText() }.getOrDefault(""))) android.system.Os.setenv("MACHLATOR_TURNIP_17166_FIXED", "1", true)
                 val data = Mac.data(entry).apply { mkdirs() }
                 val code = e.nativeRunGame(
                     s, points.first, points.second, b.dataRoot.path, data.path, intent.getStringExtra("log") ?: "", 0, false, false, false,

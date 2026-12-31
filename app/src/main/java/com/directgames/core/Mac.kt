@@ -27,9 +27,9 @@ object Mac {
     val dir get() = File(Paths.files, "mac")
     private val mark get() = File(dir, "ready")
     /** What the app was built for; an engine of another version is replaced. */
-    const val VERSION = "250e0c3a27d32400184bcbc58feed0c487679602-2"
+    const val VERSION = "250e0c3a27d32400184bcbc58feed0c487679602-2-a830"
     private const val BESIDE = "parts/mac-engine.tar.zst"
-    private const val ADDRESS = "https://github.com/The412Banner/Nightlies/releases/download/directgames-parts/mac-engine-250e0c3-2.tar.zst"
+    private const val ADDRESS = "https://github.com/The412Banner/Nightlies/releases/download/directgames-parts/mac-engine-250e0c3-2-a830.tar.zst"
 
     val ready get() = runCatching { mark.readText() == VERSION }.getOrDefault(false)
 
@@ -81,6 +81,15 @@ object Mac {
 
     /** Of 32 bit, or for the processors before Intel's. */
     const val TOO_OLD = "This Mac version is too old"
+
+    /**
+     * The Adreno 830 hung in large draws until Mesa's fix of December 11, 2026 (e9532f4a), and the engine cuts them into pieces, with
+     * a wait after each, for every driver it does not know as repaired. Ours has the fix since the 13th. [meta]: the driver's meta.json.
+     */
+    fun drawsWhole(meta: String): Boolean {
+        val name = runCatching { JSONObject(meta).optString("name") }.getOrDefault("")
+        return name.startsWith("Banners-") && (Regex("-(20\\d{6})(?:-r\\d+)?$").find(name)?.groupValues?.get(1)?.toInt() ?: 0) >= 20261213
+    }
 
     /** Whether its code has to be translated. */
     fun intel(b: MacBundle) = b.arch.runs == MachO.CPU_X86_64

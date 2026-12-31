@@ -1,0 +1,14 @@
+diff --git a/runtime/graphics/metal/metal_runtime_core_state.inl b/runtime/graphics/metal/metal_runtime_core_state.inl
+index ae25a27..55ee888 100644
+--- a/runtime/graphics/metal/metal_runtime_core_state.inl
++++ b/runtime/graphics/metal/metal_runtime_core_state.inl
+@@ -1513,6 +1513,9 @@ void init_indexed_draw_split(const MetalDebugOptions& opts) {
+                         : opts.split_indexed_draws >= 2 ? draw_split::Marker::On
+                                                         : draw_split::Marker::Absent;
+     const uint32_t model = device::gpu_model_code();
++    // Who starts the engine may know the driver better than its commit says: "Mesa 27.0.0" stands for one with the fix.
++    if (const char* known = std::getenv("MACHLATOR_TURNIP_17166_FIXED"); turnip && known && std::strcmp(known, "1") == 0)
++        std::snprintf(driver_info, sizeof(driver_info), "Mesa 27.0.0 (by MACHLATOR_TURNIP_17166_FIXED)");
+     const draw_split::Decision d =
+         draw_split::decide(marker, opts.split_indexed_draws == 3, turnip, model, driver_version,
+                            draw_split::kTurnipFixedVersion, turnip && msm, driver_info);
