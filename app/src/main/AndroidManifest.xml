@@ -25,6 +25,8 @@
         android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="true"
         android:hardwareAccelerated="true">
+        <!-- Lets the phone's own profiler (adb, simpleperf) see where a game's time goes; nothing else. -->
+        <profileable android:shell="true" />
         <!-- Which of pack/variants this is, written by pack/variant.py; its updates have the same ending. -->
         <meta-data android:name="variant" android:value="v:" />
         <meta-data android:name="android.game_mode_config" android:resource="@xml/game_modes" />
