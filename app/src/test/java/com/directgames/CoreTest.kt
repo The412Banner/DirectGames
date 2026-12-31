@@ -292,6 +292,10 @@ class CoreTest {
     @Test fun `start options keep quoted parts`() {
         assertEquals(listOf("-a", "b c", "-d"), Runner.split("""-a "b c"  -d"""))
         assertEquals(emptyList<String>(), Runner.split("  "))
+        // SteamLite gets the user's own first, then what the app knows about the game.
+        assertEquals("--accessibility disabled --rendering-driver vulkan", Runner.steamWords(null, listOf("--accessibility", "disabled", "--rendering-driver", "vulkan")))
+        assertEquals("-windowed \"two words\" -d3d9 \"b c\"", Runner.steamWords("-windowed \"two words\"", listOf("-d3d9", "b c")))
+        assertEquals("-windowed", Runner.steamWords("-windowed", emptyList())); assertEquals(null, Runner.steamWords(null, emptyList())); assertEquals(null, Runner.steamWords("", emptyList()))
     }
 
     @Test fun `keys match a PC keyboard`() {

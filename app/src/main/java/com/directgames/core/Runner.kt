@@ -425,7 +425,8 @@ class Runner private constructor(private val process: Process, private val env: 
             val what = when {
                 rockstar != null -> rockstar
                 ubisoft -> com.directgames.stores.Ubisoft.start(context, game, store?.exe ?: exe, store?.dir ?: exe.parentFile!!, arguments, prefix, record.dir?.let { File(it, "ubisoft.log") }, say)
-                store?.instead != null -> store.instead
+                // Steam's client starts the game, not we: what the game's own files ask for has to reach it by way of SteamLite. The user's own is in there already.
+                store?.instead != null -> store.instead.also { steamWords(env["WN_STEAM_USER_ARGS"], seen.flatMap { it.arguments })?.let { env["WN_STEAM_USER_ARGS"] = it } }
                 exe.extension.lowercase() in setOf("msi", "bat", "cmd") -> command(exe, Drives.path(exe, drives))
                 else -> (store?.exe ?: exe).let { command(it, if (com.directgames.stores.Ea.on(game)) WindowsFolder.path(it) else Drives.path(it, drives)) } + if (program == null) arguments else emptyList()
             }
@@ -607,6 +608,10 @@ class Runner private constructor(private val process: Process, private val env: 
 
         /** Splits arguments at spaces, keeping "quoted parts" together. */
         fun split(text: String): List<String> = Regex("(?:[^\\s\"]|\"[^\"]*\"?)+").findAll(text).map { it.value.replace("\"", "") }.toList()
+
+        /** The start options as SteamLite takes them, in one line: those it has already, then [more]. Null: none at all. */
+        internal fun steamWords(given: String?, more: List<String>): String? =
+            (listOfNotNull(given?.takeIf { it.isNotBlank() }) + more.map { if (' ' in it) "\"$it\"" else it }).joinToString(" ").ifEmpty { null }
 
         /** Stay when the game is gone, and have nothing of the game to save. */
         val beside = setOf("steam.exe", "steamservice.exe", "steamwebhelper.exe", "steamerrorreporter.exe", "steamerrorreporter64.exe", "crashpad_handler.exe", "unitycrashhandler64.exe", "unitycrashhandler32.exe", "unitycrashhandler.exe")
