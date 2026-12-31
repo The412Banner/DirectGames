@@ -63,6 +63,8 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Game"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
+        <!-- Test builds only. -->
+        <activity android:name=".play.TestDoor" android:exported="true" android:permission="android.permission.DUMP" android:taskAffinity="" android:theme="@style/Game" />
         <activity
             android:name=".play.MacActivity"
             android:exported="false"
