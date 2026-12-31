@@ -52,6 +52,7 @@ import com.directgames.core.Library
 import com.directgames.core.Look
 import com.directgames.core.Lossless
 import com.directgames.core.Mac
+import com.directgames.core.MacFixes
 import com.directgames.core.Pace
 import com.directgames.core.PartType
 import com.directgames.core.Paths
@@ -240,13 +241,14 @@ class MacScreen : PlayScreen() {
                 b.launch?.let { l -> e.nativeSetLaunchScript(l.args.toTypedArray(), l.env.map { "${it.key}=${it.value}" }.toTypedArray(), l.workDir) }
                 intent.getStringArrayExtra("args")?.takeIf { it.isNotEmpty() }?.let { e.nativeSetStoreArgs(it) }
                 e.nativeSetPlayerArgs(Runner.split(entry.arguments).toTypedArray())
-                e.nativeSetUserEnv(Runner.variables(entry.variables).map { "${it.key}=${it.value}" }.toTypedArray())
+                val memory = (android.app.ActivityManager.MemoryInfo().also { getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem shr 20).toInt()
+                e.nativeSetUserEnv((MacFixes.environment(b.bundleId, memory, android.os.Build.SOC_MODEL) + Runner.variables(entry.variables)).map { "${it.key}=${it.value}" }.toTypedArray())
                 ui.post { pads = Pads(this, pad, keys = PadKeys.ToGame({ arrow.used = true }) { if (inGame) keyboard() }).apply { connect() } }
                 val driver = Components.chosen(PartType.DRIVER, entry.parts[PartType.DRIVER])?.let { Components.driverFile(it.dir) }
                 val data = Mac.data(entry).apply { mkdirs() }
                 val code = e.nativeRunGame(
                     s, points.first, points.second, b.dataRoot.path, data.path, intent.getStringExtra("log") ?: "", 0, false, false, false,
-                    driver?.parent ?: "", driver?.name ?: "", "", 0, 2, false, "", "", "", 0, 50, true, hz, 0, false,
+                    driver?.parent ?: "", driver?.name ?: "", "", 0, 2, false, "", "", "", 0, 50, true, hz, MacFixes.flags(b.bundleId, memory), false,
                     e.nativeProfileForBundle(b.bundleId), b.appDir.path, b.executable!!.path, b.bundleId,
                 )
                 // What was wrong with the graphics is a stored number; it may still be asked.
