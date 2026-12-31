@@ -1,0 +1,240 @@
+diff --git a/android-app/CMakeLists.txt b/android-app/CMakeLists.txt
+index 2759ae3..35606f7 100644
+--- a/android-app/CMakeLists.txt
++++ b/android-app/CMakeLists.txt
+@@ -134,6 +134,7 @@ add_library(machlator SHARED
+     "${RUNTIME_DIR}/graphics/gl/gl_frame_shot.cpp"
+     "${RUNTIME_DIR}/graphics/gl/gl_surface_texture.cpp"
+     "${RUNTIME_DIR}/graphics/gl/gl_video_texture.cpp"
++    "${RUNTIME_DIR}/graphics/gl/gl_utility.cpp"
+     "${RUNTIME_DIR}/darwin/libcxx_bridge_x86.cpp"
+     "${RUNTIME_DIR}/darwin/libcxx_wide_x86.cpp"
+     "${RUNTIME_DIR}/x86/exceptions.cpp"
+diff --git a/runtime/graphics/gl/gl_entry.cpp b/runtime/graphics/gl/gl_entry.cpp
+index 41b0305..8c9ea93 100644
+--- a/runtime/graphics/gl/gl_entry.cpp
++++ b/runtime/graphics/gl/gl_entry.cpp
+@@ -32,6 +32,7 @@
+ #include "gl_api.hpp"
+ #include "gl_frame_shot.hpp"
+ #include "gl_surface_texture.hpp"
++#include "gl_utility.hpp"
+ #include "gl_host.hpp"
+ #include "gl_shader_source.hpp"
+ 
+@@ -692,6 +693,7 @@ void* resolve_gl_import(const std::string& lib_base, const std::string& sym) {
+     // "<...>": a library linked with -undefined dynamic_lookup names none (macho_mapper.cpp)
+     if (!(lib_base.empty() || lib_base[0] == '<' || lib_base == "OpenGL" || lib_base == "libGL.dylib")) return nullptr;
+     if (sym.size() < 4 || sym[0] != '_' || sym[1] != 'g' || sym[2] != 'l') return nullptr;
++    if (sym[3] == 'u' && sym.size() > 4 && sym[4] >= 'A' && sym[4] <= 'Z') return gl_utility(std::string_view(sym).substr(1));
+     const GlEntry* entry = find_entry(std::string_view(sym).substr(1));
+     if (!entry) return nullptr;  // macOS does not export it
+     if (entry->bind == GlBind::kNone) {
+diff --git a/runtime/graphics/gl/gl_utility.cpp b/runtime/graphics/gl/gl_utility.cpp
+new file mode 100644
+index 0000000..64eafd5
+--- /dev/null
++++ b/runtime/graphics/gl/gl_utility.cpp
+@@ -0,0 +1,176 @@
++#include "gl_utility.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <numbers>
++#include <utility>
++
++#include "../../core/logger.hpp"
++#include "../../x86/guest.hpp"
++#include "gl_host.hpp"
++
++namespace machlator::gfx::gl {
++
++Matrix perspective(double fov_y_degrees, double aspect, double z_near, double z_far) {
++    const double half = fov_y_degrees / 2 * std::numbers::pi / 180, sine = std::sin(half), depth = z_far - z_near;
++    if (depth == 0 || sine == 0 || aspect == 0) return {};
++    const double f = std::cos(half) / sine;
++    return {f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, -(z_far + z_near) / depth, -1, 0, 0, -2 * z_near * z_far / depth, 0};
++}
++
++Matrix look_at(const double (&eye)[3], const double (&center)[3], const double (&up)[3]) {
++    const auto unit = [](double (&v)[3]) {
++        const double length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
++        if (length != 0) for (double& x : v) x /= length;
++    };
++    const auto cross = [](const double (&a)[3], const double (&b)[3], double (&out)[3]) {
++        for (int i = 0; i < 3; ++i) out[i] = a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3];
++    };
++    double f[3] = {center[0] - eye[0], center[1] - eye[1], center[2] - eye[2]}, s[3], u[3];
++    unit(f);
++    cross(f, up, s);
++    unit(s);
++    cross(s, f, u);
++    return {s[0], u[0], -f[0], 0, s[1], u[1], -f[1], 0, s[2], u[2], -f[2], 0, 0, 0, 0, 1};
++}
++
++Matrix product(const Matrix& a, const Matrix& b) {
++    Matrix out{};
++    for (int c = 0; c < 4; ++c)
++        for (int r = 0; r < 4; ++r)
++            for (int k = 0; k < 4; ++k) out[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
++    return out;
++}
++
++bool invert(const Matrix& m, Matrix& out) {
++    double t[4][8] = {};
++    for (int r = 0; r < 4; ++r) {
++        for (int c = 0; c < 4; ++c) t[r][c] = m[c * 4 + r];
++        t[r][4 + r] = 1;
++    }
++    for (int i = 0; i < 4; ++i) {
++        int best = i;
++        for (int r = i + 1; r < 4; ++r) if (std::fabs(t[r][i]) > std::fabs(t[best][i])) best = r;
++        if (t[best][i] == 0) return false;
++        std::swap(t[i], t[best]);
++        const double by = t[i][i];
++        for (double& x : t[i]) x /= by;
++        for (int r = 0; r < 4; ++r) {
++            if (r == i) continue;
++            const double k = t[r][i];
++            for (int c = 0; c < 8; ++c) t[r][c] -= k * t[i][c];
++        }
++    }
++    for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) out[c * 4 + r] = t[r][4 + c];
++    return true;
++}
++
++namespace {
++constexpr const char* kTag = "MLR_GL";
++
++template <typename F>
++F host(const char* name) {
++    const Egl* const e = egl();
++    return e && e->GetProcAddress ? reinterpret_cast<F>(e->GetProcAddress(name)) : nullptr;
++}
++void multiply(const Matrix& m) {
++    static const auto go = host<void (*)(const double*)>("glMultMatrixd");
++    if (go) go(m.data());
++}
++void translate(double x, double y, double z) { multiply({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1}); }
++
++void mac_gluOrtho2D(double left, double right, double bottom, double top) {
++    static const auto go = host<void (*)(double, double, double, double, double, double)>("glOrtho");
++    if (go) go(left, right, bottom, top, -1, 1);
++}
++void mac_gluPerspective(double fov_y, double aspect, double z_near, double z_far) {
++    if (const Matrix m = perspective(fov_y, aspect, z_near, z_far); m[11] != 0) multiply(m);
++}
++void mac_gluLookAt(double eye_x, double eye_y, double eye_z, double x, double y, double z, double up_x, double up_y, double up_z) {
++    multiply(look_at({eye_x, eye_y, eye_z}, {x, y, z}, {up_x, up_y, up_z}));
++    translate(-eye_x, -eye_y, -eye_z);
++}
++void mac_gluPickMatrix(double x, double y, double w, double h, const int32_t* view) {
++    if (w <= 0 || h <= 0 || !view) return;
++    translate((view[2] - 2 * (x - view[0])) / w, (view[3] - 2 * (y - view[1])) / h, 0);
++    multiply({view[2] / w, 0, 0, 0, 0, view[3] / h, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
++}
++
++int32_t mac_gluProject(double x, double y, double z, const double* model, const double* projection, const int32_t* view, double* wx,
++                       double* wy, double* wz) {
++    if (!model || !projection || !view || !wx || !wy || !wz) return 0;
++    Matrix a, b;
++    std::copy_n(model, 16, b.begin());
++    std::copy_n(projection, 16, a.begin());
++    const Matrix m = product(a, b);
++    double p[4];
++    for (int r = 0; r < 4; ++r) p[r] = m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r];
++    if (p[3] == 0) return 0;
++    *wx = view[0] + view[2] * (p[0] / p[3] + 1) / 2;
++    *wy = view[1] + view[3] * (p[1] / p[3] + 1) / 2;
++    *wz = (p[2] / p[3] + 1) / 2;
++    return 1;
++}
++int32_t mac_gluUnProject(double wx, double wy, double wz, const double* model, const double* projection, const int32_t* view, double* x,
++                         double* y, double* z) {
++    if (!model || !projection || !view || !x || !y || !z || view[2] == 0 || view[3] == 0) return 0;
++    Matrix a, b, m;
++    std::copy_n(model, 16, b.begin());
++    std::copy_n(projection, 16, a.begin());
++    if (!invert(product(a, b), m)) return 0;
++    const double p[3] = {(wx - view[0]) / view[2] * 2 - 1, (wy - view[1]) / view[3] * 2 - 1, wz * 2 - 1};
++    double o[4];
++    for (int r = 0; r < 4; ++r) o[r] = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
++    if (o[3] == 0) return 0;
++    *x = o[0] / o[3];
++    *y = o[1] / o[3];
++    *z = o[2] / o[3];
++    return 1;
++}
++
++// The GL makes the smaller pictures itself, and takes any size: what this function once had to scale to a power of two.
++int32_t mac_gluBuild2DMipmaps(uint32_t target, int32_t internal, int32_t w, int32_t h, uint32_t format, uint32_t type, const void* data) {
++    static const auto image = host<void (*)(uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, uint32_t, uint32_t, const void*)>("glTexImage2D");
++    static const auto smaller = host<void (*)(uint32_t)>("glGenerateMipmap");
++    if (w < 1 || h < 1) return 100901;  // GLU_INVALID_VALUE
++    if (!image || !smaller) return 100902;  // GLU_OUT_OF_MEMORY
++    image(target, 0, internal, w, h, 0, format, type, data);
++    smaller(target);
++    return 0;
++}
++
++const char* mac_gluErrorString(uint32_t error) {
++    switch (error) {
++        case 0: return "no error";
++        case 0x0500: return "invalid enumerant";
++        case 0x0501: return "invalid value";
++        case 0x0502: return "invalid operation";
++        case 0x0503: return "stack overflow";
++        case 0x0504: return "stack underflow";
++        case 0x0505: return "out of memory";
++        case 0x0506: return "invalid framebuffer operation";
++        case 100900: return "invalid enumerant";
++        case 100901: return "invalid value";
++        case 100902: return "out of memory";
++        default: return nullptr;
++    }
++}
++const char* mac_gluGetString(uint32_t what) { return what == 100800 ? "1.3" : what == 100801 ? "" : nullptr; }
++}  // namespace
++
++void* gl_utility(std::string_view name) {
++    if (name == "gluOrtho2D") return x86::host_fn(&mac_gluOrtho2D);
++    if (name == "gluPerspective") return x86::host_fn(&mac_gluPerspective);
++    if (name == "gluLookAt") return x86::host_fn(&mac_gluLookAt);
++    if (name == "gluPickMatrix") return x86::host_fn(&mac_gluPickMatrix);
++    if (name == "gluProject") return x86::host_fn(&mac_gluProject);
++    if (name == "gluUnProject") return x86::host_fn(&mac_gluUnProject);
++    if (name == "gluBuild2DMipmaps") return x86::host_fn(&mac_gluBuild2DMipmaps);
++    if (name == "gluErrorString") return x86::host_fn(&mac_gluErrorString);
++    if (name == "gluGetString") return x86::host_fn(&mac_gluGetString);
++    MLR_LOGW(kTag, "%.*s: this utility function is not here", static_cast<int>(name.size()), name.data());
++    return nullptr;
++}
++
++}  // namespace machlator::gfx::gl
+diff --git a/runtime/graphics/gl/gl_utility.hpp b/runtime/graphics/gl/gl_utility.hpp
+new file mode 100644
+index 0000000..07bac55
+--- /dev/null
++++ b/runtime/graphics/gl/gl_utility.hpp
+@@ -0,0 +1,20 @@
++#pragma once
++
++#include <array>
++#include <string_view>
++
++// The utility functions of OpenGL (glu*), which older games import from OpenGL.framework: matrices for a view, mipmaps, the
++// names of errors. Android and the APK's Mesa have no such library.
++namespace machlator::gfx::gl {
++
++// A function by its name without the underscore; nullptr for one that is not here (quadrics, NURBS, tessellation).
++void* gl_utility(std::string_view name);
++
++// The matrices themselves, column by column as glMultMatrixd takes them.
++using Matrix = std::array<double, 16>;
++Matrix perspective(double fov_y_degrees, double aspect, double z_near, double z_far);  // all zero: refused
++Matrix look_at(const double (&eye)[3], const double (&center)[3], const double (&up)[3]);  // the turn alone, without -eye
++Matrix product(const Matrix& a, const Matrix& b);
++bool invert(const Matrix& m, Matrix& out);
++
++}  // namespace machlator::gfx::gl

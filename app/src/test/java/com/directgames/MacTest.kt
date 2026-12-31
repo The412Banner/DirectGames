@@ -3,6 +3,7 @@ package com.directgames
 import com.K1rAQu.Machlator.SteamRuntimePackage
 import com.directgames.core.GameFinder
 import com.directgames.core.Mac
+import com.directgames.core.MacFixes
 import com.directgames.core.Saves
 import com.directgames.play.MacInput
 import com.directgames.play.MacPad
@@ -55,6 +56,37 @@ class MacTest {
         // What lies in an .app is never taken for a Windows game.
         File(good, "Contents/Resources").mkdirs(); File(good, "Contents/Resources/setup game.exe").writeText("MZ")
         assertEquals(listOf("pc.exe"), GameFinder.find(File(temp.root, "Games")).filter { !it.mac }.map { it.exe.name })
+    }
+
+    @Test fun `games too large for the phone start with less, others as they are`() {
+        val sixteen = 15_213; val twelve = 11_200; val eight = 7_400
+        assertEquals(emptyMap<String, String>(), MacFixes.environment("com.remedygames.control-ue", eight, "SM8750"))
+        assertEquals(mapOf("MACHLATOR_TEXTURE_MAX" to "256", "MACHLATOR_SPARSE_HEAPS" to "1"), MacFixes.environment("com.nacon.robocoproguecity", twelve, "SM8750"))
+        assertEquals(emptyMap<String, String>(), MacFixes.environment("com.nacon.robocoproguecity", sixteen, "SM8750"))
+        // Assassin's Creed Shadows saves with 16 GB as well, but keeps its memory whole there and puts its textures into it.
+        assertEquals(mapOf("MACHLATOR_TEXTURE_MAX" to "256"), MacFixes.environment("com.ubisoft.assassinscreed.red", sixteen, ""))
+        assertTrue(MacFixes.flags("com.ubisoft.AssassinsCreed.Red", sixteen) != 0 && MacFixes.flags("com.ubisoft.AssassinsCreed.Red", twelve) == 0 && MacFixes.flags("uk.co.hellogames.nms", twelve) == 0)
+        assertEquals("1", MacFixes.environment("com.plaion.DeadIsland2.steam", sixteen, "")["MACHLATOR_TURNIP_NOLRZ"])
+        assertEquals("1", MacFixes.environment("com.larian.bg3", sixteen, "sm8550-ab")["MACHLATOR_TURNIP_NOPREAMBLE"])
+        assertNull(MacFixes.environment("com.larian.bg3", sixteen, "SM8975")["MACHLATOR_TURNIP_NOPREAMBLE"])
+        assertTrue("-Xmx2048m" in MacFixes.environment("Project Zomboid", eight, "")["_JAVA_OPTIONS"]!! && "-Xmx" !in MacFixes.environment("Project Zomboid", sixteen, "")["_JAVA_OPTIONS"]!!)
+    }
+
+    @Test fun `Control draws no larger than what is shown`() {
+        fun ini(w: Int, h: Int, rw: Int, rh: Int, edges: Int) = "{\n\t\"m_iOutputResolutionX\": $w,\n\t\"m_iOutputResolutionY\": $h,\n\t\"m_iRenderResolutionX\": $rw,\n\t\"m_iRenderResolutionY\": $rh,\n\t\"m_eMSAAQuality\": $edges,\n\t\"m_bFilmGrain\": true\n}"
+        val home = temp.newFolder("home"); val mark = File(temp.root, "fitted.txt")
+        assertFalse(MacFixes.fit("com.remedygames.control-ue", home, 1280 to 720, mark))
+        val file = File(home, "Library/Application Support/com.remedygames.control-ue/renderer.ini").apply { parentFile!!.mkdirs(); writeText(ini(1920, 1080, 1920, 1080, 2)) }
+        assertFalse(MacFixes.fit("com.other", home, 1280 to 720, mark))
+        assertTrue(MacFixes.fit("com.remedygames.control-ue", home, 1280 to 720, mark))
+        assertEquals(ini(1280, 720, 1280, 720, 0), file.readText())
+        assertFalse(MacFixes.fit("com.remedygames.control-ue", home, 1280 to 720, mark))
+        // Another size chosen in the app: it goes along. What the user made smaller, and the edges once wanted again, stay.
+        assertTrue(MacFixes.fit("com.remedygames.control-ue", home, 1600 to 900, mark))
+        assertEquals(ini(1600, 900, 1600, 900, 0), file.readText())
+        file.writeText(ini(1600, 900, 960, 540, 2))
+        assertFalse(MacFixes.fit("com.remedygames.control-ue", home, 1600 to 900, mark))
+        assertEquals(ini(1600, 900, 960, 540, 2), file.readText())
     }
 
     @Test fun `saves of a Mac game go out and come back`() {

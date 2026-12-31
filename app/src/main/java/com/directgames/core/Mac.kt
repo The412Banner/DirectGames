@@ -27,9 +27,9 @@ object Mac {
     val dir get() = File(Paths.files, "mac")
     private val mark get() = File(dir, "ready")
     /** What the app was built for; an engine of another version is replaced. */
-    const val VERSION = "250e0c3a27d32400184bcbc58feed0c487679602-1"
+    const val VERSION = "250e0c3a27d32400184bcbc58feed0c487679602-2"
     private const val BESIDE = "parts/mac-engine.tar.zst"
-    private const val ADDRESS = "https://github.com/The412Banner/Nightlies/releases/download/directgames-parts/mac-engine-250e0c3-1.tar.zst"
+    private const val ADDRESS = "https://github.com/The412Banner/Nightlies/releases/download/directgames-parts/mac-engine-250e0c3-2.tar.zst"
 
     val ready get() = runCatching { mark.readText() == VERSION }.getOrDefault(false)
 

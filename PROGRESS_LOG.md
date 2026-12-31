@@ -2,14 +2,19 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
-## 2026-12-30 8:27 PM EST — Mac games: Machlator 0.6.72 and games for Intel Macs; Steam games in another release (main, NOT released)
+## 2026-12-30 8:40 PM EST — Older Mac games that use OpenGL draw right (main, NOT released)
+- DEFCON's "legacy" (1.64) covered a corner and had no menu: the engine had no glu* functions, and a call to a missing one does nothing. Owner, 8:27 PM: this first.
+- mac/2-opengl-utility.patch: gluOrtho2D, gluPerspective, gluLookAt, gluPickMatrix, gluProject, gluUnProject, gluBuild2DMipmaps, gluErrorString, gluGetString. Not there: quadrics (gluSphere ...), NURBS, tessellation. Engine 250e0c3-2 is online with its source, -1 stays.
+- ab2f14dd, engine run 52878908423, app run 52878906961 green (5 of 5). The matrices were checked by a small program; on the Odin "legacy" shows menu, globe and lists at 120 fps, the newest DEFCON (Metal) is as before. No Intel game with OpenGL tried.
+
+## 2026-12-30 8:24 PM EST — Mac games: Machlator 0.6.72 and games for Intel Macs; Steam games in another release (main, NOT released)
 - Owner, 6:50 PM: "I want it stable and Intel, and better if we can make it"; 8:00 PM: the details page is to name Windows and Mac; 8:04 PM: a choice of Steam's older releases, the newest by default; 8:14 PM: "all on main if good".
 - Engine 250e0c3 (0.6.72, holds all of the stable 0.6.53) + mac/1-depth-clip.patch (Unity may set its depth clip mode; one warning instead of 120 a second), counted by OURS in mac.yml. Online: Nightlies directgames-parts, mac-engine-250e0c3-1.tar.zst with its source beside it; 3e2fbc7 stays for older versions of the app.
 - Intel programs are translated by AArchX (libocerz.so, LGPL-2.1), which is only in the process of such a game. Steam, GOG and Epic offer "Mac (Intel)"; 32 bit is told as "This Mac version is too old". Measured with core/MacSpeed (app_process), translated against the phone's own code: Odin 3 77 %, Retroid Duo 73 %, REDMAGIC 12 Pro 71 %, Pocket FIT 62 %. Keeping x86's order of memory costs the large cores nothing and the small ones up to four times, so such games keep off cores under 70 % of the fastest one's speed. A choice "Speed" was written, gained nothing and went again. Kept translations did not shorten Blasphemous's start (17 s both times).
 - A game that leaves by itself is no longer "crashed" (ApplicationExitInfo), running out of memory is told, out of sight a Mac game is silent and stands still, the arrow starts where the game has its pointer, direct touch waits 60 ms between pointer and click (only tested without a device).
 - Steam's releases (branches without a password): "Release" in the install sheet and in the game's options, kept as the option "branch", updates stay on it, one that is gone is told and not swapped. Own start programs of a release (betakey, commas or spaces) and BetaKey for SteamLite. Before a change the saves are backed up by hand's rules, so that backup is never thinned out.
 - 23c1a103, app run 52877124484 green (5 of 5), signed without the engine as users get it. On the Odin: the engine was fetched by itself; DEFCON from the newest release to "legacy" and back in seconds, with a backup of its saves first, and "Update" kept it on "legacy"; DiRT Showdown on Banners-Turnip AIO 20261230-r4. Backup main-before-mac-intel = 2ce949a0.
-- Open: DEFCON's "legacy" draws its menu in the wrong place, because the engine lacks gluOrtho2D, gluPerspective, gluLookAt and gluBuild2DMipmaps, which old OpenGL games use. A list of games with a Mac version, passwords for closed tests, GOG's older versions.
+- Open: a list of games with a Mac version, passwords for closed tests, GOG's older versions.
 - Odin 3: Blasphemous (Intel) title 120, menu 60; Hades (Intel) 120 in the House of Hades, GPU 26 %, CPU 22 %; DEFCON (ARM) 120. Leaving and coming back, quitting, Steam online. No fight, no GOG or Epic Mac game, no other phone yet.
 
 ## 2026-12-30 6:57 PM EST — The controller on the second screen can be changed (feat/second-pad-layout, main)

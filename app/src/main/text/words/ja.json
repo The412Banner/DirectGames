@@ -340,6 +340,7 @@
 "D-pad": "十字キー",
 "Left stick": "左スティック",
 "One large stick": "大きなスティック1本",
+"This game draws a larger picture than the size chosen. A lower resolution in its own settings makes it faster.": "このゲームは選択したサイズより大きい画像を描画しています。ゲーム内の設定で解像度を下げると速くなります。",
 "Right stick": "右スティック",
 "Left stick {}": "左スティック {}",
 "Right stick {}": "右スティック {}",

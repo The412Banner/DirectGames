@@ -340,6 +340,7 @@
 "D-pad": "ปุ่มทิศทาง",
 "Left stick": "อนาล็อกซ้าย",
 "One large stick": "อนาล็อกใหญ่อันเดียว",
+"This game draws a larger picture than the size chosen. A lower resolution in its own settings makes it faster.": "เกมนี้วาดภาพใหญ่กว่าขนาดที่เลือก การลดความละเอียดในการตั้งค่าของเกมเองจะทำให้เร็วขึ้น",
 "Right stick": "อนาล็อกขวา",
 "Left stick {}": "อนาล็อกซ้าย {}",
 "Right stick {}": "อนาล็อกขวา {}",

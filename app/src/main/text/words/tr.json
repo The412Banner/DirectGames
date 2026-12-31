@@ -340,6 +340,7 @@
 "D-pad": "Yön tuşları",
 "Left stick": "Sol analog çubuk",
 "One large stick": "Tek büyük analog çubuk",
+"This game draws a larger picture than the size chosen. A lower resolution in its own settings makes it faster.": "Bu oyun, seçilen boyuttan daha büyük bir görüntü çiziyor. Kendi ayarlarında daha düşük bir çözünürlük onu hızlandırır.",
 "Right stick": "Sağ analog çubuk",
 "Left stick {}": "Sol analog çubuk {}",
 "Right stick {}": "Sağ analog çubuk {}",

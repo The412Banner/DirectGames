@@ -99,6 +99,8 @@ class MacActivity : ComponentActivity() {
             Shelf.open()
             Saves.giveBack(game)
             saves(true)
+            val size = com.directgames.core.Runner.size(game).split('x').map { it.toInt() }
+            runCatching { com.directgames.core.MacFixes.fit(b.bundleId, Mac.home(game), size[0] to size[1], File(Mac.data(game), "fitted.txt")) }.onFailure { android.util.Log.w("DirectGames", "fit", it) }
             val args = signIn()
             val steam = steam()
             val player = if (steam) 0L else SteamOffline.steamId(Mac.data(game).apply { mkdirs() }, me())
