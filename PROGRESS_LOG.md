@@ -2,6 +2,14 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-31 — Translator: games no longer close while translated code is kept (feat/translator-fix, merged)
+- Why: Control (Windows) closed in its display settings for a tester (OnePlus, Adreno 830, 0.8.5). wine.log: "unwind made no progress at pc 5ffbb971e8" = FEX 2612, DiskCache::Store, right after a memcpy.
+- Cause: a piece of translated code is kept together with the PC code it was made from. FEX copied that from its first to its last byte, so also a page in between that the program had closed. Own test (a jump over such a page): crash with the same words with FEX 2612, none with FEX_DISKCACHE=0, none with the new one.
+- Built: FEX 2612.1 with DroidDeck's changes (translator.yml, run 52655351883; the fix itself is 0039 by Dmage22 and 0047 by maxjivi05) instead of the PPA build of 2612. pack/parts.json, parts-20438246. No ARMv8.1 atomics in it, so older processors keep working.
+- App run 52954908221 green (1cb37263). Odin 3 Portal: the update puts the new part in and takes the old one away; DiRT Showdown (32-bit), Ninja Gaiden and Mewgenics (64-bit) start and draw. Own speed test: every step as fast as before; the old one hung in its second round, the new one not (cause not looked into).
+- Games translate their code once more after the update. Control itself was not tried here; the tester gets a test app.
+- Backup: refs/backup/20261231/main-before-translator-fix. Not released.
+
 ## 2026-12-30 10:15 PM EST — Hidden folders when a game is added (pull request #32, main, NOT released)
 - Issue #24: the file picker left out everything whose name starts with a dot. Written by the helper in Discord on the owner's word, tried and merged on his word (10:12 PM).
 - The pickers of Add game (games folder, .exe, Mac folder and .dmg) list such names after the others; every other picker leaves them out as before. The search in a games folder still goes past hidden folders inside it, so trash and caches do not turn up as games.
