@@ -447,7 +447,10 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             // The switch is off until its user wants it; then Play asks. EA goes first where both are found.
             for (s in listOf("EA", "Ubisoft")) {
                 scene.moveToState(androidx.lifecycle.Lifecycle.State.STARTED); scene.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED); rule.waitForIdle()
+                // Back in front the app reads its games anew, beside the drawing.
+                Thread.sleep(300); rule.waitForIdle()
                 rule.onNodeWithText("Options").performClick(); rule.waitForIdle()
+                rule.waitUntil(10_000) { rule.onAllNodesWithText("$s sign-in").fetchSemanticsNodes().isNotEmpty() }
                 rule.onNodeWithText("$s sign-in").performScrollTo().performClick(); rule.waitForIdle(); shot("sign-in-$s")
                 assertTrue(Library.load().first { it.id == "g1" }.account)
                 rule.onNodeWithText("$s sign-in").performClick(); rule.waitForIdle()
