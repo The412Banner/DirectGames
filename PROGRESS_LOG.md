@@ -2,6 +2,16 @@
 
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
+## 2026-12-30 9:35 PM EST — Mac games: drawn no larger than shown, and what single ones need (feat/mac-better, NOT on main)
+- Owner, 8:26 PM: how does Machlator work, and can Intel and other Mac games run faster? Looked at on a REDMAGIC 12 Pro (Adreno 850).
+- Control drew 1920x1080 with 4x edges (its own renderer.ini) while 1280x720 was chosen and shown. One scene, chip at 636 MHz: 18 fps so; 31 without the edges; 38 at 1280x720 with them; 48 to 51 at 1280x720 without. With the fit by itself 70 fps at 843 MHz, where its own settings gave 24 to 25. One step for the edges alone (construct_downscale_lookup) had cost 10 to 12 ms.
+- MacFixes.fit: before a start Control's size is set to the chosen one if it is larger; the edges only the first time, so whoever turns them on again keeps them. The counter tells the size a Mac game really draws (it always said the chosen one). A Mac game that draws more than a quarter larger for half a minute says so once.
+- MacFixes.environment: what Machlator's own app sets for single games and ours did not: less memory for RoboCop, Assassin's Creed Shadows, No Man's Sky and Rust (by the phone's memory), no early depth test for Dead Island 2, Baldur's Gate 3 on an Adreno 7xx, Java's memory for Project Zomboid. Rules only: none of these games was there to try.
+- The manifest lets the phone's own profiler (adb) look at a running game.
+- Tried in Control without gain: drawing in the chip's own memory (34 % slower, so the engine is right to turn it off), the way around Turnip's helper pixels, reads a row at a time, constants in loops, fences. The translator for Intel programs: on the steady cores 73 to 112 % of the phone's own speed for most tasks, vectors 47 %, calls back from the system 34 %; what it makes is close to one for one, and our copy has all of AArchX's newest code.
+- Ideas: the engine asks the scheduler for a higher clock for a game's busiest threads (sched_setattr, no root); our Windows games do not.
+- App run 52884507910 green (5 of 5). On the phone: 1920x1080 in the file, started as usual, drew 1280x720. Not tried: the notice in a game, any Intel game.
+
 ## 2026-12-30 8:40 PM EST — Older Mac games that use OpenGL draw right (main, NOT released)
 - DEFCON's "legacy" (1.64) covered a corner and had no menu: the engine had no glu* functions, and a call to a missing one does nothing. Owner, 8:27 PM: this first.
 - mac/2-opengl-utility.patch: gluOrtho2D, gluPerspective, gluLookAt, gluPickMatrix, gluProject, gluUnProject, gluBuild2DMipmaps, gluErrorString, gluGetString. Not there: quadrics (gluSphere ...), NURBS, tessellation. Engine 250e0c3-2 is online with its source, -1 stays.
