@@ -246,7 +246,7 @@ class MacScreen : PlayScreen() {
                 val data = Mac.data(entry).apply { mkdirs() }
                 val code = e.nativeRunGame(
                     s, points.first, points.second, b.dataRoot.path, data.path, intent.getStringExtra("log") ?: "", 0, false, false, false,
-                    driver?.parent ?: "", driver?.name ?: "", "", 0, 2, false, "", "", "", 0, 50, true, hz, 0, false,
+                    driver?.parent ?: "", driver?.name ?: "", "", /* TEST ONLY */ Runner.variables(entry.variables)["DG_TURBO"]?.toIntOrNull() ?: 0, 2, /* TEST ONLY */ Runner.variables(entry.variables)["DG_DIAG"] == "1", "", "", "", 0, 50, true, hz, 0, false,
                     e.nativeProfileForBundle(b.bundleId), b.appDir.path, b.executable!!.path, b.bundleId,
                 )
                 // What was wrong with the graphics is a stored number; it may still be asked.
