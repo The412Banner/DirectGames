@@ -18,8 +18,8 @@ fn insisted(f: &mut vk::PhysicalDeviceFeatures) -> [&mut vk::Bool32; 2] {
 
 pub fn tell(f: &mut vk::PhysicalDeviceFeatures) {
     for x in insisted(f) { *x = vk::FALSE; }
-    log!("PROOF: SDL asks, fix {}", !std::env::var("DG_SDL_OFF").is_ok_and(|v| v == "1"));
-    if std::env::var("DG_SDL_OFF").is_ok_and(|v| v == "1") { return; }
+    log!("PROOF: SDL asks, fix {}", !std::path::Path::new("/sdcard/0sdltest/off").exists());
+    if std::path::Path::new("/sdcard/0sdltest/off").exists() { return; }
     for x in insisted(f) { *x = vk::TRUE; }
 }
 
