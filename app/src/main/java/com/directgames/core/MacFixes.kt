@@ -1,5 +1,7 @@
 package com.directgames.core
 
+import java.io.File
+
 /**
  * What single Mac games need to run well on a phone. The rules and their reasons are Machlator's (K1rAQu, MIT:
  * GameProfiles.kt), whose own app sets the same before a start. The user's variables for a game count more.
@@ -40,6 +42,42 @@ object MacFixes {
         if (id.of("com.larian.bg3") && sevens.any { chip.of(it) }) put("MACHLATOR_TURNIP_NOPREAMBLE", "1")
         // Project Zomboid: the memory its Java asks for on a Mac cannot be had here.
         if (id.equals("Project Zomboid", ignoreCase = true)) put("_JAVA_OPTIONS", "-Xms512m ${if (memory in 1..8 * 1024) "-Xmx2048m " else ""}-XX:MaxGCPauseMillis=120 -XX:+UseStringDeduplication -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=20 -XX:ParallelGCThreads=6 -XX:ConcGCThreads=2")
+    }
+
+    // ---- the picture's size
+
+    /**
+     * Some games draw at a size of their own, whatever screen they are told of: Control makes 1920x1080 with every edge
+     * smoothed four times out of itself, which was then shrunk to the 1280x720 chosen here. In one scene on an Adreno 850:
+     * 18 pictures a second so, 50 at the chosen size without the smoothing (12-30).
+     *
+     * Before a start: no larger than [size]. What the user has set smaller stays, and so does smoothing once turned on
+     * again. [mark] keeps what was set last. True when something was changed.
+     */
+    fun fit(id: String, home: File, size: Pair<Int, Int>, mark: File): Boolean {
+        if (!id.of("com.remedygames.control")) return false
+        val file = File(home, "Library/Application Support").listFiles().orEmpty().filter { it.name.of("com.remedygames.control") }.map { File(it, "renderer.ini") }.firstOrNull { it.isFile } ?: return false
+        val before = file.readText()
+        val last = runCatching { mark.readText().trim() }.getOrNull()
+        val after = fit(before, size, last)
+        if (after != before) { val new = File(file.path + ".new"); new.writeText(after); if (!new.renameTo(file)) { new.delete(); return false } }
+        mark.writeText("${size.first}x${size.second}")
+        return after != before
+    }
+
+    internal fun fit(text: String, size: Pair<Int, Int>, last: String?): String {
+        fun line(name: String) = Regex("(\"$name\"\\s*:\\s*)(\\d+)")
+        fun get(name: String) = line(name).find(text)?.groupValues?.get(2)?.toLongOrNull()
+        var t = text
+        for (kind in listOf("Output", "Render")) {
+            val w = get("m_i${kind}ResolutionX") ?: continue; val h = get("m_i${kind}ResolutionY") ?: continue
+            if (w * h > size.first.toLong() * size.second || "${w}x$h" == last) {
+                t = line("m_i${kind}ResolutionX").replace(t) { it.groupValues[1] + size.first }
+                t = line("m_i${kind}ResolutionY").replace(t) { it.groupValues[1] + size.second }
+            }
+        }
+        if (last == null) t = line("m_eMSAAQuality").replace(t) { it.groupValues[1] + "0" }
+        return t
     }
 
     /** MachlatorJni.EXP_HEAP_TEXTURES, for one whose textures go into its own memory. */

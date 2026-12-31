@@ -74,6 +74,8 @@ class MacScreen : PlayScreen() {
     companion object {
         /** So long a game may take to save and end by itself. */
         private const val PATIENCE = 6_000L
+        /** Of 100 ms each: half a minute, longer than an intro of another size is likely to last. */
+        private const val LARGER = 300
         private val SOCKET get() = Paths.name + ".mac"
     }
 
@@ -440,6 +442,17 @@ class MacScreen : PlayScreen() {
     private var label = ""
     private val counts = LongArray(5)
     private val steps = IntArray(5)
+    /** What the engine says of the last picture: MachlatorJni.nativeGetPictureState. */
+    private val state = IntArray(7)
+    /** How often in a row the game's picture was larger than what is shown of it. */
+    private var larger = 0
+    /** Once for each game: only its own settings can change that. */
+    private fun sayLarger() {
+        val told = File(Mac.data(game ?: return), "larger.txt")
+        if (told.exists()) return
+        runCatching { told.writeText("told") }
+        com.directgames.ui.Toast.makeText(this, "This game draws a larger picture than the size chosen. A lower resolution in its own settings makes it faster.", com.directgames.ui.Toast.LENGTH_LONG).show()
+    }
     private var round = 0
     private var pictures = 0
 
@@ -479,9 +492,13 @@ class MacScreen : PlayScreen() {
             if (frames > 3 && ++pictures > 5 || UiForms.isShown) { loading = false; hudOn = true; route() }
         }
         if (round++ % 10 == 0) pad.plain = when (Handling.now.padAsKeys) { "on" -> false; "off" -> true; else -> frames < 300 || e.nativeGameReadsControllers() }
+        // Many games draw at a size of their own, whatever the screen they are told of.
+        e.nativeGetPictureState(state)
+        val drawn = if (state[1] > 0 && state[2] > 0) state[1] to state[2] else points
+        if (!loading && drawn.first.toLong() * drawn.second > points.first.toLong() * points.second * 5 / 4) { if (++larger == LARGER) sayLarger() } else larger = 0
         val made = if (working) Screen.stats().takeIf { it.frames > 0 } else null
         noteSpeed()
-        hud?.read(made ?: Screen.Stats(FloatArray(21).also { it[1] = 1f; it[2] = fps; it[3] = if (fps > 0) 1000 / fps else 0f; it[4] = frames.toFloat(); it[5] = points.first.toFloat(); it[6] = points.second.toFloat(); it[12] = fps }))
+        hud?.read(made ?: Screen.Stats(FloatArray(21).also { it[1] = 1f; it[2] = fps; it[3] = if (fps > 0) 1000 / fps else 0f; it[4] = frames.toFloat(); it[5] = drawn.first.toFloat(); it[6] = drawn.second.toFloat(); it[12] = fps }))
         val l = "Metal" + if (made?.made == true) " + ${Look.MADE[game?.look?.made ?: 0]}" else ""
         if (l != label) { label = l; hud?.engine(l) }
         arrow.visibility = if (inGame && !locked && arrow.used && !e.nativeIsCursorHidden()) View.VISIBLE else View.GONE

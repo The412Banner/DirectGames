@@ -72,6 +72,23 @@ class MacTest {
         assertTrue("-Xmx2048m" in MacFixes.environment("Project Zomboid", eight, "")["_JAVA_OPTIONS"]!! && "-Xmx" !in MacFixes.environment("Project Zomboid", sixteen, "")["_JAVA_OPTIONS"]!!)
     }
 
+    @Test fun `Control draws no larger than what is shown`() {
+        fun ini(w: Int, h: Int, rw: Int, rh: Int, edges: Int) = "{\n\t\"m_iOutputResolutionX\": $w,\n\t\"m_iOutputResolutionY\": $h,\n\t\"m_iRenderResolutionX\": $rw,\n\t\"m_iRenderResolutionY\": $rh,\n\t\"m_eMSAAQuality\": $edges,\n\t\"m_bFilmGrain\": true\n}"
+        val home = temp.newFolder("home"); val mark = File(temp.root, "fitted.txt")
+        assertFalse(MacFixes.fit("com.remedygames.control-ue", home, 1280 to 720, mark))
+        val file = File(home, "Library/Application Support/com.remedygames.control-ue/renderer.ini").apply { parentFile!!.mkdirs(); writeText(ini(1920, 1080, 1920, 1080, 2)) }
+        assertFalse(MacFixes.fit("com.other", home, 1280 to 720, mark))
+        assertTrue(MacFixes.fit("com.remedygames.control-ue", home, 1280 to 720, mark))
+        assertEquals(ini(1280, 720, 1280, 720, 0), file.readText())
+        assertFalse(MacFixes.fit("com.remedygames.control-ue", home, 1280 to 720, mark))
+        // Another size chosen in the app: it goes along. What the user made smaller, and the edges once wanted again, stay.
+        assertTrue(MacFixes.fit("com.remedygames.control-ue", home, 1600 to 900, mark))
+        assertEquals(ini(1600, 900, 1600, 900, 0), file.readText())
+        file.writeText(ini(1600, 900, 960, 540, 2))
+        assertFalse(MacFixes.fit("com.remedygames.control-ue", home, 1600 to 900, mark))
+        assertEquals(ini(1600, 900, 960, 540, 2), file.readText())
+    }
+
     @Test fun `saves of a Mac game go out and come back`() {
         val home = temp.newFolder("home")
         fun put(path: String, text: String) = File(home, path).apply { parentFile!!.mkdirs(); writeText(text) }
