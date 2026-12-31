@@ -522,6 +522,9 @@ class CoreTest {
         assertEquals(emptySet<WindowsPart>(), WindowsPart.needed(hades) { true })
         File(hades.parentFile, "EngineWin64s.dll").writeBytes(program("reporter.native.DLL"))
         assertEquals(setOf(WindowsPart.DOTNET), WindowsPart.needed(hades) { true })
+        // Its .NET library lies in a folder of its own, where nobody looks.
+        val spire = File(temp.newFolder("Spire"), "SlayTheSpire2.exe").apply { writeBytes(program("KERNEL32.dll")) }
+        assertEquals(setOf(WindowsPart.DOTNET), WindowsPart.needed(spire) { true })
         assertEquals(WindowsPart.DOTNET, WindowsPart.bringing("mscoree.dll"))
         assertTrue(Runner.why("err:module:import_dll Library mscoree.dll (which is needed by L\"x\") not found", null).startsWith("The game needs .NET\nOptions > Windows components"))
         assertEquals("d3d9=n,b;tabtip.exe,mshtml=", Runner.withDotNet("d3d9=n,b;tabtip.exe,mscoree,mshtml="))
