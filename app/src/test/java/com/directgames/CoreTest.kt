@@ -301,6 +301,16 @@ class CoreTest {
         assertEquals("JediSurvivor.exe", GameFinder.main(g)!!.name)
     }
 
+    @Test fun `a component a start was missing is kept`() {
+        val kept = temp.newFolder("Kept")
+        assertEquals(emptySet<WindowsPart>(), Runner.learned(kept)); Runner.learn(kept, emptySet()); assertEquals(0, kept.list()!!.size)
+        Runner.learn(kept, setOf(WindowsPart.DOTNET)); Runner.learn(kept, setOf(WindowsPart.ICU, WindowsPart.DOTNET)); assertEquals(setOf(WindowsPart.DOTNET, WindowsPart.ICU), Runner.learned(kept))
+        File(kept, "components.txt").writeText("nothing we know\n\ndotnet\n"); assertEquals(setOf(WindowsPart.DOTNET), Runner.learned(kept))
+        // One picture and then a fall is no start; a game that was closed early has run.
+        assertTrue(Runner.failed(0, false)); assertTrue(Runner.failed(1, true)); assertFalse(Runner.failed(1, false)); assertFalse(Runner.failed(8662, true))
+        assertTrue(Runner.fell("wine: Unhandled page fault on execute access to 0000000000000000")); assertFalse(Runner.fell("Description: The process was terminated due to an unhandled exception."))
+    }
+
     @Test fun `a game can be kept from DirectX 12`() {
         assertEquals("d3d8,d3d11,dxgi=n,b;d3d12,d3d12core=;xinput1_3=n,b", Runner.without12("d3d8,d3d11,dxgi,d3d12,d3d12core=n,b;xinput1_3=n,b"))
     }
