@@ -11,11 +11,14 @@ concurrency:
   group: winedirect-${{ github.ref }}-${{ inputs.kind }}
   cancel-in-progress: true
 
+# Drafts can only be read by who may write.
+permissions: { contents: write, actions: read }
+
 env:
-  # The Wine this build belongs to: Proton 11.0-19.1 (layer v21).
+  # The Wine this build belongs to: Proton 11.0-19.1 (layer v21) with update 1. Its layers are kept as a draft
+  # release here, wine-layer-<commit> (the builds of github.com/The412Banner/proton-wine for that commit).
   WINE_REPO: The412Banner/proton-wine
-  WINE_COMMIT: da03271eb127ff3c913205f02e71da8b3895cbd0
-  WINE_LAYER: https://github.com/The412Banner/winlator-contents/releases/download/bionic-layers-20261222-v21/DroidDeck-proton-11.0-19.1-${{ inputs.kind || 'arm64ec' }}.wcp
+  WINE_COMMIT: 3ba7c0f17ccda0e299d8a1ed71cb0bdd7239d50a
   KIND: ${{ inputs.kind || 'arm64ec' }}
   # The processor of the Unix side, and of the 64-bit Windows side.
   CPU: ${{ inputs.kind == 'x86_64' && 'x86_64' || 'aarch64' }}
@@ -54,10 +57,11 @@ jobs:
           sudo apt-get install -yq --no-install-recommends flex bison gcc-multilib libwayland-bin
       - name: Get the Windows compiler and the finished Wine
         if: steps.tree.outputs.cache-hit != 'true'
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
         run: |
           mkdir -p ~/mingw wine/layer
           curl -fsSL https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz | tar xJ -C ~/mingw --strip-components=1 &
-          curl -fsSL "$WINE_LAYER" | zstd -dc | tar x -C wine/layer lib/wine/$CPU-unix/ntdll.so lib/wine/$CPU-unix/win32u.so &
+          gh release download "wine-layer-${WINE_COMMIT:0:8}" -p "*-$KIND.wcp" -O - | zstd -dc | tar x -C wine/layer lib/wine/$CPU-unix/ntdll.so lib/wine/$CPU-unix/win32u.so &
           wait
           ls ~/mingw/bin/clang wine/layer/lib/wine/$CPU-unix/*
       - name: Our display part into the Wine source

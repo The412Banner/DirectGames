@@ -11,7 +11,7 @@ concurrency:
 # Drafts can only be read by who may write.
 permissions: { contents: write, actions: read }
 env:
-  WINE_COMMIT: da03271eb127ff3c913205f02e71da8b3895cbd0
+  WINE_COMMIT: 3ba7c0f17ccda0e299d8a1ed71cb0bdd7239d50a
 jobs:
   build:
     runs-on: ubuntu-24.04

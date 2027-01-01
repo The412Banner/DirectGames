@@ -1,0 +1,22 @@
+# Keeps the layers of a build of our Wine (github.com/The412Banner/proton-wine) here as a draft release, wine-layer-<commit>:
+# winedirect.yml links our display part with them, parts.yml puts the arm64ec one into the app.
+name: wine layer
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: 'Number of the green run in proton-wine', required: true }
+  push: { branches: ['tmp/wine-layer-*'] }
+permissions: { contents: write, actions: read }
+jobs:
+  keep:
+    runs-on: ubuntu-24.04
+    env: { GH_TOKEN: '${{ github.token }}', WINE: The412Banner/proton-wine, RUN: '${{ inputs.run }}' }
+    steps:
+      - name: Keep them
+        run: |
+          [ -n "$RUN" ] || RUN=${GITHUB_REF_NAME#tmp/wine-layer-}
+          read -r end sha < <(gh run view "$RUN" -R "$WINE" --json conclusion,headSha -q '.conclusion+" "+.headSha'); test "$end" = success
+          for k in arm64ec x86_64; do gh run download "$RUN" -R "$WINE" -n "proton-$k-sdk28" -D "$k"; done
+          ls -l */*.wcp; sha256sum */*.wcp | tee sums.txt
+          gh release create "wine-layer-${sha:0:8}" */*.wcp sums.txt -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Wine layers $sha" \
+            --notes "Built by https://github.com/$WINE/actions/runs/$RUN. Not an app; winedirect.yml and parts.yml read them."

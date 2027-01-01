@@ -9,6 +9,7 @@ on:
       opengl: { description: 'Number of the opengl run, if that is new too', default: '' }
       media: { description: 'Number of the media run, if that is new', default: '' }
       box64: { description: 'Number of the box64 run, if that is new', default: '' }
+      wine: { description: 'Name of the draft with a new Wine (wine-layer-...)', default: '' }
       part: { description: 'Name in pack/parts.json of a part to take anew', default: '' }
 permissions:
   contents: write
@@ -57,6 +58,14 @@ jobs:
           git fetch -q --depth 1 origin "$sha"; git diff --exit-code --stat "$sha" HEAD -- native/box64 .github/workflows/box64.yml
           gh run download ${{ inputs.box64 }} -n box64-android -D "$RUNNER_TEMP/box64"
           python3 -I pack/box64.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/box64" "$RUNNER_TEMP/work-box64"
+      - name: Put the Wine in
+        if: inputs.wine != ''
+        env: { WINE: '${{ inputs.wine }}' }
+        run: |
+          gh release download "$WINE" -p '*arm64ec.wcp' -D "$RUNNER_TEMP/layer"; mkdir "$RUNNER_TEMP/wine-new"
+          zstd -dc "$RUNNER_TEMP"/layer/*.wcp | tar x -C "$RUNNER_TEMP/wine-new"
+          command -v llvm-strip || { mkdir -p ~/bin; ln -s "$(ls /usr/bin/llvm-strip-* | sort -V | tail -1)" ~/bin/llvm-strip; export PATH="$HOME/bin:$PATH"; }
+          python3 -I pack/newwine.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/wine-new" "$RUNNER_TEMP/work-wine"
       - name: Put the display part in
         if: inputs.arm != ''
         run: python3 -I pack/swap.py "$RUNNER_TEMP/base" "$RUNNER_TEMP/arm" "$RUNNER_TEMP/x86" "$RUNNER_TEMP/work" ${{ inputs.opengl && format('"{0}/opengl"', runner.temp) }}
