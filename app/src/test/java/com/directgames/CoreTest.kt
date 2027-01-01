@@ -302,6 +302,10 @@ class CoreTest {
     @Test fun `start options keep quoted parts`() {
         assertEquals(listOf("-a", "b c", "-d"), Runner.split("""-a "b c"  -d"""))
         assertEquals(emptyList<String>(), Runner.split("  "))
+        // SteamLite gets the user's own first, then what the app knows about the game.
+        assertEquals("--accessibility disabled --rendering-driver vulkan", Runner.steamWords(null, listOf("--accessibility", "disabled", "--rendering-driver", "vulkan")))
+        assertEquals("-windowed \"two words\" -d3d9 \"b c\"", Runner.steamWords("-windowed \"two words\"", listOf("-d3d9", "b c")))
+        assertEquals("-windowed", Runner.steamWords("-windowed", emptyList())); assertEquals(null, Runner.steamWords(null, emptyList())); assertEquals(null, Runner.steamWords("", emptyList()))
     }
 
     @Test fun `keys match a PC keyboard`() {
@@ -528,6 +532,9 @@ class CoreTest {
         assertEquals(emptySet<WindowsPart>(), WindowsPart.needed(hades) { true })
         File(hades.parentFile, "EngineWin64s.dll").writeBytes(program("reporter.native.DLL"))
         assertEquals(setOf(WindowsPart.DOTNET), WindowsPart.needed(hades) { true })
+        // Its .NET library lies in a folder of its own, where nobody looks.
+        val spire = File(temp.newFolder("Spire"), "SlayTheSpire2.exe").apply { writeBytes(program("KERNEL32.dll")) }
+        assertEquals(setOf(WindowsPart.DOTNET), WindowsPart.needed(spire) { true })
         assertEquals(WindowsPart.DOTNET, WindowsPart.bringing("mscoree.dll"))
         assertTrue(Runner.why("err:module:import_dll Library mscoree.dll (which is needed by L\"x\") not found", null).startsWith("The game needs .NET\nOptions > Windows components"))
         assertEquals("d3d9=n,b;tabtip.exe,mshtml=", Runner.withDotNet("d3d9=n,b;tabtip.exe,mscoree,mshtml="))
