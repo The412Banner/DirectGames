@@ -84,6 +84,14 @@ pub fn log(text: &str) {
     }
 }
 
+/// A system property, for tests.
+pub fn property(name: &CStr) -> Option<String> {
+    let mut v = [0u8; 92];
+    // SAFETY: the value never takes more than these 92 bytes (PROP_VALUE_MAX).
+    let n = unsafe { libc::__system_property_get(name.as_ptr(), v.as_mut_ptr() as *mut _) };
+    (n > 0).then(|| String::from_utf8_lossy(&v[..n as usize]).into_owned())
+}
+
 /// A function newer than Android 11, or None on this phone.
 fn newer(name: &CStr) -> Option<*mut c_void> {
     // SAFETY: looks a name up in the libraries already loaded.

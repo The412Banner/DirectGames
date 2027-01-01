@@ -2,6 +2,7 @@
 
 mod desktop;
 pub mod engine;
+mod latch;
 pub mod ndk;
 pub mod post;
 pub mod turn;

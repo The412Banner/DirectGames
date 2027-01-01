@@ -2,6 +2,7 @@
 //! hands them to the display and passes the input on.
 
 use crate::desktop::{fit_part, inside, seen, Area, Desktop, Game, Pixels, Shape, Turn};
+use crate::latch::Latch;
 use crate::post::{self, Job, Look, Made, Picture, Post, Work};
 use crate::ndk::{self, log, Buffer, Change, Layer, Rect, Report, Window};
 use dglink::{kind, Message, RecvError};
@@ -45,7 +46,7 @@ pub enum Event {
     /// `at`: when Android said so.
     Taken { chain: u64, epoch: u32, at: u64 },
     /// `number`: the game wants to know when this frame appeared (0 = no).
-    Shown { chain: u64, epoch: u32, before: Option<Pic>, number: i32, latched: u64, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
+    Shown { chain: u64, epoch: u32, before: Option<Pic>, number: i32, aimed: u64, latched: u64, appeared: Option<OwnedFd>, previous: Option<OwnedFd> },
     WindowsDrawn(Box<Drawn>),
     WindowsTaken { epoch: u32 },
     WindowsShown { round: u32, before: Option<usize>, previous: Option<OwnedFd> },
@@ -184,6 +185,9 @@ struct Chain {
     unread: VecDeque<OwnedFd>,
     frames: i64,
     way: Way,
+    /// A game that makes more pictures than can be shown waits for the last moment; until then (0 = it does not wait).
+    latch: Latch,
+    due: u64,
 }
 
 struct Connection { fd: OwnedFd, role: i32, id: u64, pid: i32 }
@@ -352,6 +356,9 @@ struct Engine {
     /// Every ten seconds the log tells how evenly the display was fed.
     told: Instant,
     late: u32,
+    /// Games faster than the display send their newest picture at the last moment. For comparing it can be
+    /// switched off before the start: `setprop debug.directgames.newest 0`.
+    newest: bool,
     /// Set DG_TRACE to print every message (for the headless test).
     trace: bool,
     /// Set DG_SHOTS to a folder to save a picture of the game every two seconds (also for tests).
@@ -377,7 +384,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0, next: Vec::new(), now: Vec::new(), place: None, turn: Turn::No, round: 0, painter: None, drawing: false },
             turn: Turn::No,
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
-            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, longest: Duration::ZERO, asked: 0.0, limit: None, shape: Shape::Whole, part: None, alone: (None, Instant::now()), enlarge: true, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, hidden: 0, stats_due: now, told: now, late: 0, trace: std::env::var_os("DG_TRACE").is_some(),
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, longest: Duration::ZERO, asked: 0.0, limit: None, shape: Shape::Whole, part: None, alone: (None, Instant::now()), enlarge: true, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, hidden: 0, stats_due: now, told: now, late: 0, newest: ndk::property(c"debug.directgames.newest").as_deref() != Some("0"), trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now, now)),
         }.run()
     })?;
@@ -410,6 +417,8 @@ impl Engine {
             }
             for p in fds[2..].iter().filter(|p| p.revents != 0) { self.read(p.fd); }
             self.give_back();
+            let at = post::now();
+            for id in self.chains.iter().filter(|(_, c)| c.due > 0 && c.due <= at).map(|(&id, _)| id).collect::<Vec<_>>() { self.pump(id); }
             let now = Instant::now();
             if self.owed && now - self.stepped >= STEP { self.step(); }
             if self.windows.dirty && !self.unfinished.as_ref().is_some_and(|u| u.wait(now)) { self.unfinished = None; self.draw_windows(); }
@@ -421,8 +430,9 @@ impl Engine {
     fn wait_time(&self) -> libc::timespec {
         let now = Instant::now();
         let next = self.chains.values().filter_map(|c| c.back.front().map(|b| b.0)).min();
+        let moment = self.chains.values().filter(|c| c.due > 0).map(|c| Duration::from_nanos(c.due.saturating_sub(post::now()))).min();
         let most = Duration::from_millis(if self.owed || self.unfinished.is_some() { 4 } else { 250 });
-        let d = next.map_or(most, |t| t.saturating_duration_since(now)).min(most);
+        let d = next.map_or(most, |t| t.saturating_duration_since(now)).min(most).min(moment.unwrap_or(most));
         libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ }
     }
 
@@ -500,14 +510,17 @@ impl Engine {
                 }
                 self.pump(chain);
             }
-            Event::Shown { chain, epoch, before, number, latched, appeared, previous } => {
+            Event::Shown { chain, epoch, before, number, aimed, latched, appeared, previous } => {
                 let limit = self.limit;
                 if number != 0 { self.tell_shown(chain, number, appeared.as_ref()); }
                 if let Some(c) = self.chains.get_mut(&chain) {
                     c.count(appeared);
                     let (now, taken, came) = (post::now(), std::mem::take(&mut c.way.taken), c.way.came);
                     c.way.add(3, taken, now);
-                    if latched > 0 { c.way.add(6, c.way.handed, latched); }
+                    if latched > 0 {
+                        c.way.add(6, c.way.handed, latched);
+                        c.latch.taken(latched, aimed, c.beat as u64);
+                    }
                     if let Some(t) = c.way.drawn.take().as_ref().and_then(ndk::fence_time) { c.way.add(0, came, t.max(came)); }
                     if let Some((at, t)) = c.way.free.take().and_then(|(at, f)| Some((at, ndk::fence_time(&f)?))) { c.way.add(4, at, t.max(at)); }
                     c.way.free = previous.as_ref().and_then(|f| f.try_clone().ok()).map(|f| (now, f));
@@ -677,7 +690,7 @@ impl Engine {
                         self.chains.insert(id, Chain {
                             window: v[3], api: v[4], size: (0, 0), hdr: false, about: None, expected: 0, buffers: Vec::new(), layer: None, epoch: self.epoch,
                             pending: VecDeque::new(), waiting: false, last: None, source: (0, 0), number: 0, working: 0, sent: now, passed: false, out: VecDeque::new(), ours: Vec::new(), held: Vec::new(), back: VecDeque::new(), next_back: now,
-                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0, way: Way::default(),
+                            placed: None, live: false, times: VecDeque::new(), last_vsync: 0, beat: 1e9 / self.hz as f64, made: VecDeque::new(), began: now, unread: VecDeque::new(), frames: 0, way: Way::default(), latch: Latch::default(), due: 0,
                         });
                         if self.options != [0; 2] { return dglink::send(fd, &Message::new(kind::OPTIONS, &self.options), None).is_ok(); }
                     }
@@ -736,6 +749,7 @@ impl Engine {
                 // Without vsync the frames it replaces go back at once, so the game never waits for
                 // the display and runs as fast as it can.
                 if v[1] == 0 { c.give_way(true, self.limit); }
+                if v[1] == 0 { c.latch.came(); }
                 c.pending.push_back(Frame { buffer: b, ready: extra, every: v[1] != 0, number: v[2], at: now });
                 self.pump(id);
             }
@@ -952,8 +966,9 @@ impl Engine {
         let place = self.place_of(c);
         // Only the newest game picture is worked on; a launcher behind it stays as it is.
         let looking = self.looking && self.post.is_some() && !c.hdr && self.chains.iter().all(|(&k, c)| k <= id || !c.live);
-        let (epoch, hz, shown, limit) = (self.epoch, self.hz, self.shown, self.limit);
+        let (epoch, hz, shown, limit, newest) = (self.epoch, self.hz, self.shown, self.limit, self.newest);
         let Some(c) = self.chains.get_mut(&id) else { return };
+        c.due = 0;
         let Some(place) = place else {
             // Nothing to show it on: keep the game running at an easy pace.
             let unseen = c.pending.iter().map(|f| f.number).max().unwrap_or(0);
@@ -985,12 +1000,17 @@ impl Engine {
         // Getting ready the first time can take a second or two; until then the game is shown as it is.
         let slow = c.working > 0 && c.sent.elapsed() > Duration::from_millis(80);
         if c.out.is_empty() && (c.pending.is_empty() || (looking || c.working > 0) && !slow) { return; }
+        // The game's own picture, of which more come than can be shown: the newest, when Android is about to take one.
+        if newest && c.out.is_empty() && c.working == 0 && c.live && c.pending.front().is_some_and(|f| !f.every) {
+            if let Some(at) = c.latch.wait(post::now(), period) { c.due = at; return; }
+        }
         if c.layer.is_none() {
             c.layer = self.surface.as_ref().and_then(|(w, ..)| Layer::new(w, c"DirectGames game"));
             c.epoch = epoch;
         }
         let Some(layer) = &c.layer else { log("no display layer"); return };
         let mut t = Change::new();
+        let mut aimed = 0;
         let (pic, source, number) = match c.out.pop_front() {
             Some(x) => {
                 t.buffer(layer, &x.buffer, x.ready);
@@ -1005,6 +1025,7 @@ impl Engine {
                 let now = post::now();
                 (c.way.came, c.way.handed, c.way.drawn) = (f.at, now, f.ready.as_ref().and_then(|r| r.try_clone().ok()));
                 c.way.add(1, f.at, now);
+                aimed = if newest { c.latch.handed(now, period) } else { 0 };
                 t.buffer(layer, &c.buffers[f.buffer], f.ready);
                 c.held.push(f.buffer);
                 c.passed = c.working > 0;
@@ -1022,7 +1043,7 @@ impl Engine {
         let (me, before) = (self.me.clone(), c.last);
         t.report(layer, move |r| me.post(match r {
             Report::Taken => Event::Taken { chain: id, epoch, at: post::now() },
-            Report::Shown { latched, appeared, previous } => Event::Shown { chain: id, epoch, before, number, latched, appeared, previous },
+            Report::Shown { latched, appeared, previous } => Event::Shown { chain: id, epoch, before, number, aimed, latched, appeared, previous },
         }));
         t.apply();
         (c.last, c.source) = (Some(pic), source);
@@ -1194,6 +1215,10 @@ impl Engine {
         for w in recent.windows(2) { stood[(((w[0] - w[1]) as f64 / c.beat).round() as usize).clamp(1, 6) - 1] += 1; }
         log(&format!("last 10 s: game {:.1} a second, display {:.1} at {:.2} Hz; pictures that stood for 1, 2, 3, 4, 5, more refreshes: {stood:?}; {late} left out late; limit {:?}",
             pace(&c.made).0, pace(&c.times).0, 1e9 / c.beat, limit));
+        if c.latch.held > 0 {
+            log(&format!("more pictures than can be shown: {} of the newest sent {:.1} ms before Android takes one, {} too late for it", c.latch.held, c.latch.lead() as f64 / 1e6, c.latch.missed));
+            (c.latch.held, c.latch.missed) = (0, 0);
+        }
         log(&format!("{}; busy here for {:.1} at most", c.way.line(), std::mem::take(&mut self.longest).as_secs_f64() * 1e3));
         if post::now().saturating_sub(end) > 5_000_000_000 {
             log(&format!("no new picture for {} s; {} wait here, {} are with Android, waiting for its word: {}", (post::now() - end) / 1_000_000_000, c.pending.len(), c.held.len(), c.waiting));
