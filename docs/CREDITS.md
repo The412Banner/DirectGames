@@ -43,6 +43,10 @@ The drawings of the consoles are from the theme Systematic by [baxysquare](https
 
 Frame generation, screen effects and their sources: [native/bannerlator](../native/bannerlator/README.md).
 
+Wine, update of December 31, 2026: fixes and speed-ups from [DroidDeck-Proton](https://gitlab.com/droiddeck/DroidDeck-Proton) (Kurt Himebauch, maxjivi05), [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) 11-20 (GloriousEggroll and contributors), Valve's Wine and [CachyOS' Wine](https://github.com/CachyOS/wine-cachyos); each change with its author in [our Wine](https://github.com/The412Banner/proton-wine/commits/staging/proton_11.19.1-DroidDeck/update-1) (LGPL-2.1).
+
+Sending the newest picture at the last moment is the idea of Bannerlator's compositor.
+
 Preparing shaders: [Fossilize](https://github.com/ValveSoftware/Fossilize) by Valve (MIT) writes down which shaders a game builds and builds them again before a start; built by [fossilize.yml](../.github/workflows/fossilize.yml). The idea of doing it before a start is from [DroidDeck](https://gitlab.com/droiddeck/DroidDeck), on work by Oldair13, by way of Bannerlator.
 
 The translator's changes (less memory, a kept code store that mends itself) are [DroidDeck](https://gitlab.com/droiddeck/DroidDeck)'s, by Kurt Himebauch and others: [translator.yml](../.github/workflows/translator.yml).
