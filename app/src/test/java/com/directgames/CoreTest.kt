@@ -166,6 +166,16 @@ class CoreTest {
         assertEquals("d3d11=n,b", Runner.overrides("d3d11=n,b", "GTAIV.exe", ""))
     }
 
+    @Test fun `Microsoft's controller file is found beside a game and in its bin folders`() {
+        val d = temp.newFolder("valve")
+        val microsofts = "MZ" + "Microsoft Corporation".toList().joinToString("\u0000")
+        fun put(path: String, text: String) = File(d, path).apply { parentFile!!.mkdirs(); writeText(text) }
+        val found = listOf(put("XInput1_3.dll", microsofts), put("Bin/XINPUT1_3.DLL", microsofts), put("Bin/win64/xinput1_3.dll", microsofts))
+        put("bin/x64/xinput1_3.dll", "MZ a mod under its name"); put("mods/xinput1_3.dll", microsofts)
+        assertEquals(found.map { it.canonicalPath.lowercase() }.sorted(), Runner.microsoftPads(d).map { it.canonicalPath.lowercase() }.sorted())
+        assertEquals(emptyList<File>(), Runner.microsoftPads(null))
+    }
+
     @Test fun `mod loaders beside a game are found`() {
         val d = temp.newFolder("mods")
         assertEquals(emptyList<String>(), Runner.besideGame(d)); assertEquals(emptyList<String>(), Runner.besideGame(null))

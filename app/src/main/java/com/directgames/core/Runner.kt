@@ -384,8 +384,10 @@ class Runner private constructor(private val process: Process, private val env: 
             // A mod loader or wrapper lies beside the game under the name of one of Windows' own files.
             val beside = besideGame((store?.exe ?: exe).parentFile)
             if (beside.isNotEmpty()) env["WINEDLLOVERRIDES"] = beside.joinToString(",") + "=n,b;" + env["WINEDLLOVERRIDES"]
-            // Microsoft's own finds no controller in Wine (Rocket League brings it); Wine's does. What comes later counts.
-            if (microsofts(File((store?.exe ?: exe).parentFile, "xinput1_3.dll"))) env["WINEDLLOVERRIDES"] = env["WINEDLLOVERRIDES"] + ";xinput1_3=b"
+            // Microsoft's own finds no controller in Wine (Rocket League and Portal 2 bring it). Put aside as NAME.own, ours is
+            // found instead. Where it stays (the Linux Wine has none of ours), Wine's is taken. What comes later counts.
+            val stays = microsoftPads((store?.exe ?: exe).parentFile).filter { wine.kind == Kind.LINUX || !it.renameTo(File(it.path + ".own")) }
+            if (stays.isNotEmpty()) env["WINEDLLOVERRIDES"] = env["WINEDLLOVERRIDES"] + ";xinput1_3=b"
 
             // Our Vulkan part offers it, and DXVK then tells games.
             if (Hdr.on(context)) { env["DG_HDR"] = "1"; env["DXVK_HDR"] = "1" }
@@ -525,6 +527,14 @@ class Runner private constructor(private val process: Process, private val env: 
         internal fun besideGame(dir: File?): List<String> {
             val here = dir?.list().orEmpty().map { it.lowercase() }.toSet()
             return listOf("version", "winmm", "dinput", "dinput8", "dsound", "xinput1_3", "msacm32", "dbghelp", "winhttp").filter { "$it.dll" in here && !(it == "xinput1_3" && microsofts(File(dir, "$it.dll"))) }
+        }
+
+        /** Microsoft's controller file where a game brings it: beside the program, or in the bin folders below, as Valve's games do. */
+        internal fun microsoftPads(dir: File?): List<File> {
+            fun File.named(vararg names: String) = listFiles().orEmpty().filter { f -> names.any { f.name.equals(it, true) } }
+            val bins = dir?.named("bin").orEmpty()
+            val folders = listOfNotNull(dir) + bins + bins.flatMap { it.named("win64", "win32", "x64") }
+            return folders.flatMap { it.named("xinput1_3.dll") }.filter(::microsofts)
         }
 
         /** An original of Microsoft's, not a mod or wrapper under its name: it says so in its description. */
