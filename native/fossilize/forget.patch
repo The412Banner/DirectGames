@@ -1,0 +1,231 @@
+diff --git a/cli/fossilize_replay.cpp b/cli/fossilize_replay.cpp
+index 07c3ffd..1c62067 100644
+--- a/cli/fossilize_replay.cpp
++++ b/cli/fossilize_replay.cpp
+@@ -2646,6 +2646,14 @@ struct ThreadedReplayer : StateCreatorInterface
+ 			}
+ 		}
+ 
++		if (generates_library)
++		{
++			auto *state = find_pnext<VkGraphicsPipelineLibraryCreateInfoEXT>(
++					VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, create_info->pNext);
++			lock_guard<mutex> holder(hash_lock);
++			graphics_library_states[hash] = state ? state->flags : 0;
++		}
++
+ 		*pipeline = (VkPipeline)hash;
+ 		if (opts.control_block)
+ 			opts.control_block->parsed_graphics.fetch_add(1, std::memory_order_relaxed);
+@@ -2936,14 +2944,38 @@ struct ThreadedReplayer : StateCreatorInterface
+ 		}
+ 	}
+ 
++	// Older recorders gave a pipeline the libraries of others, e.g. two with a fragment shader and none with a
++	// vertex shader. No driver has to take that, and some crash.
++	bool libraries_fit_together(const VkPipelineLibraryCreateInfoKHR &library, const DeferredGraphicsInfo &)
++	{
++		VkGraphicsPipelineLibraryFlagsEXT seen = 0;
++		lock_guard<mutex> holder(hash_lock);
++		for (uint32_t i = 0; i < library.libraryCount; i++)
++		{
++			auto itr = graphics_library_states.find((Hash)library.pLibraries[i]);
++			if (itr == end(graphics_library_states))
++				continue;
++			if (seen & itr->second)
++				return false;
++			seen |= itr->second;
++		}
++		return true;
++	}
++
++	template <typename DerivedInfo>
++	bool libraries_fit_together(const VkPipelineLibraryCreateInfoKHR &, const DerivedInfo &)
++	{
++		return true;
++	}
++
+ 	template <typename DerivedInfo>
+ 	bool derived_work_item_is_satisfied(const DerivedInfo &info,
+-	                                    const unordered_map<Hash, VkPipeline> &pipelines) const
++	                                    const unordered_map<Hash, VkPipeline> &pipelines)
+ 	{
+ 		if (!info.info)
+ 			return false;
+ 		auto *library = work_item_get_library_info(info);
+-		return !library || pipeline_library_info_is_satisfied(*library, pipelines);
++		return !library || (pipeline_library_info_is_satisfied(*library, pipelines) && libraries_fit_together(*library, info));
+ 	}
+ 
+ 	template <typename DerivedInfo>
+@@ -3554,6 +3586,7 @@ struct ThreadedReplayer : StateCreatorInterface
+ 
+ 	std::mutex hash_lock;
+ 	std::unordered_map<Hash, DeferredGraphicsInfo> graphics_parents;
++	std::unordered_map<Hash, VkGraphicsPipelineLibraryFlagsEXT> graphics_library_states;
+ 	std::unordered_map<Hash, DeferredComputeInfo> compute_parents;
+ 	std::unordered_map<Hash, DeferredRayTracingInfo> raytracing_parents;
+ 	std::vector<DeferredGraphicsInfo> deferred_graphics[NUM_MEMORY_CONTEXTS];
+diff --git a/fossilize.cpp b/fossilize.cpp
+index 7f5f94a..d61fb57 100644
+--- a/fossilize.cpp
++++ b/fossilize.cpp
+@@ -404,6 +404,9 @@ struct StateReplayer::Impl
+ 	T *copy(const T *src, size_t count);
+ };
+ 
++// Instead of a hash: the handle is used for something now that is not recorded.
++static constexpr Hash ForgetHandle = ~Hash(0);
++
+ struct WorkItem
+ {
+ 	VkStructureType type;
+@@ -7331,7 +7334,11 @@ void StateRecorder::Impl::push_work_locked(const WorkItem &item)
+ template <typename T>
+ void StateRecorder::Impl::push_unregister_locked(VkStructureType sType, T obj)
+ {
+-	record_queue.push({sType, api_object_cast<uint64_t>(obj), nullptr, 0});
++	// An item without a create info means for pipelines that they are used (record_pipeline_use()).
++	bool pipeline = sType == VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO ||
++	                sType == VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO ||
++	                sType == VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
++	record_queue.push({sType, api_object_cast<uint64_t>(obj), nullptr, pipeline ? ForgetHandle : 0});
+ 	record_cv.notify_one();
+ }
+ 
+@@ -9494,6 +9501,12 @@ void StateRecorder::Impl::record_task(StateRecorder *recorder, bool looping)
+ 			auto vk_object = api_object_cast<VkPipeline>(record_item.handle);
+ 			tag = RESOURCE_RAYTRACING_PIPELINE;
+ 
++			if (!create_info && hash == ForgetHandle)
++			{
++				raytracing_pipeline_to_hash.erase(vk_object);
++				continue;
++			}
++
+ 			if (hash == 0)
+ 			{
+ 				if (!create_info)
+@@ -9562,6 +9575,12 @@ void StateRecorder::Impl::record_task(StateRecorder *recorder, bool looping)
+ 			auto vk_object = api_object_cast<VkPipeline>(record_item.handle);
+ 			tag = RESOURCE_GRAPHICS_PIPELINE;
+ 
++			if (!create_info && hash == ForgetHandle)
++			{
++				graphics_pipeline_to_hash.erase(vk_object);
++				continue;
++			}
++
+ 			if (hash == 0)
+ 			{
+ 				if (!create_info)
+@@ -9629,6 +9648,12 @@ void StateRecorder::Impl::record_task(StateRecorder *recorder, bool looping)
+ 			auto vk_object = api_object_cast<VkPipeline>(record_item.handle);
+ 			tag = RESOURCE_COMPUTE_PIPELINE;
+ 
++			if (!create_info && hash == ForgetHandle)
++			{
++				compute_pipeline_to_hash.erase(vk_object);
++				continue;
++			}
++
+ 			if (hash == 0)
+ 			{
+ 				if (!create_info)
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 45eeecd..2584979 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -1,3 +1,8 @@
++add_executable(forget-test forget_test.cpp)
++target_link_libraries(forget-test fossilize)
++target_compile_options(forget-test PRIVATE ${FOSSILIZE_CXX_FLAGS})
++add_test(NAME forget-test COMMAND forget-test)
++
+ add_executable(fossilize-test fossilize_test.cpp)
+ target_link_libraries(fossilize-test fossilize)
+ target_compile_options(fossilize-test PRIVATE ${FOSSILIZE_CXX_FLAGS})
+diff --git a/test/forget_test.cpp b/test/forget_test.cpp
+new file mode 100644
+index 0000000..de9986f
+--- /dev/null
++++ b/test/forget_test.cpp
+@@ -0,0 +1,78 @@
++// A pipeline's handle that is used again for one that is not recorded (only the identifier of its shader is
++// given) must not lead to the old pipeline: libraries were mixed up that way, two fragment shaders and no vertex shader.
++#include "fossilize.hpp"
++#include <stdio.h>
++#include <string.h>
++#include <vector>
++
++using namespace Fossilize;
++
++template <typename T> static T handle(uint64_t v) { return (T)v; }
++
++struct Count : StateCreatorInterface
++{
++	int libraries = 0, linked = 0;
++	void set_application_info(Hash, const VkApplicationInfo *, const VkPhysicalDeviceFeatures2 *) override {}
++	bool enqueue_create_sampler(Hash, const VkSamplerCreateInfo *, VkSampler *) override { return true; }
++	bool enqueue_create_descriptor_set_layout(Hash, const VkDescriptorSetLayoutCreateInfo *, VkDescriptorSetLayout *) override { return true; }
++	bool enqueue_create_pipeline_layout(Hash h, const VkPipelineLayoutCreateInfo *, VkPipelineLayout *l) override { *l = handle<VkPipelineLayout>(h); return true; }
++	bool enqueue_create_shader_module(Hash h, const VkShaderModuleCreateInfo *, VkShaderModule *m) override { *m = handle<VkShaderModule>(h); return true; }
++	bool enqueue_create_render_pass(Hash, const VkRenderPassCreateInfo *, VkRenderPass *) override { return true; }
++	bool enqueue_create_render_pass2(Hash, const VkRenderPassCreateInfo2 *, VkRenderPass *) override { return true; }
++	bool enqueue_create_compute_pipeline(Hash, const VkComputePipelineCreateInfo *, VkPipeline *) override { return true; }
++	bool enqueue_create_raytracing_pipeline(Hash, const VkRayTracingPipelineCreateInfoKHR *, VkPipeline *) override { return true; }
++	bool enqueue_create_graphics_pipeline(Hash h, const VkGraphicsPipelineCreateInfo *i, VkPipeline *p) override
++	{
++		if (i->flags & VK_PIPELINE_CREATE_LIBRARY_BIT_KHR) libraries++; else linked++;
++		*p = handle<VkPipeline>(h);
++		return true;
++	}
++};
++
++static int linked(bool recycled)
++{
++	StateRecorder recorder;
++	recorder.init_recording_synchronized(nullptr);
++	VkPipelineLayoutCreateInfo layout = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
++	(void)!recorder.record_pipeline_layout(handle<VkPipelineLayout>(1), layout);
++	static const uint32_t code[] = { 0x07230203, 1, 2, 3 };
++	VkShaderModuleCreateInfo module = { VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, sizeof(code), code };
++	(void)!recorder.record_shader_module(handle<VkShaderModule>(2), module);
++
++	VkPipelineShaderStageCreateInfo stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, handle<VkShaderModule>(2), "main" };
++	VkGraphicsPipelineLibraryCreateInfoEXT part = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, nullptr, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT };
++	VkGraphicsPipelineCreateInfo library = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &part, VK_PIPELINE_CREATE_LIBRARY_BIT_KHR, 1, &stage };
++	library.layout = handle<VkPipelineLayout>(1);
++	(void)!recorder.record_graphics_pipeline(handle<VkPipeline>(3), library, nullptr, 0);
++
++	if (recycled)
++	{
++		static const uint8_t name[4] = { 1, 2, 3, 4 };
++		VkPipelineShaderStageModuleIdentifierCreateInfoEXT identifier = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_MODULE_IDENTIFIER_CREATE_INFO_EXT, nullptr, 4, name };
++		VkPipelineShaderStageCreateInfo unknown = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, &identifier, 0, VK_SHADER_STAGE_FRAGMENT_BIT, VK_NULL_HANDLE, "main" };
++		library.pStages = &unknown;
++		(void)!recorder.record_graphics_pipeline(handle<VkPipeline>(3), library, nullptr, 0);
++	}
++
++	VkPipeline used = handle<VkPipeline>(3);
++	VkPipelineLibraryCreateInfoKHR libraries = { VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, nullptr, 1, &used };
++	VkGraphicsPipelineCreateInfo link = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &libraries };
++	link.layout = handle<VkPipelineLayout>(1);
++	(void)!recorder.record_graphics_pipeline(handle<VkPipeline>(4), link, nullptr, 0);
++
++	uint8_t *data = nullptr;
++	size_t size = 0;
++	if (!recorder.serialize(&data, &size)) return -1;
++	StateReplayer replayer;
++	Count count;
++	if (!replayer.parse(count, nullptr, data, size)) return -2;
++	StateRecorder::free_serialized(data);
++	return count.libraries == 1 ? count.linked : -3;
++}
++
++int main()
++{
++	int plain = linked(false), recycled = linked(true);
++	printf("linked with its library: %d, with a handle used again: %d\n", plain, recycled);
++	return plain == 1 && recycled == 0 ? 0 : 1;
++}

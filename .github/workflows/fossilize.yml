@@ -2,7 +2,7 @@
 # and the program that builds them again before a start. They go to app/prebuilt/arm64-v8a. As in Bannerlator.
 name: fossilize
 on:
-  push: { paths: ['.github/workflows/fossilize.yml'], branches: ['feat/**'] }
+  push: { paths: ['.github/workflows/fossilize.yml', 'native/fossilize/**'], branches: ['feat/**', 'fix/**'] }
   workflow_dispatch:
 permissions: { contents: read }
 env:
@@ -12,10 +12,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@v4
+        with: { path: dg }
       - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ninja-build cmake
       - name: Build
         run: |
           git clone -q https://github.com/ValveSoftware/Fossilize.git fossilize && cd fossilize && git checkout -q $COMMIT && git submodule update -q --init --recursive
+          # A pipeline that is not recorded left its handle with the one before it: links went to the wrong shaders (DiRT Showdown),
+          # and the builder crashed in the driver over them. With a test.
+          git apply ../dg/native/fossilize/forget.patch
+          cmake -S . -B host -G Ninja -DCMAKE_BUILD_TYPE=Debug -DFOSSILIZE_LAYER=OFF -DFOSSILIZE_CLI=OFF > /dev/null
+          ninja -C host forget-test fossilize-test > /dev/null
+          ./host/test/forget-test
+          ./host/test/fossilize-test > /dev/null
           # Built for Android it asks system properties, which an app cannot set; games here have an environment as on Linux.
           sed -i 's/^#ifdef ANDROID$/#if defined(ANDROID) \&\& !defined(BY_ENVIRONMENT)/; s/^#ifndef ANDROID$/#if !defined(ANDROID) || defined(BY_ENVIRONMENT)/' layer/instance.cpp
           test "$(grep -c BY_ENVIRONMENT layer/instance.cpp)" -ge 3
