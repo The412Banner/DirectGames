@@ -3,6 +3,10 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
+## 2027-01-01 — #43 joined with main (test/pr43-main, not merged)
+BJDB331's "missing Windows components are found and kept by themselves", by hand onto 0.8.9's StartWatch. Two gaps of the second start closed: the first one's loading bar could take its loading screen away, and its vibration had no port to listen on. App run 53178444662, all tests green.
+Seen on the Odin 3 Portal (hidden screen) with a program that shows 45 pictures and then falls over without .NET: before, it just closed; now the loading screen comes back, the second start runs, components.txt is written, the third start has .NET at once. Cancel in the first and in the second start ends it for good. A crash with nothing missing is not started again. Vibration only as far as the port (no controller used); no real game tried.
+
 ## 2027-01-01 — Pull requests #40 and #42 MERGED, #41 closed (12:49 PM EST, the owner's word; not released)
 Main before: refs/backup/20270101/main-before-prs-40-42. Tested together as test/prs-40-42 (app run 53165269957, all tests green), installed on the Odin 3 Portal.
 - **#40** (MGamer404): Microsoft's own xinput1_3.dll beside a game or in its bin folders is put aside as .own, so that the app's Direct controller is found. Seen here only to do no harm: Counter-Strike: Source, 35 min online with sticks and buttons, loads XInput1_4. That it helps Portal 2 is the author's finding.
