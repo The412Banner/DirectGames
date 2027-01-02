@@ -24,6 +24,7 @@ import com.directgames.core.Details
 import com.directgames.core.GameEntry
 import com.directgames.core.Mods
 import com.directgames.core.Nexus
+import com.directgames.core.NexusSign
 import com.directgames.core.Words
 import com.directgames.stores.Shelf
 import kotlinx.coroutines.Dispatchers
@@ -72,9 +73,42 @@ internal fun NexusAccount(activity: MainActivity, onClose: () -> Unit) {
 /** Everything a page shows and what stands in its fields. */
 private const val FIELDS = "(document.body ? document.body.innerText : '') + '\\n' + Array.from(document.querySelectorAll('input,textarea')).filter(x => x.type != 'password').map(x => x.value).join('\\n')"
 
+/** Signing in on the site's own page inside the app, in the browser that later shows the download's page, too. Nothing on the page is read; the app only hears where it leads back to. */
+@Composable
+private fun NexusInside(activity: MainActivity, onClose: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(true) }
+    var over by remember { mutableStateOf(false) }
+    val page by produceState<String?>(null) { value = withContext(Dispatchers.IO) { runCatching { NexusSign.begin() }.getOrNull() } }
+    fun back(link: String) {
+        over = true; busy = true
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { NexusSign.finish(link); Nexus.load(activity) } }
+            r.onSuccess { onDone() }.onFailure { Toast.makeText(activity, Words.of(it.message ?: "That did not work"), Toast.LENGTH_LONG).show(); onClose() }
+        }
+    }
+    Sheet(Nexus.TITLE, onClose, scroll = false) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        page?.let { StorePage(it, null, false, "''", Modifier.fillMaxWidth().heightIn(min = 300.dp).weight(1f).clip(RoundedCornerShape(16.dp)), { b -> if (!over) busy = b }, { url, _ -> if (!over && url.startsWith(NexusSign.BACK + "?")) back(url) }, own = BROWSER) }
+    }
+}
+
+/** Signing in with the phone's browser, which comes back by itself ([NexusBack]). */
+@Composable
+private fun NexusBrowser(activity: MainActivity, onClose: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    fun go() { scope.launch {
+        val r = withContext(Dispatchers.IO) { runCatching { NexusSign.begin() } }.mapCatching { activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addCategory(android.content.Intent.CATEGORY_BROWSABLE)) }
+        if (r.isFailure) Toast.makeText(activity, Words.of("That did not work"), Toast.LENGTH_LONG).show()
+    } }
+    LaunchedEffect(Nexus.signedIn) { if (Nexus.signedIn) onDone() }
+    Sheet(Nexus.TITLE, onClose, bottom = { PillButton("Sign in", main = true) { go() } }) { Text("Mods for your games", Modifier.padding(12.dp), color = Color.White) }
+}
+
 /** The site's own pages: signing in, and then its page with the user's key, which is taken from there or from the clipboard. */
 @Composable
 internal fun NexusSignIn(activity: MainActivity, onClose: () -> Unit, onDone: () -> Unit) {
+    if (NexusSign.ready) { if (NexusSign.inside) NexusInside(activity, onClose, onDone) else NexusBrowser(activity, onClose, onDone); return }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val tried = remember { HashSet<String>() }

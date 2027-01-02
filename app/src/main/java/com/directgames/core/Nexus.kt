@@ -3,7 +3,6 @@ package com.directgames.core
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.directgames.stores.Vault
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -50,27 +49,27 @@ object Nexus {
     // ---- who is signed in
 
     private var version = ""
-    private val vault by lazy { Vault("nexus") }
+    private val vault get() = NexusSign
     var account by mutableStateOf<String?>(null); private set
     var pays by mutableStateOf(false); private set
 
     /** Reads what is kept; not for the main thread. */
-    fun load(c: android.content.Context? = null) { c?.let { version = it.packageManager.getPackageInfo(it.packageName, 0).versionName.orEmpty() }; val v = vault.read(); account = v.optString("name").ifEmpty { null }; pays = v.optBoolean("pays") }
+    fun load(c: android.content.Context? = null) { c?.let { version = it.packageManager.getPackageInfo(it.packageName, 0).versionName.orEmpty() }; val v = vault.read(); account = v.optString("name").takeIf { it.isNotEmpty() && v.has(if (NexusSign.ready) "access" else "key") }; pays = v.optBoolean("pays") }
     val signedIn get() = account != null
-    /** What must not be in a log: the name and the key. */
-    fun own(): List<String> = vault.read().let { v -> listOf(v.optString("name"), v.optString("key")) }.filter { it.isNotEmpty() }
+    /** What must not be in a log: the name, the key and what a sign-in gave. */
+    fun own(): List<String> = vault.read().let { v -> listOf("name", "key", "access", "refresh").map { v.optString(it) } }.filter { it.isNotEmpty() }
 
     /** Keys are long and have no spaces; [text] may be all of a page. The newer ones consist of three parts. */
     fun keys(text: String): List<String> = Regex("""[A-Za-z0-9+/=_-]{60,600}""").findAll(text).map { it.value }.filter { k -> k.any { it.isDigit() } && k.any { it.isUpperCase() } && k.any { it.isLowerCase() } }.distinct().sortedByDescending { "--" in it }.take(4).toList()
 
-    /** Takes the user's key if the site knows it. */
+    /** Takes the user's key if the site knows it. Only for testers, as long as the app is not registered. */
     fun signIn(key: String): Boolean {
         val o = try { JSONObject(ask("$OLD/users/validate.json", null, mapOf("apikey" to key))) } catch (_: SignedOut) { return false }
         vault.write(JSONObject().put("key", key).put("name", o.getString("name")).put("pays", o.optBoolean("is_premium")))
         load(); return true
     }
 
-    fun signOut() { vault.write(JSONObject()); load() }
+    fun signOut() { if (NexusSign.ready) NexusSign.out() else vault.write(JSONObject()); load() }
 
     // ---- looking around
 
@@ -151,11 +150,18 @@ object Nexus {
         Link(d.lowercase(), m.toInt(), f.toInt(), v["key"], v["expires"])
     }
 
+    /** Asks as the user who is signed in, and once more if the sign-in had to be renewed. */
+    private fun known(what: (Map<String, String>) -> String): String {
+        if (!NexusSign.ready) return what(mapOf("apikey" to vault.read().optString("key").ifEmpty { throw SignedOut() }))
+        fun show(t: String) = mapOf("Authorization" to "Bearer $t")
+        val t = NexusSign.token()
+        return try { what(show(t)) } catch (_: SignedOut) { what(show(NexusSign.token(refused = t))) }
+    }
+
     /** Where the file lies; without [Link.key] only for those who pay. */
     fun address(l: Link): String {
-        val key = vault.read().optString("key").ifEmpty { throw SignedOut() }
         val more = if (l.key != null && l.expires != null) "?key=${java.net.URLEncoder.encode(l.key, "UTF-8")}&expires=${java.net.URLEncoder.encode(l.expires, "UTF-8")}" else ""
-        val a = JSONArray(ask("$OLD/games/${l.domain}/mods/${l.mod}/files/${l.file}/download_link.json$more", null, mapOf("apikey" to key)))
+        val a = JSONArray(known { ask("$OLD/games/${l.domain}/mods/${l.mod}/files/${l.file}/download_link.json$more", null, it) })
         return (0 until a.length()).map { a.getJSONObject(it).getString("URI") }.firstOrNull { it.startsWith("https://") } ?: throw IOException("Nexus Mods gave no file")
     }
 
@@ -205,14 +211,14 @@ object Nexus {
         return mod(o.optJSONObject("mod") ?: return null) to p
     }
 
+    /** The site asks programs to say who they are. */
+    internal fun names() = mapOf("User-Agent" to "DirectGames/$version (Android)", "Application-Name" to "DirectGames", "Application-Version" to version)
+
     private fun connect(url: String, text: String?, headers: Map<String, String>): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000; c.readTimeout = 30_000
-            // The site asks programs to say who they are.
-            c.setRequestProperty("User-Agent", "DirectGames/$version (Android)")
-            c.setRequestProperty("Application-Name", "DirectGames"); c.setRequestProperty("Application-Version", version)
-            for ((k, v) in headers) c.setRequestProperty(k, v)
+            for ((k, v) in names() + headers) c.setRequestProperty(k, v)
             if (text != null) { c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(text.toByteArray()) } }
             return when (val code = c.responseCode) {
                 200, 201 -> c.inputStream.use { it.readBytes().decodeToString() }

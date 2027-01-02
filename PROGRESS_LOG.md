@@ -3,6 +3,11 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
+## 2027-01-02 5:12 AM EST — Nexus Mods: the sign-in for registered apps (feat/nexus-oauth, not on main)
+- Why: Nexus Mods answered at 5:05 AM: confirm the API policy, choose a way, "have a build ready with the base framework of your chosen API method". Chosen: OAuth 2 with PKCE.
+- Built: core/NexusSign.kt (begin, finish, renew, revoke; no secret), the site's page inside the app (the owner wants it in the UI), a browser way with ui/NexusBack.kt in reserve. Downloads send "Authorization: Bearer" once NexusSign.client is set; until then testers use their key as before.
+- Open: the client ID from Nexus Mods, then one line in NexusSign.client; asked them whether the page inside the app is fine.
+
 ## 2027-01-02 — GTA V Enhanced: "Verifying game ownership failed" (fix/gta5-enhanced)
 - Seen on the Red Magic 12 Pro, first start of Steam 3240220 with BattlEye (0.9.1): 60 pictures a second up to the legal text, signed in at Rockstar ("Sign in complete: online"), then "Activation error".
 - Cause: Enhanced has the number of the older GTA V (11), but a platform of its own: title.rgl says rosPlatform "pcrosalt". Our pass for the game (GetTitleAccessToken2) was always asked for platform 8, "pcros". Rockstar's own socialclub.dll calls 22 "pcrosalt" and all others "pcros".
