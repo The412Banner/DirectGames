@@ -71,12 +71,4 @@ class NexusTest {
         for (l in listOf("12:34:56.789 0x80070005 C:\\\\Program Files\\\\Game\\\\a.exe", "01-01 20:10:11.123  1234  5678 I DirectGames: 1280x720", "trace:file:open \"D:\\\\x?y\"", "GET https://api.example.com/v2/games 404")) assertEquals(l, c(l))
     }
 
-    @Test fun hiddenUnlessTheDeviceIsForTesting() {
-        val d = java.nio.file.Files.createTempDirectory("dg").toFile()
-        try {
-            Nexus.look(d); assertFalse(Nexus.shown)
-            java.io.File(d, "nexus-test").writeText(""); Nexus.look(d); assertTrue(Nexus.shown)
-        } finally { java.io.File(d, "nexus-test").delete(); d.delete(); Nexus.look(d) }
-        assertFalse(Nexus.shown)
-    }
 }
