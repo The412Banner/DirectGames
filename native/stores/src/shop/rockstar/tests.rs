@@ -109,7 +109,12 @@ fn title(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
 fn a_game_says_who_it_is() {
     let (d, g) = title("rs-title");
     let t = game::look(&g, &g.join("PlayGTAV.exe")).unwrap();
-    assert_eq!((t.id.as_str(), t.number, t.exe.clone()), ("gta5", 11, g.join("GTA5.exe")));
+    assert_eq!((t.id.as_str(), t.number, t.platform, t.exe.clone()), ("gta5", 11, 8, g.join("GTA5.exe")));
+    // GTA V Enhanced has the same number and another platform.
+    std::fs::write(g.join("GTA5_Enhanced.exe"), "MZ").unwrap();
+    std::fs::write(g.join("title.rgl"), game::seal(&json!({ "titleId": "gta5_gen9", "rosTitleId": 11, "rosPlatform": "pcrosalt", "principalFileName": "GTA5_Enhanced.exe" }))).unwrap();
+    let t = game::look(&g, &g.join("PlayGTAV.exe")).unwrap();
+    assert_eq!((t.id.as_str(), t.number, t.platform, t.exe.clone()), ("gta5_gen9", 11, 22, g.join("GTA5_Enhanced.exe")));
     assert_eq!(game::look(&d, &d.join("other.exe")), None);
     std::fs::write(g.join("title.rgl"), b"RGLMxxxx").unwrap();
     assert_eq!(game::look(&g, &g.join("GTA5.exe")), None);

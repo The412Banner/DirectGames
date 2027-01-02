@@ -60,7 +60,7 @@ impl Rockstar {
         let log = |t: String| if !to.as_os_str().is_empty() { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&to) { let _ = writeln!(f, "app: {t}"); } };
         let (root, exe, prefix) = (PathBuf::from(text(a, "root")), PathBuf::from(text(a, "exe")), PathBuf::from(text(a, "prefix")));
         let g = game::look(&root, &exe).ok_or_else(|| says("The game did not start"))?;
-        log(format!("{} is {}, program {}", g.id, g.number, g.exe.file_name().unwrap_or_default().to_string_lossy()));
+        log(format!("{} is {} on {}, program {}", g.id, g.number, g.platform, g.exe.file_name().unwrap_or_default().to_string_lossy()));
 
         let social = PathBuf::from(text(a, "parts")).join("rockstar/social");
         let own = ["Redistributables", "Installers"].iter().find_map(|d| super::find(&g.folder, &format!("{d}/Social-Club-Setup.exe")));
@@ -73,7 +73,7 @@ impl Rockstar {
         log(format!("the account has: {}", have.join(", ")));
         let owns = have.contains(&g.id);
         // The sign-in is the launcher's own; the game wants one that is made out for it.
-        let pass = self.me.for_title(g.number);
+        let pass = self.me.for_title(g.number, g.platform);
         log(format!("pass for the game: {}", match &pass { Ok(_) => "made out".into(), Err(e) => e.to_string() }));
 
         let t = self.me.ticket()?;

@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Game { /// Rockstar's short name ("gta5") and number.
-    pub id: String, pub number: u32, /// The program itself, not the one that calls the launcher.
+    pub id: String, pub number: u32, /// Which of Rockstar's platforms it is made for: a pass for another one is good for nothing.
+    pub platform: u32, /// The program itself, not the one that calls the launcher.
     pub exe: PathBuf, /// Below SOFTWARE\.
     pub key: String, pub folder: PathBuf }
 
@@ -21,13 +22,17 @@ fn text(b: &[u8]) -> Option<Value> {
     serde_json::from_str(std::str::from_utf8(&clear[..end]).ok()?.trim_start_matches('\u{feff}')).ok()
 }
 
+/// The numbers of these names, as Rockstar's own part (socialclub.dll) has them: the second is for games that are on
+/// the PC twice, such as GTA V Enhanced beside the older GTA V.
+fn platform(name: &str) -> u32 { if name.eq_ignore_ascii_case("pcrosalt") { 22 } else { 8 } }
+
 fn read(file: &Path) -> Option<Game> {
     let v = text(&fs::read(file).ok()?)?;
     let folder = file.parent()?.to_path_buf();
     let id = v["titleId"].as_str().filter(|i| !i.is_empty() && i.len() < 65 && i.starts_with(|c: char| c.is_ascii_lowercase()) && i.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_'))?.to_string();
     let number = v["rosTitleId"].as_u64().or_else(|| v["rosTitleId"].as_str()?.parse().ok()).filter(|n| (1..=65535).contains(n))? as u32;
     let exe = super::super::find(&folder, v["principalFileName"].as_str().filter(|e| !e.is_empty() && !e.contains(':') && !e.contains(".."))?)?;
-    Some(Game { id, number, exe, key: v["installFolderRegKey"].as_str().unwrap_or_default().replace('/', "\\"), folder })
+    Some(Game { id, number, platform: platform(v["rosPlatform"].as_str().unwrap_or_default()), exe, key: v["installFolderRegKey"].as_str().unwrap_or_default().replace('/', "\\"), folder })
 }
 
 /// Looks beside `exe` and in the folders above it, as far as `root`.

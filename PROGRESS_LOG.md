@@ -3,6 +3,12 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
+## 2027-01-02 — GTA V Enhanced: "Verifying game ownership failed" (fix/gta5-enhanced)
+- Seen on the Red Magic 12 Pro, first start of Steam 3240220 with BattlEye (0.9.1): 60 pictures a second up to the legal text, signed in at Rockstar ("Sign in complete: online"), then "Activation error".
+- Cause: Enhanced has the number of the older GTA V (11), but a platform of its own: title.rgl says rosPlatform "pcrosalt". Our pass for the game (GetTitleAccessToken2) was always asked for platform 8, "pcros". Rockstar's own socialclub.dll calls 22 "pcrosalt" and all others "pcros".
+- Fix: the platform is read from title.rgl; rockstar.log names it. Not proven in the game yet.
+- Nothing else is needed for the list at the start: BattlEye.split has 3240220, the program with BattlEye is found by its name (GTA5_Enhanced_BE.exe).
+
 ## 2027-01-01 8:44 PM EST — Nexus Mods stays visible on the owner's devices (feat/nexus-tester-mark)
 - Why: the owner wants his own copy to always have it until Nexus Mods has answered; a separate app would lose it with the next update.
 - Built: Nexus.look reads a file "nexus-test" in the app's own folder (only the app and root can write there); for everybody else nothing changes.

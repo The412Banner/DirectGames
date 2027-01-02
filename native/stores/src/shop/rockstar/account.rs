@@ -181,8 +181,8 @@ impl Account {
     }
 
     /// The answer to a sign-in that is made out for one game.
-    pub fn for_title(&self, number: u32) -> Res<String> {
-        let a = self.ask("app.asmx/GetTitleAccessToken2", &[("titleId", &number.to_string()), ("platformId", "8")])?;
+    pub fn for_title(&self, number: u32, platform: u32) -> Res<String> {
+        let a = self.ask("app.asmx/GetTitleAccessToken2", &[("titleId", &number.to_string()), ("platformId", &platform.to_string())])?;
         let pass = word(&a, "Result");
         if pass.is_empty() { return Err(says("The store gave an answer we do not understand")); }
         let n = self.ask("auth.asmx/ExchangeTitleAccessToken", &[("titleAccessToken", &pass), ("payload", "")])?;
