@@ -6,7 +6,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 ## 2027-01-02 — GTA V Enhanced: "Verifying game ownership failed" (fix/gta5-enhanced)
 - Seen on the Red Magic 12 Pro, first start of Steam 3240220 with BattlEye (0.9.1): 60 pictures a second up to the legal text, signed in at Rockstar ("Sign in complete: online"), then "Activation error".
 - Cause: Enhanced has the number of the older GTA V (11), but a platform of its own: title.rgl says rosPlatform "pcrosalt". Our pass for the game (GetTitleAccessToken2) was always asked for platform 8, "pcros". Rockstar's own socialclub.dll calls 22 "pcrosalt" and all others "pcros".
-- Fix: the platform is read from title.rgl; rockstar.log names it. Not proven in the game yet.
+- Fix: the platform is read from title.rgl; rockstar.log names it ("gta5_gen9 is 11 on 22"). Proven in the game by the owner: main menu, then Story Mode with Steam and with "Rockstar only". App run 53258887806 all green.
+- Its stop with ERR_GFX_STATE in the first mission was the driver (Banners-Turnip, a buffer used again lost its address; fixed there, proven: 22 minutes, 62,769 pictures, no chip error). The driver in 0.9.1 still has it.
+- Open: GTA Online with Enhanced is not tried past the activation; the game hangs when it is quit from its own menu (the side menu closes it), most likely inside FEX.
 - Nothing else is needed for the list at the start: BattlEye.split has 3240220, the program with BattlEye is found by its name (GTA5_Enhanced_BE.exe).
 
 ## 2027-01-01 8:44 PM EST — Nexus Mods stays visible on the owner's devices (feat/nexus-tester-mark)
