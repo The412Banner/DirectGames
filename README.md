@@ -342,7 +342,7 @@ One tap packs them for a bug report, in a game's options (Game > Share log), in 
 - everything behind the `?` of a web link, such as the keys of downloads, and cookies
 - Steam numbers and account numbers (the middle is hidden)
 - mail addresses
-- the phone's own network addresses, at home and on the internet, its serial number and the numbers of its network parts
+- the phone's own network addresses, at home and on the internet, its serial number and the addresses of its network parts
 
 File paths, times, game numbers and error codes stay, because they are what a log is read for. A path can contain a name you gave a folder, so have a look if that matters to you.
 
