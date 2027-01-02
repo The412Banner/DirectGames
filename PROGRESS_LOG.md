@@ -3,7 +3,7 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
-## 2027-01-02 5:30 AM EST — Nexus Mods for everybody without signing in (release/0.9.2; NOT to be released before Nexus Mods says yes)
+## 2027-01-02 5:23 AM EST — Nexus Mods for everybody without signing in (release/0.9.2; NOT to be released before Nexus Mods says yes)
 - Owner, 5:16 and 5:19 AM: two versions: one now that needs no approval, and the full one inside the app; "build both, version 1 install it and prep for a release", "version 2, build and save to downloads folder".
 - Version 1 (Nexus.full = false): the list, search, pictures and a mod's page for everybody (GraphQL, which Nexus Mods allows without registering when an app loads no files); a file opens the site's page in the phone's browser, NexusGet finds it among the downloads (new, and the mod's number in its name or the size of one of its files; or the very same one from before) and installs it. What is waited for is kept in nexus-wait.json, in case Android ends the app meanwhile.
 - Version 2 (Nexus.full): as it was, inside the app; with NexusSign.client the sign-in is OAuth, without it the key of a tester.
