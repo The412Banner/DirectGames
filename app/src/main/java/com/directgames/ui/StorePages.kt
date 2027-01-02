@@ -124,7 +124,7 @@ fun StoresPage(activity: MainActivity, onGames: (StoreId) -> Unit) {
                 if (s == StoreId.STEAM && account != null) Cog { connection = true }
             }
         }
-        if (Nexus.shown) NexusRow { nexus = true }
+        if (Nexus.full) NexusRow { nexus = true }
     }
     if (nexus) NexusAccount(activity) { nexus = false }
     friends?.let { FriendsSheet(it) { friends = null } }

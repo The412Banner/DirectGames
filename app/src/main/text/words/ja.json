@@ -114,6 +114,7 @@
 "Sign in. Then ask for your Personal API Key at the end of the page, and copy it.": "サインインし、ページの最後でPersonal API Keyを申請してコピーしてください。",
 "Sort by": "並べ替え",
 "Tap the slow download on this page. The app does the rest.": "このページの低速ダウンロードをタップしてください。あとはアプリが行います。",
+"Download the file on the page that opens, then come back. The app installs it by itself.": "開いたページでファイルをダウンロードしてから戻ってください。アプリが自動でインストールします。",
 "This archive cannot be read": "このアーカイブは読み込めません",
 "This archive has a password": "このアーカイブにはパスワードがあります",
 "This is no key": "これはキーではありません",

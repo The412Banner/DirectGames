@@ -443,7 +443,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
         rule.onNodeWithText("✕").performClick(); rule.waitForIdle()
         for (n in listOf("dinput8.dll", "version.dll", "scripts/Widescreen.asi")) File(dir, n).apply { parentFile!!.mkdirs(); writeText("x") }
         com.directgames.core.Mods.add(exe, File(dir.parentFile, "Carbon HD.zip").also { f -> java.util.zip.ZipOutputStream(f.outputStream()).use { z -> z.putNextEntry(java.util.zip.ZipEntry("tracks/a.bun")); z.write(1) } })
-        rule.onNodeWithText("Mods").performClick(); until("dinput8.dll"); until("Carbon HD"); rule.onNodeWithText("Nexus Mods").assertDoesNotExist()
+        rule.onNodeWithText("Mods").performClick(); until("dinput8.dll"); until("Carbon HD")
         rule.onNodeWithText("version.dll").performScrollTo().performClick(); rule.waitUntil(10_000) { File(dir, "version.dll.off").isFile }; until("Off"); shot("mods")
         rule.onNodeWithText("Use mods").performScrollTo().performClick(); rule.waitUntil(10_000) { !File(dir, "dinput8.dll").exists() && !File(dir, "scripts/Widescreen.asi").exists() }
         rule.waitForIdle(); rule.onNodeWithText("Use mods").performScrollTo().performClick(); rule.waitUntil(10_000) { File(dir, "dinput8.dll").isFile && File(dir, "scripts/Widescreen.asi").isFile }; assertFalse(File(dir, "version.dll").exists())
@@ -456,9 +456,8 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
     @Test fun `mods of Nexus Mods can be looked through without an account`() {
         val dir = File(Paths.files.parentFile, "carbon").apply { deleteAll(); mkdirs() }
         val g = GameEntry("g9", "Need for Speed Carbon", File(dir, "nfsc.exe").apply { writeText("x") }.path, lastPlayed = 9, artDate = Long.MAX_VALUE)
-        val asked = java.util.Collections.synchronizedList(ArrayList<String>()); val before = Nexus.ask
+        val asked = java.util.Collections.synchronizedList(ArrayList<String>()); val before = Nexus.ask; val places = com.directgames.core.NexusGet.places
         fun mod(i: Int, n: String) = """{"modId":$i,"name":"$n","summary":"Widescreen, new textures and a longer view.","author":"Somebody","version":"1.$i","downloads":${i * 12345},"endorsements":${i * 321},"thumbnailUrl":null,"pictureUrl":null,"updatedAt":"2026-12-0${i}T10:00:00Z"}"""
-        Nexus.shown = true
         Nexus.ask = { url, text, _ ->
             val t = text.orEmpty(); asked += "$url $t"
             if ("games(" in t) """{"data":{"games":{"nodes":[{"id":3972,"name":"Need for Speed: Carbon","domainName":"needforspeedcarbon","modCount":55}]}}}"""
@@ -470,7 +469,15 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             rule.onNodeWithText("Mods").performClick(); until("No mods found"); rule.onNodeWithText("Nexus Mods").performClick(); until("Need for Speed Carbon Redux"); shot("nexus")
             rule.onNodeWithText("Need for Speed: Carbon").assertExists(); rule.onNodeWithText("More").assertExists(); assertTrue(asked.none { "adultContent\":[{\"value\":false" !in it && "mods(filter" in it })
             rule.onNodeWithText("Need for Speed Carbon Redux").performClick(); until("Redux full 3.0"); shot("nexus-mod"); rule.onNodeWithText("Mod Menu").assertExists(); rule.onNodeWithText("Redux\nAll & more").assertExists(); rule.onAllNodesWithText("Old", substring = true).assertCountEquals(0)
-        } finally { Nexus.ask = before; Nexus.shown = false }
+            // Loaded with the phone's browser: the app finds the file and installs it.
+            val down = File(dir.parentFile, "down").apply { deleteAll(); mkdirs() }; com.directgames.core.NexusGet.places = { listOf(down) }
+            rule.onNodeWithText("Redux full 3.0").performScrollTo().performClick(); until("Download the file on the page that opens, then come back. The app installs it by itself."); shot("nexus-get")
+            var opened: String? = null
+            rule.waitUntil(10_000) { scene.onActivity { a -> org.robolectric.Shadows.shadowOf(a.application).nextStartedActivity?.let { opened = it.dataString } }; opened != null }; assertEquals("https://www.nexusmods.com/needforspeedcarbon/mods/1?tab=files&file_id=7", opened)
+            java.util.zip.ZipOutputStream(File(down, "Redux-1-3-0-1700000000.zip").outputStream()).use { z -> z.putNextEntry(java.util.zip.ZipEntry("scripts/redux.asi")); z.write(5) }
+            rule.waitUntil(20_000) { File(dir, "scripts/redux.asi").isFile }; until("Need for Speed Carbon Redux"); rule.onNodeWithText("Use mods").assertExists(); shot("nexus-there")
+            val a = com.directgames.core.Mods.added(File(dir, "nfsc.exe")).single(); assertEquals(listOf(7, 1), listOf(a.nexus!!.getInt("file"), a.nexus!!.getInt("mod")))
+        } finally { Nexus.ask = before; com.directgames.core.NexusGet.places = places }
     }
 
     @Test fun `a search without a result leads back to the games`() {

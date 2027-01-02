@@ -114,6 +114,7 @@
 "Sign in. Then ask for your Personal API Key at the end of the page, and copy it.": "请登录，然后在页面底部申请 Personal API Key 并复制。",
 "Sort by": "排序方式",
 "Tap the slow download on this page. The app does the rest.": "点按此页面上的慢速下载，其余由应用完成。",
+"Download the file on the page that opens, then come back. The app installs it by itself.": "在打开的页面下载文件，然后返回。应用会自动安装。",
 "This archive cannot be read": "无法读取此压缩包",
 "This archive has a password": "此压缩包有密码",
 "This is no key": "这不是密钥",

@@ -114,6 +114,7 @@
 "Sign in. Then ask for your Personal API Key at the end of the page, and copy it.": "Kirjaudu sisään. Pyydä sitten Personal API Key sivun lopusta ja kopioi se.",
 "Sort by": "Järjestys",
 "Tap the slow download on this page. The app does the rest.": "Napauta tämän sivun hidasta latausta. Sovellus hoitaa loput.",
+"Download the file on the page that opens, then come back. The app installs it by itself.": "Lataa tiedosto avautuvalta sivulta ja palaa sitten takaisin. Sovellus asentaa sen itse.",
 "This archive cannot be read": "Tätä arkistoa ei voi lukea",
 "This archive has a password": "Tässä arkistossa on salasana",
 "This is no key": "Tämä ei ole avain",

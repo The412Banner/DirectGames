@@ -40,8 +40,10 @@ object Nexus {
     /** Only tests change it: address, sent text, headers. */
     internal var ask: (String, String?, Map<String, String>) -> String = ::connect
 
-    /** Off until Nexus Mods has registered the app; then nothing of it is shown or asked. Files people load there themselves go in over "Add". */
+    /** On the developer's devices, see [look]. */
     var shown = false; internal set
+    /** Whether mods are loaded inside the app, which needs a sign-in. Nexus Mods wants apps registered for that; until then everybody else looks around here and loads with the phone's browser ([NexusGet]). */
+    val full get() = shown || NexusSign.ready
 
     /** On the developer's own devices a file says that it is shown for testing. It lies where only the app and root can write, and stays when the app is updated. */
     fun look(files: File) { shown = File(files, "nexus-test").isFile }
@@ -180,10 +182,15 @@ object Nexus {
             // Newer files of the site have no ending in their name, so the file itself is asked.
             here = File(room, "mod." + (kind(to) ?: throw IOException("This kind of file cannot be used here")))
             if (!to.renameTo(here)) throw IOException("That did not work")
-            Mods.add(exe, here, mod.name, JSONObject().put("game", g.domain).put("id", g.id).put("mod", mod.id).put("file", pack.id).put("version", pack.version).put("date", pack.date).put("name", pack.name))
-            // The one before goes only when the new one is in its place.
-            if (old != null) Mods.remove(exe, old)
+            put(exe, g, mod.id, mod.name, pack, here, old)
         } finally { to.delete(); here.delete() }
+    }
+
+    /** Puts [f], which is [pack] of a mod, into the game, and writes down where it came from. */
+    fun put(exe: File, g: Game, mod: Int, name: String, pack: Pack, f: File, old: Mods.Added?) {
+        Mods.add(exe, f, name, JSONObject().put("game", g.domain).put("id", g.id).put("mod", mod).put("file", pack.id).put("version", pack.version).put("date", pack.date).put("name", pack.name))
+        // The one before goes only when the new one is in its place.
+        if (old != null) Mods.remove(exe, old)
     }
 
     /** What kind of archive [f] is, read from its first bytes. */

@@ -24,6 +24,7 @@ import com.directgames.core.Details
 import com.directgames.core.GameEntry
 import com.directgames.core.Mods
 import com.directgames.core.Nexus
+import com.directgames.core.NexusGet
 import com.directgames.core.NexusSign
 import com.directgames.core.Words
 import com.directgames.stores.Shelf
@@ -208,7 +209,7 @@ private fun ModRow(m: Nexus.Mod, here: Boolean, onOpen: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Name(m.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Name(m.about.replace('\n', ' '), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-            Name("♥ ${short(m.likes)}   ↓ ${short(m.loads)}", color = Color.White.copy(alpha = 0.6f), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+            Name("${m.author}   ♥ ${short(m.likes)}   ↓ ${short(m.loads)}", color = Color.White.copy(alpha = 0.6f), maxLines = 1, style = MaterialTheme.typography.labelSmall)
         }
         if (here) Text("✓", Modifier.padding(end = 6.dp), color = Cyan, fontWeight = FontWeight.Bold)
     }
@@ -216,7 +217,7 @@ private fun ModRow(m: Nexus.Mod, here: Boolean, onOpen: () -> Unit) {
 
 /** One mod: what it is, what it needs, and its files. */
 @Composable
-internal fun NexusModSheet(g: Nexus.Game, m: Nexus.Mod, added: List<Mods.Added>, onClose: () -> Unit, onOther: (Nexus.Mod) -> Unit, onInstall: (Nexus.Pack) -> Unit) {
+internal fun NexusModSheet(g: Nexus.Game, m: Nexus.Mod, added: List<Mods.Added>, onClose: () -> Unit, onOther: (Nexus.Mod) -> Unit, onInstall: (Nexus.Pack, List<Nexus.Pack>) -> Unit) {
     val scope = rememberCoroutineScope()
     var again by remember { mutableIntStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -232,7 +233,7 @@ internal fun NexusModSheet(g: Nexus.Game, m: Nexus.Mod, added: List<Mods.Added>,
         if (p.files.isEmpty()) Text("No files", Modifier.padding(horizontal = 12.dp), color = Color.White)
         for (f in p.files) {
             val here = added.any { it.nexus?.optInt("file") == f.id }
-            Line(listOf(f.name, f.version).filter { it.isNotEmpty() && (it == f.name || it !in f.name) }.joinToString(" "), if (here) "Installed" else size(f.bytes), chosen = here, id = "file ${f.id}", note = f.about.lineSequence().firstOrNull { it.isNotBlank() }) { if (!here) onInstall(f) }
+            Line(listOf(f.name, f.version).filter { it.isNotEmpty() && (it == f.name || it !in f.name) }.joinToString(" "), if (here) "Installed" else size(f.bytes), chosen = here, id = "file ${f.id}", note = f.about.lineSequence().firstOrNull { it.isNotBlank() }) { if (!here) onInstall(f, p.files) }
         }
         if (p.needs.isNotEmpty()) {
             Heading("Needs these")
@@ -261,6 +262,33 @@ internal fun NexusButtonSheet(g: Nexus.Game, mod: Nexus.Mod, pack: Nexus.Pack, o
             val l = Nexus.link(url)
             if (!over && l != null && l.mod == mod.id) { over = true; onLink(l) }
         }, own = BROWSER)
+    }
+}
+
+/** Opens [url] in the phone's browser. */
+internal fun browse(activity: MainActivity, url: String) {
+    runCatching { activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addCategory(android.content.Intent.CATEGORY_BROWSABLE)) }
+        .onFailure { Toast.makeText(activity, Words.of("That did not work"), Toast.LENGTH_LONG).show() }
+}
+
+/** Waits for the file that is loaded in the phone's browser, and hands it over once it is complete. */
+@Composable
+internal fun NexusGetSheet(activity: MainActivity, w: NexusGet.Wait, onClose: () -> Unit, onFile: (File, Nexus.Pack) -> Unit) {
+    var picking by remember { mutableStateOf(false) }
+    LaunchedEffect(w) {
+        var last = ""; var same = 0
+        while (true) {
+            val f = withContext(Dispatchers.IO) { runCatching { NexusGet.find(w) }.getOrNull() }
+            // One whose size is not known may still be written to.
+            same = if (f != null && "$f" == last) same + 1 else 0; last = "$f"
+            if (f != null && !picking && (f.whole || same >= 4)) { onFile(f.file, f.pack ?: w.pack); return@LaunchedEffect }
+            kotlinx.coroutines.delay(1000)
+        }
+    }
+    if (picking) { FilePicker("Choose a file", { picking = false }, folder = false, accept = Mods::fits) { f -> onFile(f, w.pack) }; return }
+    Sheet(w.name, onClose, bottom = { PillButton("Choose a file") { picking = true }; PillButton("Open", main = true) { browse(activity, NexusGet.page(w)) } }) {
+        Text("Download the file on the page that opens, then come back. The app installs it by itself.", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = Color.White)
+        LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
     }
 }
 
