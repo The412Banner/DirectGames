@@ -8,13 +8,13 @@ use std::sync::Arc;
 use ash::vk;
 
 use crate::controls;
-use crate::engine::{DeviceRefs, Host};
+use crate::engine::{DeviceFeatureConfig, DeviceRefs, Host};
 use crate::gputime::GpuTimer;
 use crate::log::fglog;
 use crate::pacing::{period_from_hz, PresentTarget, QueueGuard, RateMeter, TimelinePacer, VsyncTimeline};
 use crate::ring::Ring;
 use crate::vkutil::image_barrier;
-use crate::{engine_name, ENGINE_LSFG, ENGINE_WFG, ENGINE_WINFG, MAX_GENERATIONS};
+use crate::{engine_name, ENGINE_LSFG, ENGINE_WFG, ENGINE_WINFG, ENGINE_ZEROFG, MAX_GENERATIONS};
 
 const RING_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 const FP16: vk::Format = vk::Format::R16G16B16A16_SFLOAT;
@@ -33,20 +33,22 @@ pub struct DeviceFeatureChain {
 struct FeatureChainInner {
     f2: vk::PhysicalDeviceFeatures2<'static>,
     v12: vk::PhysicalDeviceVulkan12Features<'static>,
+    v13: vk::PhysicalDeviceVulkan13Features<'static>,
 }
 
 impl DeviceFeatureChain {
-    fn new(device_scope: bool, float16: bool) -> Self {
+    fn new(config: DeviceFeatureConfig) -> Self {
         let mut inner = Box::new(FeatureChainInner {
-            f2: vk::PhysicalDeviceFeatures2::default(),
-            v12: vk::PhysicalDeviceVulkan12Features::default(),
+            f2: vk::PhysicalDeviceFeatures2::default(), v12: vk::PhysicalDeviceVulkan12Features::default(),
+            v13: vk::PhysicalDeviceVulkan13Features::default(),
         });
-        inner.v12.vulkan_memory_model = vk::TRUE;
-        inner.v12.vulkan_memory_model_device_scope = if device_scope { vk::TRUE } else { vk::FALSE };
-        inner.v12.shader_float16 = if float16 { vk::TRUE } else { vk::FALSE };
-        inner.f2.features.shader_storage_image_write_without_format = vk::TRUE;
-        inner.f2.features.shader_storage_image_extended_formats = vk::TRUE;
-        // The box never moves, so the link stays valid for the chain's lifetime.
+        inner.v12.vulkan_memory_model = if config.vulkan_memory_model { vk::TRUE } else { vk::FALSE };
+        inner.v12.vulkan_memory_model_device_scope = if config.device_scope { vk::TRUE } else { vk::FALSE };
+        inner.v12.shader_float16 = if config.shader_float16 { vk::TRUE } else { vk::FALSE };
+        inner.f2.features.shader_storage_image_write_without_format = if config.storage_image_write_without_format { vk::TRUE } else { vk::FALSE };
+        inner.f2.features.shader_storage_image_extended_formats = if config.storage_image_extended_formats { vk::TRUE } else { vk::FALSE };
+        inner.v13.synchronization2 = if config.synchronization2 { vk::TRUE } else { vk::FALSE };
+        inner.v12.p_next = std::ptr::addr_of_mut!(inner.v13).cast::<c_void>();
         inner.f2.p_next = std::ptr::addr_of_mut!(inner.v12).cast::<c_void>();
         DeviceFeatureChain { inner }
     }
@@ -61,9 +63,13 @@ impl DeviceFeatureChain {
         &mut self.inner.f2
     }
 
-    /// The Vulkan 1.2 struct (second and last in the chain).
+    /// The Vulkan 1.2 feature struct.
     pub fn vulkan12(&mut self) -> &mut vk::PhysicalDeviceVulkan12Features<'static> {
         &mut self.inner.v12
+    }
+    /// The Vulkan 1.3 feature struct.
+    pub fn vulkan13(&mut self) -> &mut vk::PhysicalDeviceVulkan13Features<'static> {
+        &mut self.inner.v13
     }
 }
 
@@ -215,7 +221,7 @@ impl FrameGen {
     pub fn device_features(&mut self, entry: &ash::Entry, instance: &ash::Instance, pd: vk::PhysicalDevice) -> Option<DeviceFeatureChain> {
         let gates = self.host.probe(entry, instance, pd, RING_FORMAT);
         controls::publish_reason(&self.host.caps.reason);
-        gates.map(|(scope, float16)| DeviceFeatureChain::new(scope, float16))
+        gates.map(DeviceFeatureChain::new)
     }
 
     /// After vkCreateDevice (Classic `vkp_framegen_device_ready`). `features_enabled` = the
@@ -245,15 +251,12 @@ impl FrameGen {
         );
         self.dev_ready = true;
         self.dev_lost = false;
-        let caps = [self.host.caps_ok(ENGINE_LSFG), self.host.caps_ok(ENGINE_WINFG), self.host.caps_ok(ENGINE_WFG)];
+        let caps = [self.host.caps_ok(ENGINE_LSFG), self.host.caps_ok(ENGINE_WINFG), self.host.caps_ok(ENGINE_WFG), self.host.caps_ok(ENGINE_ZEROFG)];
         controls::publish_device(true, caps, &self.host.caps.reason);
         let av = |ok: bool| if ok { "available" } else { "unavailable" };
         fglog!(
-            "engines ready on the compositor's device: LSFG Native {} ({}), Win-FG Native {}, WFG Native {}",
-            av(caps[0]),
-            self.host.caps.reason,
-            av(caps[1]),
-            av(caps[2])
+            "engines ready on the compositor's device: LSFG Native {} ({}), Win-FG Native {}, WFG Native {}, ZeroFG Native {}",
+            av(caps[0]), self.host.caps.reason, av(caps[1]), av(caps[2]), av(caps[3])
         );
     }
 
@@ -503,6 +506,9 @@ impl FrameGen {
         if let Some(l) = line {
             fglog!("{}", l);
         }
+        // The timeline was scheduled for this many generated frames. If generation fails partway
+        // through, the real frame takes the first unused target and the pacer must follow it.
+        let scheduled = n_gen;
         self.planned = n_gen;
         controls::publish_planned(n_gen);
 
@@ -523,7 +529,7 @@ impl FrameGen {
             let (src, old) = if r.fresh {
                 (vk::AccessFlags::empty(), vk::ImageLayout::UNDEFINED)
             } else {
-                (vk::AccessFlags::TRANSFER_READ, vk::ImageLayout::GENERAL)
+                (vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE, vk::ImageLayout::GENERAL)
             };
             if nb < bars.len() {
                 bars[nb] = image_barrier(r.img, src, vk::AccessFlags::SHADER_WRITE | vk::AccessFlags::SHADER_READ, old, vk::ImageLayout::GENERAL);
@@ -556,7 +562,13 @@ impl FrameGen {
         }
         for g in 0..n_gen as usize {
             let Some(r) = self.ring.imgs.get(g).copied() else { break };
-            self.host.generate(cmd, g as u32, n_gen, r.img, r.view, w, h);
+            if !self.host.generate(cmd, g as u32, n_gen, r.img, r.view, w, h) {
+                n_gen = g as u32;
+                self.planned = n_gen;
+                controls::publish_planned(n_gen);
+                self.publish_engine_state();
+                break;
+            }
             out.images[g] = r.img;
             out.views[g] = r.view;
         }
@@ -592,6 +604,9 @@ impl FrameGen {
                     if fmt == FP16 { ", FP16: the HDR picture" } else { "" }
                 );
             }
+        }
+        if n_gen < scheduled {
+            self.timeline.rebase_after_partial(n_gen, &out.targets);
         }
         out.generated = n_gen;
         if let Some(t) = self.timer.as_mut() {
@@ -671,25 +686,31 @@ impl Drop for FrameGen {
 mod tests {
     use super::*;
 
+    fn all_features() -> DeviceFeatureConfig {
+        DeviceFeatureConfig { vulkan_memory_model: true, device_scope: true, shader_float16: true, storage_image_write_without_format: true, storage_image_extended_formats: true, synchronization2: true }
+    }
     #[test]
-    fn feature_chain_links_v12() {
-        let mut c = DeviceFeatureChain::new(true, true);
-        let head = c.p_next() as *const vk::PhysicalDeviceFeatures2;
-        // SAFETY: `head` points into the boxed chain, alive for this scope.
-        let f2 = unsafe { &*head };
-        assert_eq!(f2.s_type, vk::StructureType::PHYSICAL_DEVICE_FEATURES_2);
-        assert_eq!(f2.features.shader_storage_image_write_without_format, vk::TRUE);
-        assert_eq!(f2.features.shader_storage_image_extended_formats, vk::TRUE);
-        assert_eq!(f2.features.robust_buffer_access, vk::FALSE);
-        // SAFETY: as above; p_next was set to the boxed v12.
-        let v12 = unsafe { &*(f2.p_next as *const vk::PhysicalDeviceVulkan12Features) };
-        assert_eq!(v12.s_type, vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
-        assert_eq!(v12.vulkan_memory_model, vk::TRUE);
-        assert_eq!(v12.vulkan_memory_model_device_scope, vk::TRUE);
-        assert_eq!(v12.shader_float16, vk::TRUE);
-        assert!(v12.p_next.is_null());
-        assert_eq!(DeviceFeatureChain::new(false, false).vulkan12().vulkan_memory_model_device_scope, vk::FALSE);
-        assert_eq!(DeviceFeatureChain::new(false, false).vulkan12().shader_float16, vk::FALSE);
+    fn feature_chain_links_v12_and_v13() {
+        let mut c=DeviceFeatureChain::new(all_features());
+        let head=c.p_next() as *const vk::PhysicalDeviceFeatures2;
+        // SAFETY: head points into the boxed chain, alive for this scope.
+        let f2=unsafe{&*head};
+        assert_eq!(f2.s_type,vk::StructureType::PHYSICAL_DEVICE_FEATURES_2);
+        assert_eq!(f2.features.shader_storage_image_write_without_format,vk::TRUE);
+        assert_eq!(f2.features.shader_storage_image_extended_formats,vk::TRUE);
+        assert_eq!(f2.features.robust_buffer_access,vk::FALSE);
+        let v12=unsafe{&*(f2.p_next as *const vk::PhysicalDeviceVulkan12Features)};
+        assert_eq!(v12.s_type,vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_2_FEATURES);
+        assert_eq!(v12.vulkan_memory_model,vk::TRUE);
+        assert_eq!(v12.vulkan_memory_model_device_scope,vk::TRUE);
+        assert_eq!(v12.shader_float16,vk::TRUE);
+        let v13=unsafe{&*(v12.p_next as *const vk::PhysicalDeviceVulkan13Features)};
+        assert_eq!(v13.s_type,vk::StructureType::PHYSICAL_DEVICE_VULKAN_1_3_FEATURES);
+        assert_eq!(v13.synchronization2,vk::TRUE);
+        let mut c=DeviceFeatureChain::new(DeviceFeatureConfig::default());
+        assert_eq!(c.vulkan12().vulkan_memory_model_device_scope,vk::FALSE);
+        assert_eq!(c.vulkan12().shader_float16,vk::FALSE);
+        assert_eq!(c.vulkan13().synchronization2,vk::FALSE);
     }
 
     #[test]

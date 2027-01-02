@@ -16,3 +16,6 @@ Copied from [Bannerlator](https://github.com/The412Banner/Bannerlator) (GPL-3.0)
 The file manager on a game's desktop (`wfm.exe`, with GNU libcdio, GPL-3.0) and the look of that desktop come from Bannerlator as well; they are packed with the other parts (`pack/pack.py`, extras).
 
 No Lossless Scaling shaders are in here: they come from the user's own copy.
+
+
+ZeroFG 1.3.0 is vendored under `waylandrs/framegen/third_party/zerofg` and used under Apache-2.0. Its upstream license texts and attribution are kept beside the sources; the host adapter lives in `waylandrs/framegen/src/zerofg.rs` and `zerofg_ffi.cc`.

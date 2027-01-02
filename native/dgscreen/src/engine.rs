@@ -352,6 +352,8 @@ struct Engine {
     looking: bool,
     post: Option<Post>,
     failures: u32,
+    /// Last ZeroFG availability problem reported to the user, if any.
+    framegen_problem: Option<String>,
     stats_due: Instant,
     /// Every ten seconds the log tells how evenly the display was fed.
     told: Instant,
@@ -384,7 +386,7 @@ pub fn start(name: &str, width: i32, height: i32, hz: f32, nits: [i32; 3]) -> st
             windows: Overlay { layer: None, buffers: Vec::new(), free: Vec::new(), last: None, waiting: false, shown: false, dirty: false, painted: false, made: VecDeque::new(), count: 0, next: Vec::new(), now: Vec::new(), place: None, turn: Turn::No, round: 0, painter: None, drawing: false },
             turn: Turn::No,
             cursor: Cursor { layer: None, image: None, hot: (0, 0), x: width / 2, y: height / 2, shown: false, resting: false, moved: now },
-            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, longest: Duration::ZERO, asked: 0.0, limit: None, shape: Shape::Whole, part: None, alone: (None, Instant::now()), enlarge: true, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, hidden: 0, stats_due: now, told: now, late: 0, newest: ndk::property(c"debug.directgames.newest").as_deref() != Some("0"), trace: std::env::var_os("DG_TRACE").is_some(),
+            cursors: HashMap::new(), pointing: 0, clip: false, fence: Area { x: 0, y: 0, w: width, h: height }, longest: Duration::ZERO, asked: 0.0, limit: None, shape: Shape::Whole, part: None, alone: (None, Instant::now()), enlarge: true, options: [0; 2], look: Look::default(), shaders: None, looking: false, post: None, failures: 0, framegen_problem: None, hidden: 0, stats_due: now, told: now, late: 0, newest: ndk::property(c"debug.directgames.newest").as_deref() != Some("0"), trace: std::env::var_os("DG_TRACE").is_some(),
             shots: std::env::var("DG_SHOTS").ok().map(|f| (f, now, now)),
         }.run()
     })?;
@@ -476,11 +478,12 @@ impl Engine {
                 (self.look, self.shaders, self.failures) = (look, shaders, 0);
                 log(&format!("chosen: {:?}", self.look));
                 self.looking = self.look.apply(self.hz, self.shaders.as_deref());
+                self.update_framegen_problem();
                 if self.looking && self.post.is_none() { let me = self.me.clone(); self.post = Post::start(driver, move |m| me.post(m.map_or(Event::PostGone, Event::Made))); }
                 self.set_limit();
                 self.pump_all();
             }
-            Event::Made(m) => self.finished(m),
+            Event::Made(m) => { self.finished(m); self.update_framegen_problem(); },
             Event::PostGone => {
                 log("effects and frame generation have stopped");
                 (self.post, self.looking) = (None, false);
@@ -924,10 +927,22 @@ impl Engine {
         for id in ids { self.pump(id); }
     }
 
+    /// Track ZeroFG failures so the frame cap is removed and the reason is logged once per change.
+    fn update_framegen_problem(&mut self) {
+        let problem = if self.look.made == 4 && self.looking { post::problem() } else { None };
+        if problem != self.framegen_problem {
+            if let Some(reason) = problem.as_deref() {
+                log(&format!("ZeroFG is unavailable; using the normal frame limit: {reason}"));
+            }
+            self.framegen_problem = problem;
+            self.set_limit();
+        }
+    }
+
     /// Frame generation fills the display up, so the game draws only its share.
     fn set_limit(&mut self) {
         let hdr = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).is_some_and(|(_, c)| c.hdr);
-        let share = if self.looking && self.look.made != 0 && !hdr { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
+        let share = if self.looking && self.look.made != 0 && self.framegen_problem.is_none() && !hdr { self.hz / self.look.times.clamp(2, 4) as f32 } else { 0.0 };
         let f = match (self.asked > 0.0, share > 0.0) { (true, true) => self.asked.min(share), (_, true) => share, _ => self.asked };
         let beat = self.chains.iter().max_by_key(|(&k, c)| (c.live, k)).map_or(1e9 / self.hz as f64, |(_, c)| c.beat);
         self.limit = (f > 0.0).then(|| Duration::from_nanos(on_the_beat(1e9 / f as f64, beat) as u64));

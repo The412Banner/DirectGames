@@ -9,6 +9,7 @@
 //! | 0    | "LSFG Native"    | Lossless Scaling chain, SPIR-V from the user's own `Lossless.dll`     |
 //! | 1    | "Win-FG Native"  | win-fg optical flow + synth (ours, MIT), 10 embedded shaders          |
 //! | 2    | "WFG Native"     | WinNative's DIS optical flow (qwertypower, MIT), vendored C via FFI   |
+//! | 3    | "ZeroFG Native"  | ZeroFG dense-flow interpolation (Apache-2.0), vendored C++ via FFI     |
 //!
 //! The engines consume consecutive composed frames and produce up to three interpolated frames
 //! that belong BETWEEN the previous real frame and this one. The caller presents the generated
@@ -152,6 +153,8 @@ mod ring;
 mod vkutil;
 mod wfg;
 mod winfg;
+#[cfg(target_os = "android")]
+mod zerofg;
 
 pub use bridge::{Consumer, DeviceFeatureChain, FrameGen, RunInput, RunOutput};
 pub use log::set_session_log;
@@ -161,6 +164,8 @@ pub use pacing::{PresentTarget, TimelinePacer, VsyncSlot, VsyncTimeline};
 pub const ENGINE_LSFG: i32 = 0;
 pub const ENGINE_WINFG: i32 = 1;
 pub const ENGINE_WFG: i32 = 2;
+/// ZeroFG's built-in dense-flow interpolator.
+pub const ENGINE_ZEROFG: i32 = 3;
 
 /// Hard ceiling on generated frames per source frame (2x..4x → 1..3), as on X11.
 pub const MAX_GENERATIONS: u32 = 3;
@@ -170,6 +175,7 @@ pub fn engine_name(kind: i32) -> &'static str {
     match kind {
         ENGINE_WFG => "WFG Native",
         ENGINE_WINFG => "Win-FG Native",
+        ENGINE_ZEROFG => "ZeroFG Native",
         _ => "LSFG Native",
     }
 }

@@ -9,7 +9,9 @@ use ash::vk;
 use crate::log::{lcat, ERROR, INFO};
 use crate::lsfg::probe::{self, Caps};
 use crate::lsfg;
-use crate::{wfg, winfg, ENGINE_WFG, ENGINE_WINFG};
+use crate::{wfg, winfg, ENGINE_WFG, ENGINE_WINFG, ENGINE_ZEROFG};
+#[cfg(target_os = "android")]
+use crate::zerofg;
 
 const ELOG_TAG: &str = "BannerWayland";
 
@@ -22,6 +24,18 @@ pub(crate) enum Running {
     Lsfg(lsfg::Engine),
     WinFg(winfg::Engine),
     Wfg(wfg::Engine),
+    #[cfg(target_os = "android")]
+    ZeroFg(zerofg::Engine),
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct DeviceFeatureConfig {
+    pub vulkan_memory_model: bool,
+    pub device_scope: bool,
+    pub shader_float16: bool,
+    pub storage_image_write_without_format: bool,
+    pub storage_image_extended_formats: bool,
+    pub synchronization2: bool,
 }
 
 /// Device handles the engines are created on.
@@ -49,28 +63,36 @@ impl Host {
         Host { caps: Caps::default(), ready: false, refs: None, running: None, wfg_cap: 1, build: String::new() }
     }
 
-    /// `fge_probe`: what the LSFG chain needs; `Some((vulkanMemoryModelDeviceScope, shaderFloat16))`
-    /// when the device gates pass (the caller then builds the feature chain), None otherwise.
-    pub fn probe(&mut self, entry: &ash::Entry, instance: &ash::Instance, pd: vk::PhysicalDevice, ring_fmt: vk::Format) -> Option<(bool, bool)> {
+    /// Probe independent capability gates for LSFG and ZeroFG.
+    pub fn probe(&mut self, entry: &ash::Entry, instance: &ash::Instance, pd: vk::PhysicalDevice, ring_fmt: vk::Format) -> Option<DeviceFeatureConfig> {
         // SAFETY: valid instance; the name is NUL-terminated.
         let f2 = unsafe { entry.get_instance_proc_addr(instance.handle(), c"vkGetPhysicalDeviceFeatures2".as_ptr()) }.is_some();
-        // SAFETY: valid instance and physical device.
         let exts = unsafe { instance.enumerate_device_extension_properties(pd) }.unwrap_or_default();
         self.caps = Caps::default();
-        // No Vulkan 1.1 compat here: the compositor only runs on Turnip (1.3+).
         self.caps.features = probe::query_features(instance, f2, pd, &exts, false);
         self.caps.probed_format = ring_fmt;
         self.caps.storage_on_swapchain_format = probe::probe_storage_format(instance, pd, ring_fmt);
         self.caps.linear_blit_on_swapchain_format = probe::probe_linear_blit(instance, pd, ring_fmt);
-        if !self.caps.features.device_gates_pass() {
+        let lsfg_ok = self.caps.features.device_gates_pass();
+        let zero_fg_ok = self.caps.features.zero_fg_device_gates_pass() && self.caps.storage_on_swapchain_format;
+        if !lsfg_ok {
             probe::explain(&mut self.caps);
-            lcat!(INFO, ELOG_TAG, "framegen: device gates for the LSFG chain fail: {}", self.caps.reason);
-            return None;
+            lcat!(INFO, ELOG_TAG, "framegen: LSFG device gates fail: {}", self.caps.reason);
+            if !zero_fg_ok { return None; }
+            lcat!(INFO, ELOG_TAG, "framegen: ZeroFG device feature gates pass");
+        } else {
+            self.caps.lsfg4_missing_format =
+                probe::LSFG4_INTERNAL_FORMATS.iter().copied().find(|f| !probe::storage_write_without_format(instance, pd, *f));
+            self.caps.lsfg4_rgba16f = probe::storage_write_without_format(instance, pd, vk::Format::R16G16B16A16_SFLOAT);
         }
-        self.caps.lsfg4_missing_format =
-            probe::LSFG4_INTERNAL_FORMATS.iter().copied().find(|f| !probe::storage_write_without_format(instance, pd, *f));
-        self.caps.lsfg4_rgba16f = probe::storage_write_without_format(instance, pd, vk::Format::R16G16B16A16_SFLOAT);
-        Some((self.caps.features.vulkan_memory_model_device_scope, self.caps.features.shader_float16))
+        Some(DeviceFeatureConfig {
+            vulkan_memory_model: self.caps.features.vulkan_memory_model,
+            device_scope: self.caps.features.vulkan_memory_model_device_scope,
+            shader_float16: self.caps.features.shader_float16,
+            storage_image_write_without_format: self.caps.features.storage_image_write_without_format,
+            storage_image_extended_formats: self.caps.features.storage_image_extended_formats,
+            synchronization2: zero_fg_ok,
+        })
     }
 
     /// What LSFG 4 can use on the created device.
@@ -104,6 +126,12 @@ impl Host {
         }
         match kind {
             ENGINE_WINFG | ENGINE_WFG => self.caps.storage_on_swapchain_format,
+            ENGINE_ZEROFG => {
+                #[cfg(target_os = "android")]
+                { self.caps.features_enabled && self.caps.features.zero_fg_device_gates_pass() && self.caps.storage_on_swapchain_format }
+                #[cfg(not(target_os = "android"))]
+                { false }
+            }
             _ => self.caps.supported(),
         }
     }
@@ -139,6 +167,15 @@ impl Host {
                         false
                     }
                 }
+            }
+            ENGINE_ZEROFG => {
+                #[cfg(target_os = "android")]
+                { match zerofg::Engine::init(r, &self.caps.features, self.caps.features_enabled) {
+                    Some(e) => { self.running = Some(Running::ZeroFg(e)); self.build = "ZeroFG 1.3.0 (181bfe78)".to_owned(); true }
+                    None => { lcat!(ERROR, ELOG_TAG, "framegen: zerofg-native: engine init failed"); false }
+                }}
+                #[cfg(not(target_os = "android"))]
+                { false }
             }
             ENGINE_WINFG => match winfg::Engine::init(r.dev.clone(), r.mem, r.queue_family) {
                 Some(e) => {
@@ -187,6 +224,8 @@ impl Host {
             Some(Running::Lsfg(e)) => e.unavailable(),
             Some(Running::WinFg(e)) => e.unavailable(),
             Some(Running::Wfg(e)) => e.unavailable(),
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(e)) => e.unavailable(),
             None => false,
         }
     }
@@ -204,6 +243,8 @@ impl Host {
             }
             Some(Running::WinFg(e)) => e.configure(m, model, preset, flow),
             Some(Running::Lsfg(e)) => e.configure(m, 0, flow, refresh_hz, crate::controls::lsfg_model()),
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(e)) => e.configure(m),
             None => {}
         }
     }
@@ -218,6 +259,8 @@ impl Host {
                 e.set_guest_extent(w, h);
                 e.prepare(w, h, fmt)
             }
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(e)) => e.prepare(w, h, fmt),
             None => false,
         }
     }
@@ -231,6 +274,8 @@ impl Host {
                 e.set_presented_rate(presented_rate);
                 e.plan(capacity, source_frames)
             }
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(e)) => e.plan(capacity),
             None => 0,
         }
     }
@@ -242,17 +287,21 @@ impl Host {
             Some(Running::Wfg(e)) => e.process(cmd, source, w, h, gens),
             Some(Running::WinFg(e)) => e.process(cmd, source, w, h),
             Some(Running::Lsfg(e)) => e.process(cmd, source, w, h, gens, keep_history),
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(e)) => e.process(cmd, source, w, h),
             None => {}
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn generate(&mut self, cmd: vk::CommandBuffer, g: u32, count: u32, img: vk::Image, view: vk::ImageView, w: u32, h: u32) {
+    pub fn generate(&mut self, cmd: vk::CommandBuffer, g: u32, count: u32, img: vk::Image, view: vk::ImageView, w: u32, h: u32) -> bool {
         match &mut self.running {
-            Some(Running::Wfg(e)) => e.generate_into(cmd, g, g, img, view, w, h),
-            Some(Running::WinFg(e)) => e.generate_into(cmd, g, count, img, view),
-            Some(Running::Lsfg(e)) => e.generate_into(cmd, g, g, img, view, w, h),
-            None => {}
+            Some(Running::Wfg(e)) => { e.generate_into(cmd, g, g, img, view, w, h); true },
+            Some(Running::WinFg(e)) => { e.generate_into(cmd, g, count, img, view); true },
+            Some(Running::Lsfg(e)) => { e.generate_into(cmd, g, g, img, view, w, h); true },
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(e)) => e.generate_into(cmd, g, count, img, view, w, h),
+            None => true,
         }
     }
 
@@ -261,6 +310,8 @@ impl Host {
         match &mut self.running {
             Some(Running::Lsfg(e)) => e.forget_targets(),
             Some(Running::Wfg(e)) => e.forget_targets(),
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(_)) => {},
             _ => {}
         }
     }
@@ -271,6 +322,8 @@ impl Host {
             Some(Running::Lsfg(e)) => e.label(),
             Some(Running::WinFg(_)) => crate::engine_name(ENGINE_WINFG).to_owned(),
             Some(Running::Wfg(_)) => crate::engine_name(ENGINE_WFG).to_owned(),
+            #[cfg(target_os = "android")]
+            Some(Running::ZeroFg(_)) => crate::engine_name(ENGINE_ZEROFG).to_owned(),
             None => "frame generation".to_owned(),
         }
     }

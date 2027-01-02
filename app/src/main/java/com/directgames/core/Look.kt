@@ -17,7 +17,7 @@ data class Look(
     val contrast: Int = 0,
     val gamma: Int = 100,
     val saturation: Int = 100,
-    /** Pictures made in between: 0 = none, 1 = LSFG, 2 = WFG. */
+    /** Pictures made in between: 0 = off, 1 = LSFG, 2 = WFG, 3 = Win-FG, 4 = ZeroFG. */
     val made: Int = 0,
     val times: Int = 2,
     /** How finely movement is looked at, in percent. */
@@ -65,12 +65,14 @@ data class Look(
     companion object {
         const val LSFG = 1
         const val WFG = 2
+        const val WINFG = 3
+        const val ZEROFG = 4
         /** The upscalers by the numbers the native part knows them by. */
         val SCALING = linkedMapOf(0 to "Off", 3 to "SGSR", 8 to "SGSR HQ", 4 to "FSR", 7 to "NIS", 2 to "Sharp pixels")
         /** Those whose sharpness can be chosen. */
         val SHARPENING = setOf(3, 4, 7, 8)
         val EFFECTS = listOf("Smooth edges", "HDR look", "CRT screen", "Old TV", "Cartoon")
-        val MADE = listOf("Off", "LSFG", "WFG")
+        val MADE = listOf("Off", "LSFG", "WFG", "Win-FG", "ZeroFG")
         val MODELS = listOf("Automatic", "LSFG 3.1", "LSFG 4")
 
         fun from(o: JSONObject?): Look {
@@ -80,7 +82,7 @@ data class Look(
                 o.optInt("scaling").takeIf { it in SCALING } ?: 0, o.optInt("sharpness", d.sharpness), o.optInt("sharpen"), o.optInt("deband"),
                 o.optBoolean("hdr"), o.optBoolean("fxaa"), o.optBoolean("toon"), o.optBoolean("crt"), o.optBoolean("ntsc"),
                 o.optInt("brightness"), o.optInt("contrast"), o.optInt("gamma", d.gamma), o.optInt("saturation", d.saturation),
-                o.optInt("made").coerceIn(0, 2), o.optInt("times", d.times).coerceIn(2, 4), o.optInt("detail", d.detail).coerceIn(25, 100), o.optInt("model").coerceIn(0, 2),
+                o.optInt("made").coerceIn(0, ZEROFG), o.optInt("times", d.times).coerceIn(2, 4), o.optInt("detail", d.detail).coerceIn(25, 100), o.optInt("model").coerceIn(0, 2),
             )
         }
     }

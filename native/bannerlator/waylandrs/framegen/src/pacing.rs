@@ -281,6 +281,17 @@ impl TimelinePacer {
         out
     }
 
+    /// Rebase the pacer's next frame after a partial generation failure. The real frame occupies
+    /// target `actual_generated`, which was originally assigned to the first failed generated
+    /// image; later planned targets were never presented and must not hold the timeline forward.
+    pub fn rebase_after_partial(&mut self, actual_generated: u32, targets: &[PresentTarget]) {
+        if let Some(target) = targets.get(actual_generated as usize) {
+            if target.desired_present_ns > 0 {
+                self.last_target_ns = target.desired_present_ns;
+            }
+        }
+    }
+
     /// Schedule this source frame. `planned` = generated frames the engine wants. Fills
     /// `targets[0..=n]` and returns `(n, queue-guard log line due now)`.
     pub fn schedule(&mut self, planned: u32, tl: &VsyncTimeline<'_>, targets: &mut [PresentTarget]) -> (u32, Option<String>) {
@@ -481,6 +492,22 @@ mod tests {
         assert_eq!(updated, 2);
         assert!((r.source_rate - 60.0).abs() < 2.5, "source {}", r.source_rate);
         assert!((r.presented_rate - 120.0).abs() < 5.0, "presented {}", r.presented_rate);
+    }
+
+    #[test]
+    fn partial_generation_rebases_to_the_real_frame_target() {
+        let mut tp = TimelinePacer::default();
+        let targets = [
+            PresentTarget { vsync_id: 10, desired_present_ns: 100 },
+            PresentTarget { vsync_id: 11, desired_present_ns: 200 },
+            PresentTarget { vsync_id: 12, desired_present_ns: 300 },
+            PresentTarget { vsync_id: 13, desired_present_ns: 400 },
+        ];
+        tp.last_target_ns = 400;
+
+        // One generated frame succeeded; the real frame now occupies target 1.
+        tp.rebase_after_partial(1, &targets);
+        assert_eq!(tp.last_target_ns, 200);
     }
 
     #[test]

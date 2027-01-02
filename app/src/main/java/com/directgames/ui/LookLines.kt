@@ -52,7 +52,7 @@ fun MadeLines(look: Look, adding: Boolean, lossless: () -> Unit, multipliers: Li
     if (look.made == Look.LSFG) Line("Lossless.dll", if (adding) "Adding…" else if (Lossless.there) "Added" else "Choose") { if (!adding) lossless() }
     if (look.made != 0) Pick("Multiplier", (multipliers + look.times).distinct().sorted().map { Option("×$it", it) }, look.times) { set(look.copy(times = it)) }
     if (look.made == Look.LSFG) Pick("LSFG version", named(Look.MODELS), look.model) { set(look.copy(model = it)) }
-    if (look.made != 0) Pick("Motion detail", percents(25, 50, 80, 100), look.detail) { set(look.copy(detail = it)) }
+    if (look.made != 0 && look.made != Look.ZEROFG) Pick("Motion detail", percents(25, 50, 80, 100), look.detail) { set(look.copy(detail = it)) }
 }
 
 /** One of the user's own, the usual limits up to the display's rate; with frame generation only those it shows evenly. [general]: null offers no "Recommended". */

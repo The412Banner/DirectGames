@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use crate::log::{lcat, DEBUG};
-use crate::{ENGINE_LSFG, ENGINE_WFG, ENGINE_WINFG, MAX_GENERATIONS};
+use crate::{ENGINE_LSFG, ENGINE_WFG, ENGINE_WINFG, ENGINE_ZEROFG, MAX_GENERATIONS};
 
 // ---- app controls (written from any thread, read on the present thread) ----------------------
 static KIND: AtomicI32 = AtomicI32::new(ENGINE_LSFG);
@@ -39,7 +39,7 @@ static FAILED_CACHE_GEN: AtomicI32 = AtomicI32::new(-1);
 
 // ---- published by the present thread ----------------------------------------------------------
 static DEV_READY: AtomicBool = AtomicBool::new(false);
-static CAPS_OK: [AtomicBool; 3] = [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
+static CAPS_OK: [AtomicBool; 4] = [AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false), AtomicBool::new(false)];
 /// Kind of the running engine when it reports "unavailable" (chain build failed), else -1.
 static UNAVAILABLE_KIND: AtomicI32 = AtomicI32::new(-1);
 static CAPS_REASON: Mutex<String> = Mutex::new(String::new());
@@ -70,7 +70,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Unknown kinds fall back to LSFG (Classic `vkp_framegen_set_engine`).
 pub(crate) fn sanitize_kind(kind: i32) -> i32 {
     match kind {
-        ENGINE_LSFG | ENGINE_WINFG | ENGINE_WFG => kind,
+        ENGINE_LSFG | ENGINE_WINFG | ENGINE_WFG | ENGINE_ZEROFG => kind,
         _ => ENGINE_LSFG,
     }
 }
@@ -234,6 +234,9 @@ pub fn problem() -> i32 {
 /// `nativeFrameGenCapsReason`: why the LSFG gates fail, or "supported (…)"; "not probed"
 /// before the device is up.
 pub fn caps_reason() -> String {
+    if KIND.load(Ordering::SeqCst) == ENGINE_ZEROFG && DEV_READY.load(Ordering::SeqCst) && !caps_ok(ENGINE_ZEROFG) {
+        return "device lacks Vulkan features or storage-image support required by ZeroFG".to_owned();
+    }
     let g = lock(&CAPS_REASON);
     if g.is_empty() {
         "not probed".to_owned()
@@ -269,6 +272,7 @@ pub enum Running {
     Lsfg31,
     WinFg,
     Wfg,
+    ZeroFg,
 }
 
 /// The selected engine's chain and its generated frames per real frame.
@@ -276,6 +280,7 @@ pub fn running() -> (Running, u32) {
     let e = match kind() {
         ENGINE_WINFG => Running::WinFg,
         ENGINE_WFG => Running::Wfg,
+        ENGINE_ZEROFG => Running::ZeroFg,
         _ if lsfg_model() == LSFG_MODEL_3_1 || LSFG4_REFUSED.load(Ordering::SeqCst) => Running::Lsfg31,
         _ => Running::Lsfg4,
     };
@@ -344,7 +349,7 @@ pub(crate) fn mark_failed(kind: i32) {
 pub(crate) fn caps_ok(kind: i32) -> bool {
     usize::try_from(kind).ok().and_then(|k| CAPS_OK.get(k)).is_some_and(|c| c.load(Ordering::SeqCst))
 }
-pub(crate) fn publish_device(ready: bool, caps: [bool; 3], reason: &str) {
+pub(crate) fn publish_device(ready: bool, caps: [bool; 4], reason: &str) {
     for (slot, ok) in CAPS_OK.iter().zip(caps) {
         slot.store(ok, Ordering::SeqCst);
     }
@@ -390,6 +395,7 @@ mod tests {
         assert_eq!(sanitize_kind(7), ENGINE_LSFG);
         assert_eq!(sanitize_kind(-1), ENGINE_LSFG);
         assert_eq!(sanitize_kind(ENGINE_WFG), ENGINE_WFG);
+        assert_eq!(sanitize_kind(ENGINE_ZEROFG), ENGINE_ZEROFG);
         assert_eq!(clamp_multiplier(1), 2);
         assert_eq!(clamp_multiplier(9), 4);
         assert_eq!(clamp_multiplier(3), 3);
@@ -428,7 +434,7 @@ mod tests {
 
         // problem(): -1 before the device, 1 without caps, 2 after a failure, 0 fine.
         assert_eq!(problem(), -1);
-        publish_device(true, [false, true, true], "unsupported: driver lacks vulkanMemoryModel");
+        publish_device(true, [false, true, true, false], "unsupported: driver lacks vulkanMemoryModel");
         set_engine(ENGINE_LSFG);
         assert_eq!(problem(), 1);
         set_engine(ENGINE_WINFG);
@@ -499,7 +505,7 @@ mod tests {
         assert_eq!(cache_path().as_deref(), Some("/x/shaders.cache"));
         set_lsfg_cache_path(None);
         assert_eq!(cache_path(), None);
-        publish_device(false, [false; 3], "");
+        publish_device(false, [false; 4], "");
         set_armed(false, 2);
     }
 }

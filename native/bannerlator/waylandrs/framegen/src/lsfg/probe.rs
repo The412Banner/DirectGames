@@ -34,6 +34,8 @@ pub struct FeatureSupport {
     pub spirv_target: u32,
     /// shaderFloat16 (Vulkan 1.2 features): the half-precision LSFG 4 shaders need it enabled.
     pub shader_float16: bool,
+    /// Vulkan 1.3 synchronization2, required by ZeroFG.
+    pub synchronization2: bool,
 }
 
 impl FeatureSupport {
@@ -46,6 +48,11 @@ impl FeatureSupport {
             && self.vulkan_memory_model
             && self.storage_image_write_without_format
             && self.storage_image_extended_formats
+    }
+
+    /// ZeroFG does not need LSFG's memory-model shaders, but needs Vulkan 1.3 sync2.
+    pub fn zero_fg_device_gates_pass(&self) -> bool {
+        self.queried && self.api_at_least_13 && self.synchronization2 && self.storage_image_extended_formats
     }
 }
 
@@ -129,21 +136,29 @@ pub fn query_features(
 
     let mut v12 = vk::PhysicalDeviceVulkan12Features::default();
     let mut mm = vk::PhysicalDeviceVulkanMemoryModelFeatures::default();
-    let (vmm, vmm_ds, f16, f) = if below12 {
+    let (vmm, vmm_ds, f16, sync2, f) = if below12 {
         let mut f2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut mm);
         // SAFETY: Features2 resolved (checked above); the chain lives on this stack frame.
         unsafe { instance.get_physical_device_features2(pd, &mut f2) };
         let f = f2.features;
-        (mm.vulkan_memory_model, mm.vulkan_memory_model_device_scope, vk::FALSE, f)
+        (mm.vulkan_memory_model, mm.vulkan_memory_model_device_scope, vk::FALSE, vk::FALSE, f)
+    } else if fs.api_at_least_13 {
+        let mut v13 = vk::PhysicalDeviceVulkan13Features::default();
+        let mut f2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut v12).push_next(&mut v13);
+        // SAFETY: Vulkan 1.3 feature structs are queried only on Vulkan 1.3 devices.
+        unsafe { instance.get_physical_device_features2(pd, &mut f2) };
+        let f = f2.features;
+        (v12.vulkan_memory_model, v12.vulkan_memory_model_device_scope, v12.shader_float16, v13.synchronization2, f)
     } else {
         let mut f2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut v12);
         // SAFETY: as above.
         unsafe { instance.get_physical_device_features2(pd, &mut f2) };
         let f = f2.features;
-        (v12.vulkan_memory_model, v12.vulkan_memory_model_device_scope, v12.shader_float16, f)
+        (v12.vulkan_memory_model, v12.vulkan_memory_model_device_scope, v12.shader_float16, vk::FALSE, f)
     };
     fs.queried = true;
     fs.shader_float16 = f16 == vk::TRUE;
+    fs.synchronization2 = sync2 == vk::TRUE;
     fs.vulkan_memory_model = vmm == vk::TRUE;
     fs.vulkan_memory_model_device_scope = vmm_ds == vk::TRUE;
     fs.storage_image_write_without_format = f.shader_storage_image_write_without_format == vk::TRUE;

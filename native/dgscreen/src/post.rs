@@ -616,9 +616,9 @@ impl Look {
         c.set_hdr(self.hdr);
         c.set_deband(self.deband > 0, self.deband);
         c.set_screen(self.brightness, self.contrast, self.gamma, self.saturation, self.fxaa, self.toon, self.crt, self.ntsc);
-        use bwl_framegen::{controls as f, ENGINE_LSFG, ENGINE_WFG, ENGINE_WINFG};
+        use bwl_framegen::{controls as f, ENGINE_LSFG, ENGINE_WFG, ENGINE_WINFG, ENGINE_ZEROFG};
         f::set_lsfg_cache_path(shaders);
-        f::set_engine(match self.made { 2 => ENGINE_WFG, 3 => ENGINE_WINFG, _ => ENGINE_LSFG });
+        f::set_engine(match self.made { 2 => ENGINE_WFG, 3 => ENGINE_WINFG, 4 => ENGINE_ZEROFG, _ => ENGINE_LSFG });
         f::set_tuning(self.flow, hz);
         f::set_lsfg_model(self.model, 0);
         let on = self.made != 0 && (self.made != 1 || shaders.is_some());
@@ -634,7 +634,7 @@ pub fn making() -> bool { bwl_framegen::controls::running().1 > 0 }
 pub fn problem() -> Option<String> {
     match bwl_framegen::controls::problem() {
         1 => Some(bwl_framegen::controls::caps_reason()),
-        2 => Some("it did not start".into()),
+        2 => Some("the selected frame-generation engine failed to start or became unavailable; see the game log for details".into()),
         _ => None,
     }
 }
