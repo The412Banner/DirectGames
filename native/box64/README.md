@@ -1,6 +1,6 @@
 # Box64 for x86-64 Wine
 
-[Box64](https://github.com/ptitSeb/box64) (MIT) as an Android program, with six repairs (`android.patch`, made on 37a6acf7a):
+[Box64](https://github.com/ptitSeb/box64) (MIT) as an Android program, with six repairs (`android.patch`, made on 37a6acf7a, now on v0.4.6):
 
 - After a signal Box64 jumps back into its loop with `longjmp`. Android's puts the signal mask back that
   was saved with the jump buffer, so a Wine thread could stay deaf to the server's signal for ever:

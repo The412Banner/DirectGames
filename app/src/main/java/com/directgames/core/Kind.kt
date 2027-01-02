@@ -24,7 +24,7 @@ fun Part.program(name: String, before: List<String> = emptyList()): List<String>
 }
 
 object Box64 {
-    const val NAME = "Box64 0.4.5"
+    const val NAME = "Box64 0.4.6"
     val file get() = File(Paths.files, "box64/box64")
 
     fun environment(wine: Part) = mapOf(

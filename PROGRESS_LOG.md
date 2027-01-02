@@ -3,6 +3,11 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
+## 2027-01-02 — Box64 under the x86-64 Wine: strict order of memory, too (fix/box64-online, NOT proven yet)
+- Why: GTA Online with V Enhanced on the Red Magic 12 Pro (0.9.1): in the city after 8 minutes of loading, then the picture stopped and the game ended itself. 88 times in the log, every 5 s: a game thread waits for a lock that nobody holds ("blocked by 0000"), so a wake-up was missed. Same kind as the 32-bit stop found yesterday; this side was left open then.
+- Built: Box64 v0.4.6 (our six repairs fit as they are) and BOX64_DYNAREC_STRONGMEM=4 for the x86-64 Wine, unless a preset was picked by hand. Unity games with BattlEye keep their own preset (Unity Mono).
+- Next: the freeze without the game (test program), what it costs, then GTA Online by the owner.
+
 ## 2027-01-02 — GTA V Enhanced: "Verifying game ownership failed" (fix/gta5-enhanced)
 - Seen on the Red Magic 12 Pro, first start of Steam 3240220 with BattlEye (0.9.1): 60 pictures a second up to the legal text, signed in at Rockstar ("Sign in complete: online"), then "Activation error".
 - Cause: Enhanced has the number of the older GTA V (11), but a platform of its own: title.rgl says rosPlatform "pcrosalt". Our pass for the game (GetTitleAccessToken2) was always asked for platform 8, "pcros". Rockstar's own socialclub.dll calls 22 "pcrosalt" and all others "pcros".

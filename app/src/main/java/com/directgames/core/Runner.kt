@@ -340,7 +340,7 @@ class Runner private constructor(private val process: Process, private val env: 
             if (own32) env["HODLL"] = "wowbox64.dll"
             // FEX's settings always: it helps out where Box64EC has nothing for 32-bit programs.
             for (e in if (pc) setOf(Engine.BOX64) else setOf(Engine.FEX, fex.engine) + if (own32) setOf(Engine.BOX64) else emptySet()) env += Presets.of(e, game).environment
-            if (own32) env += Presets.strict32(game.presets[Engine.BOX64], Settings.preset(Engine.BOX64))
+            if (own32 || pc) env += Presets.strict(game.presets[Engine.BOX64], Settings.preset(Engine.BOX64))
             val guarded = pc && program == null && !desktop && BattlEye.on(game)
             if (guarded) env += BattlEye.environment(game)
             // What the game's own files tell. A preset the user picked counts more.

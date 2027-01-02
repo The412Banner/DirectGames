@@ -7,7 +7,7 @@ concurrency:
   group: box64-${{ github.ref }}
   cancel-in-progress: true
 env:
-  COMMIT: 37a6acf7a
+  COMMIT: 585183f5d39a8d19a62ca65f8f7ac8d5acda6703 # v0.4.6
 jobs:
   build:
     runs-on: ubuntu-24.04

@@ -81,10 +81,10 @@ class CoreTest {
         assertEquals("PERFORMANCE_TSO", Presets.pick(Engine.FEX, "gone", null).id)
     }
 
-    @Test fun `Box64 keeps the strict order of memory for 32-bit programs, unless a preset was picked`() {
-        assertEquals(mapOf("BOX64_DYNAREC_STRONGMEM" to "4"), Presets.strict32(null, null))
-        assertEquals(emptyMap<String, String>(), Presets.strict32("EXTREME", null))
-        assertEquals(emptyMap<String, String>(), Presets.strict32(null, "PERFORMANCE"))
+    @Test fun `Box64 keeps the strict order of memory, unless a preset was picked`() {
+        assertEquals(mapOf("BOX64_DYNAREC_STRONGMEM" to "4"), Presets.strict(null, null))
+        assertEquals(emptyMap<String, String>(), Presets.strict("EXTREME", null))
+        assertEquals(emptyMap<String, String>(), Presets.strict(null, "PERFORMANCE"))
     }
 
     @Test fun `a Wine of PC programs is told apart and runs in Box64`() {
