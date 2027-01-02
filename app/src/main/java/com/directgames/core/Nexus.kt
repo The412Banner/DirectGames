@@ -44,6 +44,9 @@ object Nexus {
     /** Off until Nexus Mods has registered the app; then nothing of it is shown or asked. Files people load there themselves go in over "Add". */
     var shown = false; internal set
 
+    /** On the developer's own devices a file says that it is shown for testing. It lies where only the app and root can write, and stays when the app is updated. */
+    fun look(files: File) { shown = File(files, "nexus-test").isFile }
+
     // ---- who is signed in
 
     private var version = ""

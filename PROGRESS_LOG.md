@@ -3,6 +3,11 @@
 Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.8.3 comes 0.0.1, then 0.0.2, 0.0.3 and so on, one step each time. Android's version code stays at 23 for all of them until a stable release (owner, 9:10 PM EST); it must never go below 23, or the phone refuses the update.
 
 
+## 2027-01-01 8:44 PM EST — Nexus Mods stays visible on the owner's devices (feat/nexus-tester-mark)
+- Why: the owner wants his own copy to always have it until Nexus Mods has answered; a separate app would lose it with the next update.
+- Built: Nexus.look reads a file "nexus-test" in the app's own folder (only the app and root can write there); for everybody else nothing changes.
+- Next: on main, so that later releases keep it on his devices (his word).
+
 ## 2027-01-01 8:30 PM EST — 0.9.1 with Nexus Mods hidden (owner: "release with Nexus hidden. everything else visible", files from there loaded by hand must work)
 - Why: Nexus Mods allows a personal key only for tests; the app must be registered first. The mail for it is written.
 - Built: Nexus.shown = false (no tab, no row under Stores, nothing asked); the code and a sign-in that is there stay. Mods.add asks the file itself what it is, so a missing or wrong ending does no harm; names such as "Fusion Fix-172-4-0-1-1767200000.zip" become "Fusion Fix 4.0.1" and can be picked without an ending, too.

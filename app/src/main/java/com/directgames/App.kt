@@ -15,6 +15,7 @@ class App : Application() {
         Paths.init(this)
         Words.load(this)
         com.directgames.core.Phone.look(this)
+        com.directgames.core.Nexus.look(filesDir)
         com.directgames.core.Fixes.read = { assets.open("fixes.txt").use { it.reader().readText() } }
         com.directgames.core.WindowsFolder.usual = { name -> if (name == null) assets.list("fonts").orEmpty().toList() else assets.open("fonts/$name") }
         // Where a Mac game runs there are no pages.
