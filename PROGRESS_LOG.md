@@ -6,7 +6,9 @@ Versions: the owner started the count again on 2026-12-23, 9:09 PM EST. After 0.
 ## 2027-01-02 — Box64 under the x86-64 Wine: strict order of memory, too (fix/box64-online, NOT proven yet)
 - Why: GTA Online with V Enhanced on the Red Magic 12 Pro (0.9.1): in the city after 8 minutes of loading, then the picture stopped and the game ended itself. 88 times in the log, every 5 s: a game thread waits for a lock that nobody holds ("blocked by 0000"), so a wake-up was missed. Same kind as the 32-bit stop found yesterday; this side was left open then.
 - Built: Box64 v0.4.6 (our six repairs fit as they are) and BOX64_DYNAREC_STRONGMEM=4 for the x86-64 Wine, unless a preset was picked by hand. Unity games with BattlEye keep their own preset (Unity Mono).
-- Next: the freeze without the game (test program), what it costs, then GTA Online by the owner.
+- Reproduced without the game: 8 threads that share locks, in the x86-64 Wine on the Red Magic 12 Pro, 10 s: 13 missed wake-ups with what 0.9.1 has, 10 with v0.4.6 alone, 0 with v0.4.6 and the strict order; then 50 s (90.8 million rounds) without one. Not slower there; what it costs in a game is not measured.
+- Parts: parts-7427f8ff (from parts-e6c10f3b, box64 run 53268784251; only box64.tzst changed).
+- Next: GTA Online by the owner.
 
 ## 2027-01-02 — GTA V Enhanced: "Verifying game ownership failed" (fix/gta5-enhanced)
 - Seen on the Red Magic 12 Pro, first start of Steam 3240220 with BattlEye (0.9.1): 60 pictures a second up to the legal text, signed in at Rockstar ("Sign in complete: online"), then "Activation error".
