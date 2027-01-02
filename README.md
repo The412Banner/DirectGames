@@ -49,7 +49,7 @@ Some phones give full speed only to games and test programs they know by name. T
 ## 📖 Contents
 
 - [📌 About](#-about)
-- [🆕 What's new in 0.9.1](#-whats-new-in-091)
+- [🆕 What's new in 0.9.2](#-whats-new-in-092)
 - [📸 Screenshots](#-screenshots)
 - [✨ Highlights](#-highlights)
 - [📋 What it can do](#-what-it-can-do)
@@ -64,16 +64,14 @@ Some phones give full speed only to games and test programs they know by name. T
 
 ---
 
-## 🆕 What's new in 0.9.1
+## 🆕 What's new in 0.9.2
 
-- Add mods from .zip, .7z and .rar files; each file finds its place by itself
-- Every mod has a switch, and removing one brings the game's own files back
-- What a mod needs from Windows is fetched by itself, such as Microsoft's DirectX files
-- 32-bit games no longer close on Huawei devices with a Maleoon chip
-- Super Street Fighter IV gets past its opening film
-- Logs you share hold even less about you
+- Find mods in the app: the list of Nexus Mods for your game, with pictures and search
+- Download a mod in your browser, come back, and the app installs it by itself
+- The app says when a mod from Nexus Mods has a newer version
+- Grand Theft Auto V Enhanced from Steam gets past "Verifying game ownership failed"
 
-All of it: [release 0.9.1](https://github.com/The412Banner/DirectGames/releases/tag/v0.9.1). Earlier versions are under [Releases](https://github.com/The412Banner/DirectGames/releases).
+All of it: [release 0.9.2](https://github.com/The412Banner/DirectGames/releases/tag/v0.9.2). Earlier versions are under [Releases](https://github.com/The412Banner/DirectGames/releases).
 
 ---
 
@@ -86,7 +84,7 @@ All of it: [release 0.9.1](https://github.com/The412Banner/DirectGames/releases/
 | ![Two screens](docs/screenshots/two-screens.jpg)<br>A second screen beside the game: the numbers, or the menu | ![Held upright](docs/screenshots/upright.jpg)<br>Held upright: a Sega game, and a Windows program with a controller or a touchpad |
 | ![Halo Infinite](docs/screenshots/halo.jpg)<br>Halo Infinite, the start of an online match | ![Storage](docs/screenshots/storage.jpg)<br>Storage: every game with its size and place |
 | ![Servers](docs/screenshots/servers.jpg)<br>Servers that players run, for Counter-Strike: Global Offensive | ![Counter-Strike: Global Offensive](docs/screenshots/csgo.jpg)<br>Counter-Strike: Global Offensive, a match joined from that list |
-| ![Mods](docs/screenshots/mods.jpg)<br>A mod in a game's options, with its switch | ![Grand Theft Auto IV with a mod](docs/screenshots/gta4-mod.jpg)<br>Grand Theft Auto IV with the mod Fusion Fix |
+| ![Nexus Mods](docs/screenshots/nexus.jpg)<br>Mods for a game from Nexus Mods, inside the app | ![Grand Theft Auto IV with a mod](docs/screenshots/gta4-mod.jpg)<br>Grand Theft Auto IV with the mod Fusion Fix |
 | ![An Xbox game](docs/screenshots/xbox-game.jpg)<br>A Game About Digging A Hole Together, installed from the Xbox list | ![F1 2020](docs/screenshots/f1.jpg)<br>F1 2020, its opening film |
 | ![GTA Online](docs/screenshots/gta-online.jpg)<br>GTA Online with the HUD on top | [![Rocket League, video](docs/screenshots/rocket-league-video.jpg)](https://youtu.be/oOa3WpRc6QQ)<br>Rocket League, online with Easy Anti-Cheat ([video](https://youtu.be/oOa3WpRc6QQ)) |
 
@@ -125,10 +123,10 @@ All of it: [release 0.9.1](https://github.com/The412Banner/DirectGames/releases/
 - **GOG games online without GOG Galaxy.** A small helper answers the game in Galaxy's place, with the sign-in you already have in the app. In DOOM + DOOM II it took 26 MB of memory, against about 2.8 GB for the Galaxy client.
 - **No containers to manage.** Pick a game and play. Every game gets its own small Windows folder by itself, about 5 MB, because Wine and the other large files are stored once and shared.
 - **Five stores in one library:** Steam, Epic Games, GOG, Amazon Games and Xbox, next to games you add yourself.
-- **Mods.** A game's options have a page for them: add a .zip, .7z or .rar you downloaded, for example from Nexus Mods. Each file finds its folder, each mod has a switch, and removing one brings the game's own files back.
+- **Mods.** A game's options have a page for them: look through Nexus Mods for the game, download a file in your browser, and the app installs it; or add a .zip, .7z or .rar of your own. Each file finds its folder, each mod has a switch, and removing one brings the game's own files back.
 - **Xbox games, installed or streamed.** PC games of your account and of Game Pass install to the phone or the SD card and start signed in, with your saves. Games that Microsoft streams to your account have a Stream button, some of them console games that cannot be installed. No browser and no other app are needed, and streams have the same menu, HUD, upscaling and frame generation as installed games.
 - **EA and Ubisoft games without their apps.** DirectGames answers a game in the place of the EA app or Ubisoft Connect, with your own account there. For Ubisoft games it needs 9 MB of files instead of the whole program. Games you added yourself start without asking for a login; a switch in their options brings it back.
-- **Grand Theft Auto V without the Rockstar Games Launcher, also online.** Rockstar's 64-bit games from Steam get the sign-in of your own Rockstar account from DirectGames, and need internet at the start. Grand Theft Auto V asks for Story Mode or GTA Online.
+- **Grand Theft Auto V without the Rockstar Games Launcher, also online.** Rockstar's 64-bit games from Steam get the sign-in of your own Rockstar account from DirectGames, and need internet at the start. Grand Theft Auto V asks for Story Mode or GTA Online. Story Mode of the Enhanced version runs, too.
 - **Easy Anti-Cheat without root.** Games whose makers allow it outside Windows, such as Rocket League and Halo Infinite, run with Valve's *Proton EasyAntiCheat Runtime*, loaded with your Steam account and not changed. The app loads what these games need when you start the first one. The game's maker decides who may play online, and you play at your own risk.
 - **BattlEye the official way.** Games that ask for BattlEye run with Valve's *Proton BattlEye Runtime*, loaded with your Steam account and not changed. BattlEye and the game's maker decide who may play online.
 - **Mac games.** They run without Windows, on [Machlator](https://github.com/K1rAQu/Machlator): from Steam, GOG and Epic Games, or a .app or .dmg of your own. Games for Apple's own chips run as they are; those for Intel Macs have their code translated, which is experimental.
@@ -181,7 +179,7 @@ Tap a line to open it.
 - Achievements that EA's games report are shown and unlocked at Steam
 - Recomps (experimental): Android ports of PC games from the catalogs of Recompa and Decomp Buddy, with what is known to work in each; the files come from a game you have installed or from your store
 - Mac games stand in the same library, with the same menu, HUD, controls, upscaling and backups (Android 12 and newer, Adreno 7xx and 8xx). A game's page says whether there is a Mac version, and you choose Windows or Mac when installing; games for 32-bit Macs cannot run. A .dmg is unpacked with percentage and pause, and a game that is unpacked already is added from its folder
-- Mods (Options > Mods): archives you add (.zip, .7z, .rar), and files that were there already, such as dinput8.dll, ReShade or .asi plugins, each with a switch and one for all. Mods with an installer of their own cannot be installed yet
+- Mods (Options > Mods): those on Nexus Mods with pictures, search, what each needs and word of a newer version; archives you add (.zip, .7z, .rar); and files that were there already, such as dinput8.dll, ReShade or .asi plugins, each with a switch and one for all. Mods with an installer of their own cannot be installed yet
 - Installers, mod loaders beside a game, which see the same folder path as on a PC, and a Windows desktop for when you need one
 - What a game expects to find in Windows is fetched by itself at its first start, once for all games: Microsoft's DirectX and Visual C++ files, .NET and XNA, ICU for launchers such as the one of Albion Online, and NVIDIA PhysX for older games. What a game's mods ask for counts as well. If a game closes because something is missing, the app fetches it, starts the game once more and remembers it. Arial, Times New Roman and Courier New are there from the start, as the free Liberation fonts. A game's options > Windows components shows them and switches them on or off
 
@@ -391,7 +389,7 @@ Like Winlator, Bannerlator, GameNative and other apps of its kind, DirectGames b
 
 [Wine](https://www.winehq.org) and [Proton](https://github.com/ValveSoftware/Proton) · [FEX](https://github.com/FEX-Emu/FEX) · [Box64](https://github.com/ptitSeb/box64) · [cross86](https://github.com/asLody/cross86) · [DXVK](https://github.com/doitsujin/dxvk) · [VKD3D-Proton](https://github.com/HansKristian-Work/vkd3d-proton) · [Mesa](https://gitlab.freedesktop.org/mesa/mesa) · [Bannerlator](https://github.com/The412Banner/Bannerlator) · [WinNative](https://github.com/The412Banner/WinNative) · [GameNative](https://github.com/utkarshdalal/GameNative) · [Winlator](https://github.com/brunodev85/winlator) · [Winlator Ludashi](https://github.com/StevenMXZ/Winlator-Ludashi) · [MaliBridge](https://github.com/ASEbrahim/MaliBridge) · [comet](https://github.com/imLinguin/comet) · [DroidDeck](https://gitlab.com/droiddeck/DroidDeck) · [Recompa](https://recompa.app) and [Decomp Buddy](https://decompbuddy.com) · [Wine Mono](https://github.com/wine-mono/wine-mono) · [Machlator](https://github.com/K1rAQu/Machlator)
 
-Thanks to everyone who sends logs and tries test versions, for 0.7 to 0.9.1 above all IIIap, Alejandro Hernández, Andy Tran, Babizi Games, BigBlackClark0318, Breezyboy, Delta, chryss, Dan300087, Dante, diaodawusuowei, Dri, dx, Finnster, FYZ, GosuC4tch3r, Gyges, iamtooshaar, K2BP, KRN, lgc2935, nash333, nepnep, Odonic, Pro Rat, REF4IK, Rithy-T, RiverNet, s0j0urn3r4, Tolya, Void and Xav. Code from outside: [poyrazmuhasebe](https://github.com/poyrazmuhasebe) (buttons as keys, sound of videos, sizes before an installation, the on-screen controller from the start, fixes for copies from other stores, a list of games that survives a restart, Slay the Spire 2, games on the home screen), [BJDB331](https://github.com/BJDB331) (missing Windows components, start options with SteamLite) and [MGamer404](https://github.com/MGamer404) (controllers of games that bring their own xinput1_3).
+Thanks to everyone who sends logs and tries test versions, for 0.7 to 0.9.2 above all IIIap, Alejandro Hernández, Andy Tran, Babizi Games, BigBlackClark0318, Breezyboy, Delta, chryss, Dan300087, Dante, diaodawusuowei, Dri, dx, Finnster, FYZ, GosuC4tch3r, Gyges, iamtooshaar, K2BP, KRN, lgc2935, nash333, nepnep, Odonic, Pro Rat, REF4IK, Rithy-T, RiverNet, s0j0urn3r4, Tolya, Void and Xav. Code from outside: [poyrazmuhasebe](https://github.com/poyrazmuhasebe) (buttons as keys, sound of videos, sizes before an installation, the on-screen controller from the start, fixes for copies from other stores, a list of games that survives a restart, Slay the Spire 2, games on the home screen), [BJDB331](https://github.com/BJDB331) (missing Windows components, start options with SteamLite) and [MGamer404](https://github.com/MGamer404) (controllers of games that bring their own xinput1_3).
 
 The idea of giving frames straight to Android's display was first shown by Pipetto's [DisplayX](https://github.com/Pipetto-crypto/DisplayX); none of its code is used. The idea of telling a game which processor cores it has comes from StevenMXZ's Winlator Ludashi, first seen [here](https://github.com/StevenMXZ/Winlator-Ludashi/commit/cd656172adf893e77ce2d2c83eff9dcf7667e187). The full list with licences is in [docs/CREDITS.md](docs/CREDITS.md).
 
