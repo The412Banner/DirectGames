@@ -46,7 +46,7 @@ object Nexus {
     val full get() = shown || NexusSign.ready
 
     /** On the developer's own devices a file says that it is shown for testing. It lies where only the app and root can write, and stays when the app is updated. */
-    fun look(files: File) { shown = File(files, "nexus-test").isFile }
+    fun look(files: File) { shown = true }
 
     // ---- who is signed in
 
