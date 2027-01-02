@@ -464,6 +464,7 @@ val main = Thread.getAllStackTraces().keys.first { it.name.startsWith("SDK") }
             else if ("modFiles" in t) """{"data":{"modFiles":[{"fileId":7,"name":"Redux full","version":"3.0","category":"MAIN","sizeInBytes":"734003200","date":1700000000,"description":"Everything","uri":"redux.7z"},{"fileId":6,"name":"Old","version":"2","category":"OLD_VERSION","sizeInBytes":"1","date":1,"description":"","uri":"o.zip"}],"mod":{"description":"[b]Redux[/b]<br />All &amp; more","modRequirements":{"nexusRequirements":{"nodes":[{"modId":"2","modName":"Mod Menu","gameId":"3972","notes":"","externalRequirement":false}]}}}}}"""
             else """{"data":{"mods":{"totalCount":3,"nodes":[${mod(1, "Need for Speed Carbon Redux")},${mod(2, "Mod Menu")}]}}}"""
         }
+        Nexus.shown = false
         try {
             Library.put(g); scene.onActivity { a -> a.setContent { AppTheme { GameOptions(a, g, {}) { it() } } } }; rule.waitForIdle()
             rule.onNodeWithText("Mods").performClick(); until("No mods found"); rule.onNodeWithText("Nexus Mods").performClick(); until("Need for Speed Carbon Redux"); shot("nexus")
